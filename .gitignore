@@ -43,3 +43,7 @@ test-results
 playwright-report
 /matrix/*/node_modules
 next-env.d.ts
+
+# dev app databases & generated types
+dev/*.db
+dev/payload-types.ts

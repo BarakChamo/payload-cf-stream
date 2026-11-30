@@ -55,6 +55,19 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
     ...(enabled
       ? ([
           {
+            name: 'thumbnail',
+            type: 'ui',
+            admin: {
+              components: { Cell: `${PKG}/client#ThumbnailCell`, Field: false },
+              disableListColumn: false,
+            },
+            label: 'Preview',
+          },
+        ] as Field[])
+      : []),
+    ...(enabled
+      ? ([
+          {
             name: 'cfStreamVideo',
             type: 'ui',
             admin: {
@@ -230,7 +243,7 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
   const collection: CollectionConfig = {
     slug: service.collectionSlug,
     admin: {
-      defaultColumns: ['title', 'status', 'duration', 'updatedAt'],
+      defaultColumns: enabled ? ['thumbnail', 'title', 'status', 'duration', 'updatedAt'] : ['title', 'status', 'updatedAt'],
       group: service.options.collection?.adminGroup,
       useAsTitle: 'title',
       ...(enabled
@@ -256,6 +269,28 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
     labels: { plural: 'Videos', singular: 'Video' },
     timestamps: true,
     versions: false,
+  }
+
+  // The virtual `playback` field needs these sibling values even when a query uses `select`
+  // (e.g. the admin list view only selects visible columns).
+  const forced: Record<string, true> = {
+    cloudflare: true,
+    downloads: true,
+    readyToStream: true,
+    requireSignedURLs: true,
+    status: true,
+    streamUID: true,
+    ...(enabled && service.options.playback.populateOnRead ? { playback: true } : {}),
+  }
+  const compat = collection as Record<string, unknown>
+  // Payload 3: static `forceSelect`
+  compat.forceSelect = forced
+  // Payload 4: `select` function (replaces forceSelect). Leave exclusion-style selects untouched.
+  compat.select = ({ select }: { select?: Record<string, unknown> }) => {
+    if (!select || Object.values(select).some((v) => v === false)) {
+      return undefined
+    }
+    return { ...select, ...forced }
   }
 
   return collection

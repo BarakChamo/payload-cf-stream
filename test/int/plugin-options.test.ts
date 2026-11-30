@@ -36,7 +36,7 @@ describe('plugin options', () => {
       secret: 's',
       telemetry: false,
     })
-    const videos = config.collections.find((c) => c.slug === 'videos')!
+    const videos = config.collections.find((c) => (c.slug as string) === 'videos')!
     expect(videos.admin.group).toBe('Media')
     expect(videos.fields.some((f) => 'name' in f && f.name === 'extra')).toBe(true)
     await db.cleanup()

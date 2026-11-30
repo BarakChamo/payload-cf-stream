@@ -117,7 +117,16 @@ export class FakeStream {
         json(res, 500, failure(10000, (err as Error).message))
       })
     })
-    await new Promise<void>((resolve) => this.server!.listen(this.options.port, '127.0.0.1', resolve))
+    await new Promise<void>((resolve, reject) => {
+      this.server!.once('error', reject)
+      this.server!.listen(this.options.port, '127.0.0.1', () => {
+        this.server!.off('error', reject)
+        resolve()
+      })
+    }).catch((err: unknown) => {
+      this.server = null
+      throw err
+    })
     const { port } = this.server.address() as AddressInfo
     this.baseUrl = `http://127.0.0.1:${port}`
     return this
