@@ -7,15 +7,15 @@ Final verification run on 2026-11-30, with the real-Cloudflare E2E and live suit
 | --- | --- | --- |
 | Typecheck (`tsc --noEmit`, strict) | ✅ | ✅ |
 | Lint (typescript-eslint) | ✅ | n/a |
-| Unit (Vitest) | ✅ 73/73 | ✅ 73/73 |
-| Integration on SQLite (libsql temp file) | ✅ 54/54 | ✅ 54/54 |
-| Integration on MongoDB (`mongodb-memory-server` replica set) | ✅ 54/54 | ✅ 54/54 |
-| Integration on Postgres (`embedded-postgres`) | ✅ 54/54 | ✅ 54/54 |
+| Unit (Vitest) | ✅ 82/82 | ✅ 82/82 |
+| Integration on SQLite (libsql temp file) | ✅ 61/61 | ✅ 61/61 |
+| Integration on MongoDB (`mongodb-memory-server` replica set) | ✅ 61/61 | ✅ 61/61 |
+| Integration on Postgres (`embedded-postgres`) | ✅ 61/61 | ✅ 61/61 |
 | E2E admin UI (Playwright, fake Stream) | ✅ 4/4 | ✅ 4/4 |
 | E2E admin UI against **real Cloudflare** (`E2E_REAL_CLOUDFLARE=1`) | ✅ 4/4 | ✅ 4/4 |
-| Live Cloudflare API (`npm run test:live`) | ✅ 11/11 | n/a (no Payload-version-specific code) |
+| Live Cloudflare API (`npm run test:live`) | ✅ 12/12 | n/a (no Payload-version-specific code) |
 | Live webhook delivery (`CF_STREAM_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | ✅ 1/1 | n/a |
-| Build (`tsc` declarations + SWC) and `npm pack --dry-run` | ✅ 104 files, about 147 kB | n/a |
+| Build (`tsc` declarations + SWC) and `npm pack --dry-run` | ✅ 105 files | n/a |
 
 No database ran in a container. Unit test coverage of `src/cloudflare` is **96% statements, 90% branches, 94% functions, 97% lines**. The service, endpoints and hooks are covered by the integration suite, which runs against a real Payload instance rather than mocks.
 
@@ -28,9 +28,11 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - tus metadata encoding and chunk-size normalisation.
 - RS256 token signing, verified against generated key pairs: PEM and JWK in plain and base64 forms, access rules, the 24-hour TTL cap and input validation.
 - Webhook signatures: valid, tampered, stale, malformed and multi-signature cases.
-- URL builders, option validation, `cfStreamOptionsFromEnv`, and customer-code discovery.
+- URL builders, option validation (including the sync cron), `cfStreamOptionsFromEnv`, plugin jobs wiring (task, schedule, `autoRun` merging with arrays and functions), and customer-code discovery.
 
 **Integration** (`test/int`) boots a real Payload instance through `handleEndpoints`, so routing, auth and access control are all real. It uses the fake Stream server and covers:
+- Webhook-free status sync: `syncPending()` (settles processing videos, marks vanished ones `error`, skips ready ones, survives API failures, respects `limit`), `POST /sync-pending` access control, the jobs task queued manually, and the `syncPendingTask.cron` shorthand running on its own schedule via the injected `jobs.autoRun`.
+- `adoptExisting()`: paginated, idempotent, `creator` filter, never deletes Cloudflare videos.
 - Basic and tus uploads, including real `tus-js-client` chunking and browser-style multipart POST.
 - Sync to ready, error states and replacing a video (the original survives until the replacement is ready).
 - Import by URL.
@@ -60,6 +62,7 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - Webhook read.
 - **Real webhook delivery** (`test/live/webhook-delivery.test.ts`, opt-in): Payload is served on a local port, a `cloudflared` quick tunnel exposes it, and the account webhook is registered to the tunnel. A video is then uploaded, and the test asserts that Cloudflare's signed webhook alone moves the document to `ready` (no sync or API polling). The previous webhook is restored afterwards.
 - 404 handling.
+- `adoptExisting()` + `syncPending()` against the real list API: an untracked video is adopted and settled to `ready` without webhooks.
 - The full plugin flow through Payload: upload, sync, public playback, toggling `requireSignedURLs` (pushed to Cloudflare), signed playback, and deleting the document, which removes the video from Cloudflare.
 
 ## Findings from live testing (fixed)

@@ -12,7 +12,9 @@ Initial release.
 - Import by URL (`/stream/copy`) and server-side uploads (`getCFStream(payload).uploadFile()`).
 - Playback URLs (HLS, DASH, iframe, watch, thumbnail, MP4) through a virtual `playback` field and a `GET /:id/playback` endpoint.
 - Signed URLs: per-video `requireSignedURLs`, local RS256 self-signing (PEM or JWK, plain or base64), a fallback to Cloudflare's `/token` API, access rules, and an `access.playback` hook.
-- Webhooks: HMAC-SHA256 verification with a clock-skew tolerance, and support for both documented error-field spellings.
+- Webhooks (optional): HMAC-SHA256 verification with a clock-skew tolerance, and support for both documented error-field spellings.
+- Webhook-free status sync: `syncPending()`, `POST /sync-pending`, and an opt-in `cfStreamSyncPending` Payload jobs task with a configurable cron (`syncPendingTask.cron` or `CLOUDFLARE_STREAM_SYNC_CRON`), queue and autoRun. Videos that vanished from Cloudflare are marked `error`.
+- `adoptExisting()`: create documents for videos already in a Cloudflare account (paginated, idempotent, optional `creator` filter).
 - Two-way sync: edits to signed URLs, allowed origins, poster position, title and `meta` are pushed to Cloudflare *before* the database write, so a Cloudflare error aborts the update on every adapter.
 - Deleting a document deletes its Cloudflare video. Replacing a video keeps the original until the replacement is ready.
 - Admin UI:

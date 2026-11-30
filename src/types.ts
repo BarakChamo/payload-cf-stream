@@ -1,4 +1,4 @@
-import type { CollectionConfig, PayloadRequest } from 'payload'
+import type { CollectionConfig, PayloadRequest, TaskConfig } from 'payload'
 
 import type { StreamClient } from './cloudflare/client.js'
 import type { StreamAccessRule, StreamVideoState } from './cloudflare/types.js'
@@ -158,6 +158,34 @@ export type CFStreamPluginOptions = {
     /** Watermark profile uid applied to new uploads. */
     watermarkUID?: string
   }
+  /**
+   * Registers a Payload jobs task that refreshes videos that are still processing. Use it when webhooks
+   * aren't configured (or as a safety net), so documents reach `ready`/`error` even if nobody has the
+   * admin open. Queue it yourself, or pass `schedule` and enable `jobs.autoRun` in your Payload config.
+   */
+  syncPendingTask?:
+    | boolean
+    | {
+        /**
+         * When `cron` is set, also add a `jobs.autoRun` entry for `queue` so the task runs without any
+         * other configuration. Set to `false` if you run jobs yourself (e.g. a worker or `/api/payload-jobs/run`).
+         * Default `true`.
+         */
+        autoRun?: boolean
+        /** Max documents refreshed per run. Default 50. */
+        batchSize?: number
+        /**
+         * How often to sync, as a cron expression: 5 fields, or 6 with seconds. For example
+         * `'* * * * *'` (every minute) or `'*\/5 * * * *'` (every 5 minutes). Env: `CLOUDFLARE_STREAM_SYNC_CRON`.
+         */
+        cron?: string
+        /** Jobs queue the task is scheduled on. Default `cf-stream`. */
+        queue?: string
+        /** Full Payload jobs schedule. Takes precedence over `cron`/`queue`. */
+        schedule?: TaskConfig['schedule']
+        /** Task slug. Default `cfStreamSyncPending`. */
+        slug?: string
+      }
   /** Webhook verification. Without a secret the webhook endpoint is disabled. */
   webhook?: {
     secret?: string
@@ -178,6 +206,14 @@ export type ResolvedCFStreamOptions = {
     thumbnail?: ThumbnailOptions
   }
   signingKey?: CFStreamSigningKey
+  syncPendingTask?: {
+    autoRun: boolean
+    batchSize: number
+    cron?: string
+    queue: string
+    schedule?: TaskConfig['schedule']
+    slug: string
+  }
   upload: {
     allowedOrigins: string[]
     creator?: (req: PayloadRequest) => string | undefined
@@ -210,6 +246,24 @@ export type CFStreamPlayback = {
   uid: string
   /** null when the video requires signed URLs but the reader may not receive a token. */
   urls: ({ downloadMp4?: string } & PlaybackUrls) | null
+}
+
+/** Result of `syncPending()` / `POST /sync-pending`. */
+export type SyncPendingResult = {
+  /** Documents that were checked against Cloudflare. */
+  checked: number
+  /** Documents whose refresh failed (logged; retried on the next run). */
+  failed: number
+  /** Documents whose video no longer exists on Cloudflare (marked as `error`). */
+  missing: number
+}
+
+/** Result of `adoptExisting()`. */
+export type AdoptExistingResult = {
+  /** Documents created for videos that weren't tracked yet. */
+  created: number
+  /** Videos that already had a document. */
+  skipped: number
 }
 
 export type CreateUploadResult = {

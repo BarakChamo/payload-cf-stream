@@ -541,6 +541,16 @@ export class FakeStream {
       if (status) {
         list = list.filter((v) => v.status?.state === status)
       }
+      const before = url.searchParams.get('before')
+      const after = url.searchParams.get('after')
+      if (before) {
+        list = list.filter((v) => (v.created ?? '') < before)
+      }
+      if (after) {
+        list = list.filter((v) => (v.created ?? '') > after)
+      }
+      const asc = url.searchParams.get('asc') === 'true'
+      list.sort((a, b) => ((a.created ?? '') < (b.created ?? '') ? -1 : 1) * (asc ? 1 : -1))
       const limit = Number(url.searchParams.get('limit') ?? 1000)
       return json(res, 200, envelope(list.slice(0, limit).map((v) => this.publicVideo(v)), { total: list.length }))
     }

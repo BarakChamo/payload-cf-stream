@@ -303,4 +303,38 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
     await expect(client.getVideo(upload.uid)).rejects.toMatchObject({ isNotFound: true })
     created.delete(upload.uid)
   })
+
+  it('adoptExisting + syncPending: an untracked Cloudflare video is adopted and settled without webhooks', async () => {
+    client ??= new StreamClient({ accountId: accountId!, apiToken: apiToken! })
+    const creator = `${CREATOR}-adopt-${Date.now()}`
+    const direct = await client.createDirectUpload({ creator, maxDurationSeconds: 60, meta: { name: 'payload-cf-stream live: adopt' } })
+    created.add(direct.uid)
+    const form = new FormData()
+    form.append('file', new Blob([SMALL], { type: 'video/mp4' }), 'adopt.mp4')
+    expect((await fetch(direct.uploadURL, { body: form, method: 'POST' })).status).toBe(200)
+
+    const service = getCFStream(ctx.payload)
+    expect(await service.adoptExisting({ creator })).toEqual({ created: 1, skipped: 0 })
+    expect(await service.adoptExisting({ creator })).toEqual({ created: 0, skipped: 1 })
+    const { docs } = await ctx.payload.find({
+      collection: 'cf-stream-videos',
+      overrideAccess: true,
+      where: { streamUID: { equals: direct.uid } },
+    })
+    // Title comes from Cloudflare's meta.name (a basic upload sets it to the file name).
+    expect(docs[0]).toMatchObject({ title: (await client.getVideo(direct.uid)).meta?.name })
+
+    const deadline = Date.now() + 300_000
+    let doc = docs[0] as any
+    while (!doc.readyToStream && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 3000))
+      await service.syncPending()
+      doc = await ctx.payload.findByID({ id: doc.id, collection: 'cf-stream-videos', overrideAccess: true })
+    }
+    expect(doc).toMatchObject({ readyToStream: true, status: 'ready' })
+
+    expect((await ctx.api('DELETE', `/cf-stream-videos/${doc.id}`, { as: 'admin' })).status).toBe(200)
+    await expect(client.getVideo(direct.uid)).rejects.toMatchObject({ isNotFound: true })
+    created.delete(direct.uid)
+  })
 })

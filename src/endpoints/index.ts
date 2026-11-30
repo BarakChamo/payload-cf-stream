@@ -179,6 +179,19 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     path: '/import',
   }
 
+  const syncPending: Endpoint = {
+    handler: handle(async (req) => {
+      if (!(await hasCollectionAccess({ collectionSlug: slug, operation: 'update', req }))) {
+        throw new HttpError(403, 'You are not allowed to perform this action.')
+      }
+      const limitParam = Number(searchParam(req, 'limit') ?? 50)
+      const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 500) : 50
+      return jsonResponse(await service.syncPending({ limit, req }))
+    }),
+    method: 'post',
+    path: '/sync-pending',
+  }
+
   const webhook: Endpoint = {
     // Cloudflare authenticates with an HMAC signature, not a Payload session.
     ...({ disableAuth: true } as Partial<Endpoint>),
@@ -374,6 +387,7 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
   return [
     createUpload,
     importFromUrl,
+    syncPending,
     webhook,
     playback,
     sync,

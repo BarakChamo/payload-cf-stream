@@ -17,7 +17,8 @@ Stream is not file storage (that's R2, which Payload already supports). Stream i
   - MP4 and audio download toggles
 - **Playback URLs everywhere.** A virtual `playback` field adds HLS, DASH, iframe, watch and thumbnail URLs to every REST, GraphQL and Local API read, including through relationships.
 - **Signed URLs and private videos.** Turn on `requireSignedURLs` per video. Tokens are self-signed locally with RS256 when you configure a signing key, or minted through Cloudflare's token API otherwise. Access rules (country, IP) and a `playback` access hook are supported.
-- **Webhooks.** HMAC-verified notifications update documents the moment encoding finishes. When webhooks aren't available, for example on localhost, the admin UI falls back to polling.
+- **Webhooks are optional.** HMAC-verified notifications update documents the moment encoding finishes. Without them, the admin UI polls while a video is open, and a built-in **sync-pending** job (or `POST /sync-pending` from any cron) settles everything else. See [Keeping status in sync](#keeping-status-in-sync).
+- **Adopt an existing account.** `adoptExisting()` creates documents for videos already in your Cloudflare account.
 - **Import by URL and a server API**, for example `getCFStream(payload).uploadFile(buffer)`.
 - **Two-way sync.** Editing `requireSignedURLs`, `allowedOrigins`, the poster position, the title or `meta` in Payload pushes the change to Cloudflare. Deleting a document deletes the Stream video.
 - **Database-agnostic.** Works with the SQLite, Postgres and MongoDB adapters and only uses portable field types. Every nested write passes `req`, so it joins your transaction.
@@ -102,6 +103,7 @@ plugins: [cfStreamPlugin(cfStreamOptionsFromEnv({ upload: { maxDurationSeconds: 
 | `CLOUDFLARE_STREAM_DELIVERY_BASE_URL` | `deliveryBaseUrl` |
 | `CLOUDFLARE_STREAM_API_BASE_URL` | `apiBaseUrl` |
 | `CLOUDFLARE_STREAM_WEBHOOK_SECRET` | `webhook.secret` |
+| `CLOUDFLARE_STREAM_SYNC_CRON` | `syncPendingTask.cron` (e.g. `*/5 * * * *`) |
 | `CLOUDFLARE_STREAM_SIGNING_KEY_ID` + `CLOUDFLARE_STREAM_SIGNING_KEY_PEM` (or `_JWK`) | `signingKey` |
 | `CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS` | `upload.requireSignedURLs` |
 | `CLOUDFLARE_STREAM_MAX_DURATION_SECONDS` | `upload.maxDurationSeconds` |
@@ -140,9 +142,39 @@ plugins: [cfStreamPlugin(cfStreamOptionsFromEnv({ upload: { maxDurationSeconds: 
 | `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |
 | `playback.iframe` / `playback.thumbnail` | (none) | Default iframe player and thumbnail options |
 | `webhook.secret` | (none) | Turns on the webhook endpoint |
+| `syncPendingTask` | `false` | `true` registers the `cfStreamSyncPending` Payload jobs task (queue or run it yourself) |
+| `syncPendingTask.cron` | (none) | How often to sync pending videos, e.g. `'*/5 * * * *'` (5 fields, or 6 with seconds). Adds the schedule and a `jobs.autoRun` entry, so nothing else is needed |
+| `syncPendingTask.queue` | `cf-stream` | Jobs queue for the schedule and autoRun entry |
+| `syncPendingTask.autoRun` | `true` with `cron` | Set `false` if you run jobs yourself (a worker or `/api/payload-jobs/run`) |
+| `syncPendingTask.schedule` | (none) | Full Payload jobs `schedule` array; overrides `cron`/`queue` |
+| `syncPendingTask.batchSize` / `.slug` | `50` / `cfStreamSyncPending` | Documents per run / task slug |
 | `webhook.toleranceSeconds` | `300` | Maximum signature age |
 | `deleteFromCloudflare` | `true` | Delete the Stream video when its document is deleted |
 | `disabled` | `false` | Keeps the schema but turns off endpoints, hooks and UI |
+
+### Keeping status in sync
+
+Cloudflare encodes videos asynchronously, so each document needs to hear when its video becomes `ready` (or fails). Pick whatever fits your deployment; **none of these are required for uploads or playback to work**:
+
+| Mechanism | When it runs | Setup |
+| --- | --- | --- |
+| Admin polling | While an editor has the video open | None |
+| Webhook | The moment Cloudflare finishes | Register the URL and set `webhook.secret` ([Cloudflare setup](#cloudflare-setup)). One URL per account |
+| Sync-pending job | On your cron | `syncPendingTask: { cron: '*/5 * * * *' }` (or `CLOUDFLARE_STREAM_SYNC_CRON`) |
+| `POST /api/cf-stream-videos/sync-pending` | Whenever you call it | Any external cron, authenticated as a user with `update` access (e.g. an API key). `?limit=` up to 500 |
+| `getCFStream(payload).syncPending()` | From your own code | None |
+
+Sync-pending only fetches documents that aren't `ready` or `error` yet, oldest update first. If a video has disappeared from Cloudflare (for example, an upload URL that expired unused), its document is marked `error` with code `notFound`.
+
+```ts
+// Webhook-free: settle processing videos every minute
+cfStreamPlugin({ ...credentials, syncPendingTask: { cron: '* * * * *' } })
+
+// You already run Payload jobs elsewhere (worker, /api/payload-jobs/run): only schedule it
+cfStreamPlugin({ ...credentials, syncPendingTask: { autoRun: false, cron: '*/5 * * * *', queue: 'default' } })
+```
+
+`cron` adds the task's schedule and a `jobs.autoRun` entry for its queue, alongside any `autoRun` you already have. That suits long-running servers. Payload starts its crons with the first admin or API request; standalone scripts need `getPayload({ config, cron: true })`. On serverless hosts, call the endpoint from a scheduled function instead.
 
 ### Regions and data localization
 
@@ -231,6 +263,7 @@ All paths are under `/api/<collectionSlug>`. Collection access control always ap
 | `POST` | `/webhook` | Cloudflare webhook receiver (HMAC-verified, no session needed) |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
 | `POST` | `/:id/sync` | Re-fetch status from Cloudflare |
+| `POST` | `/sync-pending` | Refresh every document that's still processing (needs collection `update` access). Query: `limit` |
 | `GET` | `/:id/captions` | List captions |
 | `PUT` | `/:id/captions/:language` | Upload a WebVTT file (multipart `file`, or a raw `text/vtt` body) |
 | `POST` | `/:id/captions/:language/generate` | Generate captions with AI |
@@ -260,7 +293,7 @@ if (method === 'post') {
     new Upload(file, { chunkSize: tusChunkSize, onError: reject, onSuccess: resolve, uploadUrl: uploadURL }).start(),
   )
 }
-// Webhooks (or POST /:id/sync) will move the document to `ready`.
+// A webhook, the sync-pending job or POST /:id/sync will move the document to `ready`.
 ```
 
 The React upload hook and components are also exported: `import { useStreamUpload, Uploader, createPluginApi } from 'payload-cf-stream/client'`.
@@ -276,6 +309,8 @@ await stream.uploadFile({ file: buffer, filename: 'intro.mp4', data: { title: 'I
 await stream.importFromUrl({ url: 'https://example.com/video.mp4' })
 await stream.createUpload({ size, filename })   // one-time browser upload URL + document
 await stream.sync(id)                           // refresh from Cloudflare
+await stream.syncPending({ limit: 50 })         // refresh everything still processing → { checked, missing, failed }
+await stream.adoptExisting({ creator })         // create documents for untracked Cloudflare videos → { created, skipped }
 await stream.getPlayback(doc, { expiresIn: 600, accessRules: [{ type: 'ip.geoip.country', action: 'allow', country: ['US'] }] })
 await stream.signToken(uid, { downloadable: true })
 stream.client                                   // the low-level typed Cloudflare Stream client
@@ -329,7 +364,7 @@ MongoDB (`mongodb-memory-server`) and Postgres (`embedded-postgres`) run as loca
 
 - A video is playable only when `readyToStream` is `true`. Encoding usually takes seconds to a few minutes.
 - `maxDurationSeconds` reserves storage minutes until an upload completes or its URL expires.
-- Cloudflare allows **one webhook URL per account**. If several environments share an account, use separate accounts or rely on polling and `sync`.
+- Cloudflare allows **one webhook URL per account**. If several environments share an account, use separate accounts or rely on the sync-pending job.
 - Cloudflare's `/token` API is rate-limited. Configure a `signingKey` for production traffic.
 - Replacing a video keeps the original until the replacement is ready, so a cancelled upload never loses the original.
 

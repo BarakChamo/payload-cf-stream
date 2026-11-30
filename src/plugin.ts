@@ -1,6 +1,6 @@
-import type { Config, Plugin } from 'payload'
+import type { Config, Plugin, TaskConfig } from 'payload'
 
-import type { CFStreamPluginOptions } from './types.js'
+import type { CFStreamPluginOptions, SyncPendingResult } from './types.js'
 
 import { buildVideosCollection } from './collection.js'
 import { resolveOptions } from './options.js'
@@ -36,6 +36,26 @@ export const cfStreamPlugin =
 
     if (enabled) {
       config.custom = { ...(config.custom ?? {}), [SERVICE_KEY]: service }
+    }
+
+    const task = options.syncPendingTask
+    if (enabled && task) {
+      const syncTask: TaskConfig<{ input: object; output: SyncPendingResult }> = {
+        slug: task.slug,
+        handler: async ({ req }) => ({ output: await service.syncPending({ limit: task.batchSize, req }) }),
+        label: 'Cloudflare Stream: sync pending videos',
+        retries: 0,
+        ...(task.schedule ? { schedule: task.schedule } : {}),
+      }
+      config.jobs = { ...config.jobs, tasks: [...(config.jobs?.tasks ?? []), syncTask as unknown as TaskConfig] }
+      if (task.autoRun && task.cron) {
+        const entry = { cron: task.cron, queue: task.queue }
+        const existing = config.jobs.autoRun
+        config.jobs.autoRun =
+          typeof existing === 'function'
+            ? async (payload) => [...(await existing(payload)), entry]
+            : [...(existing ?? []), entry]
+      }
     }
 
     return config
