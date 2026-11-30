@@ -120,15 +120,38 @@ describe('POST /upload (direct creator uploads)', () => {
     expect(((await res.json()) as any).doc).toMatchObject({ readyToStream: true, size })
   })
 
-  it('replaces the video of an existing document and deletes the old one', async () => {
+  it('replaces a ready video, keeping the old one until the replacement is ready', async () => {
     const first = await uploadJson({ size: 10, title: 'Keep my title' })
+    ctx.fake.setState(first.body.uid, 'ready')
+    await ctx.api('POST', `/${SLUG}/${first.body.id}/sync`, { as: 'editor' })
+
     const second = await uploadJson({ id: first.body.id, size: 20 })
     expect(second.res.status).toBe(201)
     expect(second.body.id).toBe(first.body.id)
     expect(second.body.uid).not.toBe(first.body.uid)
+    // Old video survives while the replacement is pending (e.g. if the upload is cancelled)
+    expect(ctx.fake.videos.has(first.body.uid)).toBe(true)
+    const pending = await ctx.payload.findByID({ id: first.body.id, collection: SLUG, overrideAccess: true })
+    expect(pending).toMatchObject({
+      replacedStreamUID: first.body.uid,
+      size: 20,
+      status: 'pendingupload',
+      streamUID: second.body.uid,
+      title: 'Keep my title',
+    })
+
+    ctx.fake.setState(second.body.uid, 'ready')
+    const res = await ctx.api('POST', `/${SLUG}/${first.body.id}/sync`, { as: 'editor' })
+    expect(((await res.json()) as any).doc).toMatchObject({ readyToStream: true, replacedStreamUID: null })
+    expect(ctx.fake.videos.has(first.body.uid)).toBe(false)
+  })
+
+  it('discards a never-finished upload immediately when replaced again', async () => {
+    const first = await uploadJson({ size: 10 })
+    const second = await uploadJson({ id: first.body.id, size: 20 })
     expect(ctx.fake.videos.has(first.body.uid)).toBe(false)
     const doc = await ctx.payload.findByID({ id: first.body.id, collection: SLUG, overrideAccess: true })
-    expect(doc).toMatchObject({ size: 20, status: 'pendingupload', streamUID: second.body.uid, title: 'Keep my title' })
+    expect(doc).toMatchObject({ replacedStreamUID: null, streamUID: second.body.uid })
   })
 
   it('validates input', async () => {

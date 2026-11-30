@@ -112,7 +112,7 @@ export class StreamClient {
   // Low-level request helpers
   // ---------------------------------------------------------------------------
 
-  async request<T>(path: string, options: RequestOptions & { raw: true }): Promise<Response>
+  async request(path: string, options: RequestOptions & { raw: true }): Promise<Response>
   async request<T>(path: string, options?: RequestOptions): Promise<T>
   async request<T>(path: string, options: RequestOptions = {}): Promise<Response | T> {
     const url = new URL(`${this.streamUrl}${path}`)

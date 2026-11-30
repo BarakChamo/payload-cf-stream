@@ -1,9 +1,7 @@
-import { buildConfig, getPayload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { cfStreamPlugin, getCFStream } from '../../src/index.js'
+import { getCFStream } from '../../src/index.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
-import { createTestDatabase } from '../helpers/db.js'
 import { setupTestPayload, type TestContext, waitFor } from '../helpers/payload.js'
 
 const SLUG = 'cf-stream-videos'

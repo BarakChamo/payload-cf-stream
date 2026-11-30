@@ -32,6 +32,8 @@ export type CFStreamVideoDoc = {
   meta?: null | Record<string, unknown>
   readyAt?: null | string
   readyToStream?: boolean | null
+  /** Previous video kept until a replacement upload is ready. */
+  replacedStreamUID?: null | string
   requireSignedURLs?: boolean | null
   size?: null | number
   status?: null | StreamVideoState
