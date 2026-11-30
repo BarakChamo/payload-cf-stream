@@ -1,0 +1,705 @@
+import { generateKeyPairSync, randomBytes, verify, type KeyObject } from 'node:crypto'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+import type {
+  StreamCaption,
+  StreamDownloads,
+  StreamVideo,
+  StreamVideoState,
+} from '../cloudflare/types.js'
+
+import { decodeTusMetadata, TUS_CHUNK_MULTIPLE } from '../cloudflare/tus.js'
+import { createWebhookSignatureHeader } from '../cloudflare/webhook.js'
+
+export type FakeStreamOptions = {
+  accountId?: string
+  apiToken?: string
+  /** Automatically move uploaded videos through queued → inprogress → ready. Default true. */
+  autoProcess?: boolean
+  /** Enforce Cloudflare's 256KiB tus chunk multiple. Default true. */
+  enforceTusChunkMultiple?: boolean
+  /** Port to listen on. Default: random free port. */
+  port?: number
+  /** Delay before a processed video becomes ready, in ms. Default 300. */
+  processingDelayMs?: number
+}
+
+type FakeVideo = StreamVideo & {
+  captions: StreamCaption[]
+  downloads: StreamDownloads
+  uploadLength?: number
+  uploadOffset: number
+}
+
+export type FakeStreamRequestLog = { method: string; path: string }
+
+const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+  res.writeHead(status, { 'content-type': 'application/json', ...headers })
+  res.end(JSON.stringify(body))
+}
+
+const envelope = (result: unknown, extra: Record<string, unknown> = {}) => ({
+  errors: [],
+  messages: [],
+  result,
+  success: true,
+  ...extra,
+})
+
+const failure = (code: number, message: string) => ({ errors: [{ code, message }], messages: [], result: null, success: false })
+
+const CORS = {
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': 'GET,POST,PATCH,HEAD,OPTIONS,PUT,DELETE',
+  'access-control-allow-origin': '*',
+  'access-control-expose-headers': 'Location, Upload-Offset, Upload-Length, Tus-Resumable, stream-media-id',
+}
+
+const readBody = (req: IncomingMessage): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => chunks.push(c))
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
+
+/**
+ * An in-memory fake of the Cloudflare Stream API, upload endpoints (basic + tus) and delivery
+ * (manifests, iframe, thumbnails) for local development and tests – no Cloudflare account needed.
+ *
+ * ```ts
+ * const fake = await startFakeStream()
+ * cfStreamPlugin({ accountId: fake.accountId, apiToken: fake.apiToken, apiBaseUrl: fake.apiBaseUrl, customerCode: fake.deliveryBaseUrl })
+ * ```
+ */
+export class FakeStream {
+  readonly accountId: string
+  readonly apiToken: string
+  /** Every request received (for assertions). */
+  readonly requests: FakeStreamRequestLog[] = []
+  readonly videos = new Map<string, FakeVideo>()
+  webhook: { notificationUrl: string; secret: string } | null = null
+  private baseUrl = ''
+  private readonly keys = new Map<string, KeyObject>()
+  private readonly options: Required<Omit<FakeStreamOptions, 'accountId' | 'apiToken' | 'port'>> & { port: number }
+  private server: Server | null = null
+  private readonly timers = new Set<NodeJS.Timeout>()
+
+  constructor(options: FakeStreamOptions = {}) {
+    this.accountId = options.accountId ?? 'fake-account'
+    this.apiToken = options.apiToken ?? 'fake-token'
+    this.options = {
+      autoProcess: options.autoProcess ?? true,
+      enforceTusChunkMultiple: options.enforceTusChunkMultiple ?? true,
+      port: options.port ?? 0,
+      processingDelayMs: options.processingDelayMs ?? 300,
+    }
+  }
+
+  /** Base URL to pass as the plugin's `apiBaseUrl`. */
+  get apiBaseUrl(): string {
+    return `${this.baseUrl}/client/v4`
+  }
+
+  /** Pass as the plugin's `customerCode` so playback URLs point at the fake delivery server. */
+  get deliveryBaseUrl(): string {
+    return `${this.baseUrl}/delivery`
+  }
+
+  get url(): string {
+    return this.baseUrl
+  }
+
+  async start(): Promise<this> {
+    this.server = createServer((req, res) => {
+      this.route(req, res).catch((err: unknown) => {
+        json(res, 500, failure(10000, (err as Error).message))
+      })
+    })
+    await new Promise<void>((resolve) => this.server!.listen(this.options.port, '127.0.0.1', resolve))
+    const { port } = this.server.address() as AddressInfo
+    this.baseUrl = `http://127.0.0.1:${port}`
+    return this
+  }
+
+  async stop(): Promise<void> {
+    for (const t of this.timers) {
+      clearTimeout(t)
+    }
+    this.timers.clear()
+    if (this.server) {
+      await new Promise<void>((resolve) => this.server!.close(() => resolve()))
+      this.server.closeAllConnections?.()
+      this.server = null
+    }
+  }
+
+  reset(): void {
+    this.videos.clear()
+    this.requests.length = 0
+    this.webhook = null
+    this.keys.clear()
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test helpers
+  // ---------------------------------------------------------------------------
+
+  /** Creates a video directly (bypassing upload). */
+  addVideo(partial: Partial<StreamVideo> = {}): FakeVideo {
+    const video = this.newVideo(partial.status?.state ?? 'ready', partial)
+    if (video.status?.state === 'ready') {
+      this.markReady(video)
+    }
+    return video
+  }
+
+  /** Forces a video into a state (optionally with an error). */
+  setState(uid: string, state: StreamVideoState, error?: { code: string; text: string }): FakeVideo {
+    const video = this.mustGet(uid)
+    if (state === 'ready') {
+      this.markReady(video)
+    } else {
+      video.readyToStream = false
+      video.status = {
+        pctComplete: state === 'inprogress' ? '50.000000' : '0.000000',
+        state,
+        ...(error ? { errorReasonCode: error.code, errorReasonText: error.text } : {}),
+      }
+    }
+    video.modified = new Date().toISOString()
+    return video
+  }
+
+  /** Builds a signed webhook body/header pair for a video, as Cloudflare would send it. */
+  buildWebhook(uid: string, secret = this.webhook?.secret ?? 'fake-secret'): { body: string; signature: string } {
+    const body = JSON.stringify(this.publicVideo(this.mustGet(uid)))
+    return { body, signature: createWebhookSignatureHeader(secret, body) }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Internals
+  // ---------------------------------------------------------------------------
+
+  private mustGet(uid: string): FakeVideo {
+    const video = this.videos.get(uid)
+    if (!video) {
+      throw new Error(`FakeStream: unknown video ${uid}`)
+    }
+    return video
+  }
+
+  private newVideo(state: StreamVideoState, partial: Partial<StreamVideo> = {}): FakeVideo {
+    const uid = partial.uid ?? randomBytes(16).toString('hex')
+    const now = new Date().toISOString()
+    const video: FakeVideo = {
+      allowedOrigins: [],
+      captions: [],
+      created: now,
+      creator: null,
+      downloads: {},
+      duration: -1,
+      input: { height: -1, width: -1 },
+      maxDurationSeconds: null,
+      meta: {},
+      modified: now,
+      playback: { dash: '', hls: '' },
+      preview: `${this.deliveryBaseUrl}/${uid}/watch`,
+      readyToStream: false,
+      readyToStreamAt: null,
+      requireSignedURLs: false,
+      scheduledDeletion: null,
+      size: 0,
+      thumbnail: `${this.deliveryBaseUrl}/${uid}/thumbnails/thumbnail.jpg`,
+      thumbnailTimestampPct: 0,
+      uploaded: null,
+      uploadExpiry: null,
+      uploadOffset: 0,
+      ...partial,
+      status: { pctComplete: '0.000000', state, ...partial.status },
+      uid,
+    }
+    video.playback = {
+      dash: `${this.deliveryBaseUrl}/${uid}/manifest/video.mpd`,
+      hls: `${this.deliveryBaseUrl}/${uid}/manifest/video.m3u8`,
+    }
+    this.videos.set(uid, video)
+    return video
+  }
+
+  private markReady(video: FakeVideo) {
+    const now = new Date().toISOString()
+    video.status = { pctComplete: '100.000000', state: 'ready' }
+    video.readyToStream = true
+    video.readyToStreamAt = now
+    video.duration = video.duration && video.duration > 0 ? video.duration : 5
+    video.input = { height: 720, width: 1280 }
+    video.uploaded ??= now
+    video.modified = now
+  }
+
+  private schedule(fn: () => void, delay: number) {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer)
+      fn()
+    }, delay)
+    this.timers.add(timer)
+  }
+
+  private onUploaded(video: FakeVideo) {
+    video.uploaded = new Date().toISOString()
+    video.status = { pctComplete: '0.000000', state: 'queued' }
+    if (!this.options.autoProcess) {
+      return
+    }
+    const delay = this.options.processingDelayMs
+    this.schedule(() => {
+      if (!this.videos.has(video.uid)) {
+        return
+      }
+      video.status = { pctComplete: '50.000000', state: 'inprogress' }
+      this.schedule(() => {
+        if (!this.videos.has(video.uid)) {
+          return
+        }
+        this.markReady(video)
+        void this.sendWebhook(video)
+      }, delay / 2)
+    }, delay / 2)
+  }
+
+  private async sendWebhook(video: FakeVideo) {
+    if (!this.webhook) {
+      return
+    }
+    const body = JSON.stringify(this.publicVideo(video))
+    await fetch(this.webhook.notificationUrl, {
+      body,
+      headers: {
+        'content-type': 'application/json',
+        'webhook-signature': createWebhookSignatureHeader(this.webhook.secret, body),
+      },
+      method: 'POST',
+    }).catch(() => undefined)
+  }
+
+  private publicVideo(video: FakeVideo): StreamVideo {
+    const { captions: _c, downloads: _d, uploadLength: _l, uploadOffset: _o, ...rest } = video
+    return rest
+  }
+
+  private applySettings(video: FakeVideo, body: Record<string, unknown>) {
+    if (typeof body.requireSignedURLs === 'boolean') {
+      video.requireSignedURLs = body.requireSignedURLs
+    }
+    if (Array.isArray(body.allowedOrigins)) {
+      video.allowedOrigins = body.allowedOrigins as string[]
+    }
+    if (typeof body.thumbnailTimestampPct === 'number') {
+      video.thumbnailTimestampPct = body.thumbnailTimestampPct
+    }
+    if (body.meta && typeof body.meta === 'object') {
+      video.meta = body.meta as Record<string, unknown>
+    }
+    if (typeof body.creator === 'string') {
+      video.creator = body.creator
+    }
+    if (typeof body.maxDurationSeconds === 'number') {
+      video.maxDurationSeconds = body.maxDurationSeconds
+    }
+    if (body.scheduledDeletion !== undefined) {
+      video.scheduledDeletion = body.scheduledDeletion as null | string
+    }
+    video.modified = new Date().toISOString()
+  }
+
+  /** Verifies a delivery id (uid or JWT) and returns the video, or an HTTP status on failure. */
+  private resolveDelivery(id: string): FakeVideo | number {
+    if (this.videos.has(id)) {
+      const video = this.videos.get(id)!
+      return video.requireSignedURLs ? 401 : video
+    }
+    const [h, p, s] = id.split('.')
+    if (!h || !p || !s) {
+      return 404
+    }
+    try {
+      const header = JSON.parse(Buffer.from(h, 'base64url').toString()) as { alg?: string; kid?: string }
+      const payload = JSON.parse(Buffer.from(p, 'base64url').toString()) as { exp?: number; nbf?: number; sub?: string }
+      const key = header.kid ? this.keys.get(header.kid) : undefined
+      if (header.alg !== 'RS256' || !key) {
+        return 401
+      }
+      if (!verify('RSA-SHA256', Buffer.from(`${h}.${p}`), key, Buffer.from(s, 'base64url'))) {
+        return 401
+      }
+      const now = Date.now() / 1000
+      if (!payload.exp || payload.exp < now || (payload.nbf && payload.nbf > now)) {
+        return 401
+      }
+      const video = payload.sub ? this.videos.get(payload.sub) : undefined
+      return video ?? 404
+    } catch {
+      return 401
+    }
+  }
+
+  private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', this.baseUrl)
+    const method = (req.method ?? 'GET').toUpperCase()
+    this.requests.push({ method, path: `${url.pathname}${url.search}` })
+
+    if (method === 'OPTIONS') {
+      res.writeHead(204, { ...CORS, 'tus-resumable': '1.0.0' })
+      res.end()
+      return
+    }
+
+    // ---- Basic browser upload: POST /upload/:uid (multipart, field "file") ----
+    const uploadMatch = /^\/upload\/([a-f0-9]+)$/.exec(url.pathname)
+    if (uploadMatch && method === 'POST') {
+      const video = this.videos.get(uploadMatch[1]!)
+      if (!video || video.status?.state !== 'pendingupload') {
+        return json(res, 404, failure(10003, 'Not Found'), CORS)
+      }
+      const body = await readBody(req)
+      const contentType = req.headers['content-type'] ?? ''
+      if (!contentType.includes('multipart/form-data') || !body.includes(Buffer.from('name="file"'))) {
+        return json(res, 400, failure(10005, 'Expected multipart upload with a "file" field'), CORS)
+      }
+      video.size = body.length
+      this.onUploaded(video)
+      res.writeHead(200, CORS)
+      res.end()
+      return
+    }
+
+    // ---- tus upload: HEAD/PATCH /tus/:uid ----
+    const tusMatch = /^\/tus\/([a-f0-9]+)$/.exec(url.pathname)
+    if (tusMatch) {
+      const video = this.videos.get(tusMatch[1]!)
+      if (!video || video.uploadLength === undefined) {
+        res.writeHead(404, CORS)
+        res.end()
+        return
+      }
+      const tusHeaders = {
+        ...CORS,
+        'tus-resumable': '1.0.0',
+        'upload-length': String(video.uploadLength),
+        'upload-offset': String(video.uploadOffset),
+      }
+      if (method === 'HEAD') {
+        res.writeHead(200, { ...tusHeaders, 'cache-control': 'no-store' })
+        res.end()
+        return
+      }
+      if (method === 'PATCH') {
+        const offset = Number(req.headers['upload-offset'])
+        if (offset !== video.uploadOffset) {
+          res.writeHead(409, tusHeaders)
+          res.end('offset mismatch')
+          return
+        }
+        const chunk = await readBody(req)
+        const isLast = offset + chunk.length >= video.uploadLength
+        if (this.options.enforceTusChunkMultiple && !isLast && chunk.length % TUS_CHUNK_MULTIPLE !== 0) {
+          res.writeHead(400, tusHeaders)
+          res.end('chunk size must be a multiple of 256KiB')
+          return
+        }
+        video.uploadOffset = Math.min(offset + chunk.length, video.uploadLength)
+        video.size = video.uploadOffset
+        if (video.uploadOffset >= video.uploadLength) {
+          this.onUploaded(video)
+        }
+        res.writeHead(204, { ...tusHeaders, 'upload-offset': String(video.uploadOffset) })
+        res.end()
+        return
+      }
+    }
+
+    // ---- Delivery ----
+    const deliveryMatch = /^\/delivery\/([^/]+)\/(.+)$/.exec(url.pathname)
+    if (deliveryMatch && method === 'GET') {
+      const resolved = this.resolveDelivery(decodeURIComponent(deliveryMatch[1]!))
+      if (typeof resolved === 'number') {
+        res.writeHead(resolved, CORS)
+        res.end(resolved === 401 ? 'Unauthorized' : 'Not Found')
+        return
+      }
+      const asset = deliveryMatch[2]!
+      if (asset === 'manifest/video.m3u8') {
+        res.writeHead(200, { ...CORS, 'content-type': 'application/vnd.apple.mpegurl' })
+        res.end('#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-ENDLIST\n')
+        return
+      }
+      if (asset === 'manifest/video.mpd') {
+        res.writeHead(200, { ...CORS, 'content-type': 'application/dash+xml' })
+        res.end('<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"/>')
+        return
+      }
+      if (asset === 'iframe' || asset === 'watch') {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        res.end(
+          `<!doctype html><html><body style="margin:0;background:#111;color:#eee;font:14px sans-serif;display:grid;place-items:center;height:100vh"><div data-testid="fake-player">Fake Stream player: ${resolved.uid}</div></body></html>`,
+        )
+        return
+      }
+      if (asset.startsWith('thumbnails/')) {
+        res.writeHead(200, { ...CORS, 'content-type': 'image/svg+xml' })
+        res.end(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#334"/><polygon points="65,30 65,60 95,45" fill="#fff"/></svg>',
+        )
+        return
+      }
+      if (asset.startsWith('downloads/')) {
+        res.writeHead(resolved.downloads.default?.status === 'ready' ? 200 : 404, { 'content-type': 'video/mp4' })
+        res.end()
+        return
+      }
+      if (asset.startsWith('captions/')) {
+        res.writeHead(200, { ...CORS, 'content-type': 'text/vtt' })
+        res.end('WEBVTT\n')
+        return
+      }
+      res.writeHead(404)
+      res.end()
+      return
+    }
+
+    // ---- API ----
+    const apiPrefix = `/client/v4/accounts/${this.accountId}/stream`
+    if (!url.pathname.startsWith(apiPrefix)) {
+      return json(res, 404, failure(7003, 'Could not route to the requested resource'))
+    }
+    if (req.headers.authorization !== `Bearer ${this.apiToken}`) {
+      return json(res, 403, failure(10002, 'Authorization Failure'))
+    }
+    const path = url.pathname.slice(apiPrefix.length) || '/'
+    const segments = path.split('/').filter(Boolean)
+    const rawBody = await readBody(req)
+    const contentType = req.headers['content-type'] ?? ''
+    const body = (contentType.includes('application/json') && rawBody.length
+      ? JSON.parse(rawBody.toString('utf8'))
+      : {}) as Record<string, unknown>
+
+    // POST /stream?direct_user=true  (tus creation)  |  POST /stream (multipart server upload)
+    if (segments.length === 0 && method === 'POST') {
+      if (req.headers['tus-resumable']) {
+        const length = Number(req.headers['upload-length'])
+        if (!(length > 0)) {
+          return json(res, 400, failure(10005, 'Upload-Length required'))
+        }
+        const meta = decodeTusMetadata(req.headers['upload-metadata'] as string | undefined)
+        const video = this.newVideo('pendingupload', {
+          creator: (req.headers['upload-creator'] as string | undefined) ?? null,
+          maxDurationSeconds: meta.maxdurationseconds ? Number(meta.maxdurationseconds) : null,
+          meta: typeof meta.name === 'string' ? { name: meta.name } : {},
+          requireSignedURLs: meta.requiresignedurls === true,
+          ...(typeof meta.allowedorigins === 'string' ? { allowedOrigins: meta.allowedorigins.split(',') } : {}),
+        })
+        video.uploadLength = length
+        res.writeHead(201, {
+          ...CORS,
+          location: `${this.baseUrl}/tus/${video.uid}`,
+          'stream-media-id': video.uid,
+          'tus-resumable': '1.0.0',
+        })
+        res.end()
+        return
+      }
+      if (contentType.includes('multipart/form-data')) {
+        const video = this.newVideo('queued', {
+          creator: (req.headers['upload-creator'] as string | undefined) ?? null,
+          size: rawBody.length,
+        })
+        this.onUploaded(video)
+        return json(res, 200, envelope(this.publicVideo(video)))
+      }
+      return json(res, 400, failure(10005, 'Unsupported upload'))
+    }
+
+    // GET /stream (list)
+    if (segments.length === 0 && method === 'GET') {
+      let list = [...this.videos.values()]
+      const creator = url.searchParams.get('creator')
+      const status = url.searchParams.get('status')
+      if (creator) {
+        list = list.filter((v) => v.creator === creator)
+      }
+      if (status) {
+        list = list.filter((v) => v.status?.state === status)
+      }
+      const limit = Number(url.searchParams.get('limit') ?? 1000)
+      return json(res, 200, envelope(list.slice(0, limit).map((v) => this.publicVideo(v)), { total: list.length }))
+    }
+
+    const [first, second, third, fourth] = segments
+
+    if (first === 'direct_upload' && method === 'POST') {
+      const video = this.newVideo('pendingupload')
+      this.applySettings(video, body)
+      video.uploadExpiry = (body.expiry as string | undefined) ?? null
+      return json(res, 200, envelope({ uid: video.uid, uploadURL: `${this.baseUrl}/upload/${video.uid}` }))
+    }
+
+    if (first === 'copy' && method === 'POST') {
+      if (typeof body.url !== 'string') {
+        return json(res, 400, failure(10005, 'url is required'))
+      }
+      const video = this.newVideo('downloading')
+      this.applySettings(video, body)
+      this.schedule(() => this.videos.has(video.uid) && this.onUploaded(video), 10)
+      return json(res, 200, envelope(this.publicVideo(video)))
+    }
+
+    if (first === 'keys') {
+      if (method === 'POST' && !second) {
+        const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+        const id = randomBytes(16).toString('hex')
+        this.keys.set(id, publicKey)
+        return json(
+          res,
+          200,
+          envelope({
+            created: new Date().toISOString(),
+            id,
+            jwk: Buffer.from(JSON.stringify(privateKey.export({ format: 'jwk' }))).toString('base64'),
+            pem: Buffer.from(privateKey.export({ format: 'pem', type: 'pkcs1' }).toString()).toString('base64'),
+          }),
+        )
+      }
+      if (method === 'GET' && !second) {
+        return json(res, 200, envelope([...this.keys.keys()].map((id) => ({ id }))))
+      }
+      if (method === 'DELETE' && second) {
+        this.keys.delete(second)
+        return json(res, 200, envelope(''))
+      }
+    }
+
+    if (first === 'webhook') {
+      if (method === 'PUT') {
+        this.webhook = { notificationUrl: String(body.notificationUrl), secret: randomBytes(16).toString('hex') }
+        return json(res, 200, envelope({ ...this.webhook, modified: new Date().toISOString() }))
+      }
+      if (method === 'GET') {
+        return this.webhook
+          ? json(res, 200, envelope(this.webhook))
+          : json(res, 404, failure(10003, 'Not Found'))
+      }
+      if (method === 'DELETE') {
+        this.webhook = null
+        return json(res, 200, envelope(''))
+      }
+    }
+
+    if (first === 'storage-usage' && method === 'GET') {
+      const minutes = [...this.videos.values()].reduce((sum, v) => sum + Math.max(v.duration ?? 0, 0) / 60, 0)
+      return json(res, 200, envelope({ totalStorageMinutes: minutes, totalStorageMinutesLimit: 1000, videoCount: this.videos.size }))
+    }
+
+    const video = first ? this.videos.get(first) : undefined
+    if (!video) {
+      return json(res, 404, failure(10003, 'Not Found'))
+    }
+
+    if (!second) {
+      if (method === 'GET') {
+        return json(res, 200, envelope(this.publicVideo(video)))
+      }
+      if (method === 'POST') {
+        this.applySettings(video, body)
+        return json(res, 200, envelope(this.publicVideo(video)))
+      }
+      if (method === 'DELETE') {
+        this.videos.delete(video.uid)
+        res.writeHead(200)
+        res.end()
+        return
+      }
+    }
+
+    if (second === 'token' && method === 'POST') {
+      // Cloudflare-minted tokens: emulate by signing with an internal key
+      let kid = [...this.keys.keys()][0]
+      if (!kid) {
+        const created = generateKeyPairSync('rsa', { modulusLength: 2048 })
+        kid = 'internal'
+        this.keys.set(kid, created.publicKey)
+        ;(this as unknown as { internalKey: KeyObject }).internalKey = created.privateKey
+      }
+      const internal = (this as unknown as { internalKey?: KeyObject }).internalKey
+      if (!internal) {
+        return json(res, 500, failure(10000, 'no internal key'))
+      }
+      const { signStreamToken } = await import('../cloudflare/signing.js')
+      const exp = typeof body.exp === 'number' ? body.exp : Math.floor(Date.now() / 1000) + 3600
+      const token = signStreamToken({
+        expiresIn: Math.max(1, exp - Math.floor(Date.now() / 1000)),
+        keyId: kid,
+        pem: internal.export({ format: 'pem', type: 'pkcs1' }).toString(),
+        videoUID: video.uid,
+      })
+      return json(res, 200, envelope({ token }))
+    }
+
+    if (second === 'captions') {
+      if (!third && method === 'GET') {
+        return json(res, 200, envelope(video.captions))
+      }
+      if (third && !fourth && method === 'PUT') {
+        if (!contentType.includes('multipart/form-data') || !rawBody.includes(Buffer.from('WEBVTT'))) {
+          return json(res, 400, failure(10005, 'Expected a WebVTT file'))
+        }
+        const caption: StreamCaption = { generated: false, label: third, language: third, status: 'ready' }
+        video.captions = [...video.captions.filter((c) => c.language !== third), caption]
+        return json(res, 200, envelope(caption))
+      }
+      if (third && fourth === 'generate' && method === 'POST') {
+        const caption: StreamCaption = { generated: true, label: `${third} (auto-generated)`, language: third, status: 'inprogress' }
+        video.captions = [...video.captions.filter((c) => c.language !== third), caption]
+        this.schedule(() => {
+          caption.status = 'ready'
+        }, this.options.processingDelayMs)
+        return json(res, 200, envelope(caption))
+      }
+      if (third && fourth === 'vtt' && method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/vtt' })
+        res.end('WEBVTT\n')
+        return
+      }
+      if (third && !fourth && method === 'DELETE') {
+        video.captions = video.captions.filter((c) => c.language !== third)
+        return json(res, 200, envelope(''))
+      }
+    }
+
+    if (second === 'downloads') {
+      if (!third && method === 'GET') {
+        return json(res, 200, envelope(video.downloads))
+      }
+      if (method === 'POST' && (!third || third === 'audio')) {
+        const type = third === 'audio' ? 'audio' : 'default'
+        const ext = type === 'audio' ? 'audio.m4a' : 'default.mp4'
+        const entry = { percentComplete: 0, status: 'inprogress' as const, url: `${this.deliveryBaseUrl}/${video.uid}/downloads/${ext}` }
+        video.downloads[type] = entry
+        this.schedule(() => {
+          video.downloads[type] = { ...entry, percentComplete: 100, status: 'ready' }
+        }, this.options.processingDelayMs)
+        return json(res, 200, envelope({ [type]: entry }))
+      }
+      if (method === 'DELETE' && (third === 'default' || third === 'audio')) {
+        delete video.downloads[third]
+        return json(res, 200, envelope(''))
+      }
+    }
+
+    return json(res, 404, failure(10003, 'Not Found'))
+  }
+}
+
+/** Starts a fake Cloudflare Stream server. Remember to `await fake.stop()`. */
+export const startFakeStream = (options?: FakeStreamOptions): Promise<FakeStream> => new FakeStream(options).start()
