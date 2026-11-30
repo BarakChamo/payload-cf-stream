@@ -94,14 +94,19 @@ test.describe('Cloudflare Stream admin UI', () => {
   })
 
   test('import from URL', async ({ page }) => {
-    test.skip(real, 'covered by the live API suite')
+    // Real Cloudflare needs an origin that supports HEAD/range requests.
+    const url = real
+      ? 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
+      : 'https://example.com/clips/imported-clip.mp4'
     await page.goto(LIST)
     await page.getByTestId('cf-stream-open-import').click()
-    await page.getByTestId('cf-stream-import-url').fill('https://example.com/clips/imported-clip.mp4')
+    await page.getByTestId('cf-stream-import-url').fill(url)
     await page.getByTestId('cf-stream-import-submit').click()
     await expect(page).toHaveURL(/\/collections\/cf-stream-videos\/[^/]+$/, { timeout: 60_000 })
     await expect(page.getByTestId('cf-stream-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
-    await expect(page.locator('input[name="title"], #field-title').first()).toHaveValue('imported-clip')
+    await expect(page.locator('input[name="title"], #field-title').first()).toHaveValue(
+      real ? 'Big_Buck_Bunny_360_10s_1MB' : 'imported-clip',
+    )
   })
 
   test('posts can reference a video', async ({ page }) => {

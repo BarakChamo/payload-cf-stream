@@ -183,6 +183,23 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
     expect((await client.listCaptions(readyUID)).map((c) => c.language)).not.toContain('en')
   })
 
+  it('captions: AI generation is accepted and finishes processing', async () => {
+    const generated = await client.generateCaption(readyUID, 'en')
+    expect(generated.language).toBe('en')
+    expect(generated.generated).toBe(true)
+    const start = Date.now()
+    let status = generated.status
+    while (status === 'inprogress' && Date.now() - start < 300_000) {
+      await new Promise((r) => setTimeout(r, 5000))
+      status = (await client.listCaptions(readyUID)).find((c) => c.language === 'en')?.status
+    }
+    // The fixture is a sine tone (no speech), so Cloudflare may legitimately finish with an error;
+    // what matters is that the request is accepted and processing completes.
+    console.log(`[live] AI caption generation finished with status: ${status}`)
+    expect(['ready', 'error']).toContain(status)
+    await client.deleteCaption(readyUID, 'en').catch(() => undefined)
+  })
+
   it('downloads: create MP4, read status, delete', async () => {
     const createdDl = await client.createDownload(readyUID)
     expect(['inprogress', 'ready']).toContain(createdDl.default?.status)
