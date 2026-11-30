@@ -158,10 +158,14 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
       if (!(await service.checkExtraAccess(service.options.access.upload, req))) {
         throw new HttpError(403, 'You are not allowed to perform this action.')
       }
+      let parsedUrl: URL
       try {
-        new URL(body.url)
+        parsedUrl = new URL(body.url)
       } catch {
         throw new HttpError(400, '`url` must be a valid absolute URL')
+      }
+      if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+        throw new HttpError(400, '`url` must use http or https')
       }
       const doc = await service.importFromUrl({
         data: body.title ? { title: String(body.title) } : undefined,
