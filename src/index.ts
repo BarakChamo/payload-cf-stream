@@ -4,6 +4,7 @@ export type { CFStreamVideoFieldArgs } from './fields.js'
 export { cfStreamOptionsFromEnv, DEFAULT_COLLECTION_SLUG, resolveOptions } from './options.js'
 export { CFStreamService, getCFStream, SKIP_SYNC_CONTEXT_KEY, videoToDocData } from './service.js'
 export type {
+  AdoptExistingResult,
   CFStreamAccess,
   CFStreamAccessArgs,
   CFStreamPlayback,
@@ -11,5 +12,6 @@ export type {
   CFStreamSigningKey,
   CFStreamVideoDoc,
   CreateUploadResult,
+  SyncPendingResult,
 } from './types.js'
 export * from './exports/cloudflare.js'

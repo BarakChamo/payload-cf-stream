@@ -4,12 +4,14 @@ import type { StreamAccessRule, StreamCaption, StreamDownloads, StreamDownloadTy
 import type {
   CFStreamAccess,
   CFStreamPlayback,
+  AdoptExistingResult,
   CFStreamVideoDoc,
   CreateUploadResult,
   ResolvedCFStreamOptions,
+  SyncPendingResult,
 } from './types.js'
 
-import { StreamClient } from './cloudflare/client.js'
+import { CloudflareStreamError, StreamClient } from './cloudflare/client.js'
 import { MAX_TOKEN_TTL_SECONDS, signStreamToken } from './cloudflare/signing.js'
 import { buildPlaybackUrls, downloadUrl, extractCustomerCode } from './cloudflare/urls.js'
 import { normalizeVideoError } from './cloudflare/webhook.js'
@@ -410,7 +412,12 @@ export class CFStreamService {
     return this.createDocForVideo(video, { ...args.data, title }, req)
   }
 
-  private async createDocForVideo(video: StreamVideo, data: DocData, req: PayloadRequest): Promise<CFStreamVideoDoc> {
+  private async createDocForVideo(
+    video: StreamVideo,
+    data: DocData,
+    req: PayloadRequest,
+    { deleteVideoOnFailure = true } = {},
+  ): Promise<CFStreamVideoDoc> {
     const previous = req.context[SKIP_SYNC_CONTEXT_KEY]
     req.context[SKIP_SYNC_CONTEXT_KEY] = true
     try {
@@ -423,7 +430,9 @@ export class CFStreamService {
         req,
       })) as unknown as CFStreamVideoDoc
     } catch (err) {
-      await this.client.deleteVideo(video.uid).catch(() => undefined)
+      if (deleteVideoOnFailure) {
+        await this.client.deleteVideo(video.uid).catch(() => undefined)
+      }
       throw err
     } finally {
       req.context[SKIP_SYNC_CONTEXT_KEY] = previous
@@ -462,6 +471,91 @@ export class CFStreamService {
     }
     const video = await this.client.getVideo(doc.streamUID)
     return (await this.applyVideo(video, req, doc)) ?? doc
+  }
+
+  /**
+   * Refreshes documents whose video is still processing (not `ready`/`error`), oldest update first.
+   * Lets documents settle without webhooks. Videos that no longer exist on Cloudflare (e.g. an upload
+   * URL that expired unused) are marked as `error` with code `notFound`.
+   */
+  async syncPending({ limit = 50, req: reqArg }: { limit?: number; req?: PayloadRequest } = {}): Promise<SyncPendingResult> {
+    const req = await this.resolveReq(reqArg)
+    const { docs } = await req.payload.find({
+      collection: this.collectionSlug as never,
+      depth: 0,
+      limit,
+      overrideAccess: true,
+      pagination: false,
+      req,
+      sort: 'updatedAt',
+      where: {
+        and: [
+          { streamUID: { exists: true } },
+          { or: [{ status: { not_in: ['ready', 'error'] } }, { status: { exists: false } }] },
+        ],
+      },
+    })
+    const result: SyncPendingResult = { checked: 0, failed: 0, missing: 0 }
+    for (const doc of docs as unknown as CFStreamVideoDoc[]) {
+      if (!doc.streamUID) {
+        continue
+      }
+      result.checked++
+      try {
+        const video = await this.client.getVideo(doc.streamUID)
+        await this.applyVideo(video, req, doc)
+      } catch (err) {
+        if (err instanceof CloudflareStreamError && err.isNotFound) {
+          result.missing++
+          await this.updateDocSilently(
+            doc.id,
+            {
+              error: { code: 'notFound', message: 'The video no longer exists on Cloudflare Stream' },
+              lastSyncedAt: new Date().toISOString(),
+              readyToStream: false,
+              status: 'error',
+            },
+            req,
+          )
+        } else {
+          result.failed++
+          req.payload.logger.warn({ err, msg: `[payload-cf-stream] failed to sync video ${doc.streamUID}` })
+        }
+      }
+    }
+    return result
+  }
+
+  /**
+   * Creates documents for videos that already exist in the Cloudflare account but aren't tracked yet
+   * (e.g. when adopting an existing account). Existing documents are left untouched.
+   */
+  async adoptExisting({
+    creator,
+    req: reqArg,
+  }: { creator?: string; req?: PayloadRequest } = {}): Promise<AdoptExistingResult> {
+    const req = await this.resolveReq(reqArg)
+    const result: AdoptExistingResult = { created: 0, skipped: 0 }
+    const pageSize = 1000
+    let before: string | undefined
+    for (;;) {
+      const page = await this.client.listVideos({ before, creator, limit: pageSize })
+      for (const video of page) {
+        if (await this.findDocByUID(video.uid, req)) {
+          result.skipped++
+          continue
+        }
+        this.learnCustomerCode(video)
+        const name = typeof video.meta?.name === 'string' ? video.meta.name : undefined
+        await this.createDocForVideo(video, { title: name || video.uid }, req, { deleteVideoOnFailure: false })
+        result.created++
+      }
+      const last = page.at(-1)?.created
+      if (page.length < pageSize || !last || last === before) {
+        return result
+      }
+      before = last
+    }
   }
 
   /** Pushes editable settings from a document to Cloudflare. */

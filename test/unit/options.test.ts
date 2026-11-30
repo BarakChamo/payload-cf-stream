@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import type { Config } from 'payload'
+
 import { cfStreamOptionsFromEnv, DEFAULT_COLLECTION_SLUG, resolveOptions } from '../../src/options.js'
+import { cfStreamPlugin } from '../../src/plugin.js'
 import { CFStreamService, videoToDocData } from '../../src/service.js'
 
 const base = { accountId: 'acc', apiToken: 'tok' }
@@ -43,14 +46,91 @@ describe('resolveOptions', () => {
     [{ apiBaseUrl: 'not a url' }, /apiBaseUrl/],
     [{ deliveryBaseUrl: '/relative' }, /deliveryBaseUrl/],
     [{ playback: { accessRules: Array.from({ length: 6 }, () => ({ action: 'allow', type: 'any' })) } }, /5 rules/],
+    [{ syncPendingTask: { batchSize: 0 } }, /batchSize/],
+    [{ syncPendingTask: { batchSize: 1.5 } }, /batchSize/],
+    [{ syncPendingTask: { cron: 'every minute' } }, /cron/],
+    [{ syncPendingTask: { cron: '* * *' } }, /cron/],
   ])('rejects invalid option %#', (extra, error) => {
     expect(() => resolveOptions({ ...base, ...(extra as object) })).toThrow(error)
+  })
+
+  it('resolves the sync-pending task option', () => {
+    expect(resolveOptions(base).syncPendingTask).toBeUndefined()
+    // Task only (queue/run it yourself)
+    expect(resolveOptions({ ...base, syncPendingTask: true }).syncPendingTask).toEqual({
+      autoRun: false,
+      batchSize: 50,
+      cron: undefined,
+      queue: 'cf-stream',
+      schedule: undefined,
+      slug: 'cfStreamSyncPending',
+    })
+    // Cron shorthand → schedule + autoRun on the plugin's queue
+    expect(resolveOptions({ ...base, syncPendingTask: { cron: ' */5 * * * * ' } }).syncPendingTask).toMatchObject({
+      autoRun: true,
+      cron: '*/5 * * * *',
+      queue: 'cf-stream',
+      schedule: [{ cron: '*/5 * * * *', queue: 'cf-stream' }],
+    })
+    expect(
+      resolveOptions({ ...base, syncPendingTask: { autoRun: false, cron: '0 * * * * *', queue: 'video' } }).syncPendingTask,
+    ).toMatchObject({ autoRun: false, schedule: [{ cron: '0 * * * * *', queue: 'video' }] })
+    // Full schedule wins
+    const schedule = [{ cron: '*/5 * * * *', queue: 'default' }]
+    expect(
+      resolveOptions({ ...base, syncPendingTask: { batchSize: 5, cron: '* * * * *', schedule, slug: 'cfSync' } }).syncPendingTask,
+    ).toMatchObject({ batchSize: 5, schedule, slug: 'cfSync' })
   })
 
   it('normalises tus chunk size and delivery URL', () => {
     const o = resolveOptions({ ...base, deliveryBaseUrl: 'https://video.example.com/', upload: { tusChunkSize: 7 * 1024 * 1024 + 1 } })
     expect(o.upload.tusChunkSize % (256 * 1024)).toBe(0)
     expect(o.deliveryBaseUrl).toBe('https://video.example.com')
+  })
+})
+
+describe('cfStreamPlugin jobs wiring', () => {
+  const apply = (options: Parameters<typeof cfStreamPlugin>[0], config: Partial<Config> = {}): Config =>
+    cfStreamPlugin(options)({ collections: [], ...config } as Config) as Config
+  const tasksOf = (c: Config) => (c.jobs?.tasks ?? []).map((t) => t.slug)
+
+  it('adds no task by default', () => {
+    expect(tasksOf(apply(base))).toEqual([])
+  })
+
+  it('registers the task, schedule and an autoRun entry from `cron`, keeping existing jobs config', () => {
+    const existingTask = { handler: () => ({ output: {} }), slug: 'mine' }
+    const config = apply(
+      { ...base, syncPendingTask: { cron: '*/2 * * * *' } },
+      { jobs: { autoRun: [{ cron: '0 * * * *', queue: 'default' }], tasks: [existingTask as never] } },
+    )
+    expect(tasksOf(config)).toEqual(['mine', 'cfStreamSyncPending'])
+    const task = config.jobs!.tasks!.find((t) => t.slug === 'cfStreamSyncPending')!
+    expect(task.schedule).toEqual([{ cron: '*/2 * * * *', queue: 'cf-stream' }])
+    expect(config.jobs!.autoRun).toEqual([
+      { cron: '0 * * * *', queue: 'default' },
+      { cron: '*/2 * * * *', queue: 'cf-stream' },
+    ])
+  })
+
+  it('extends an autoRun function and respects autoRun: false', async () => {
+    const fnConfig = apply(
+      { ...base, syncPendingTask: { cron: '* * * * *' } },
+      { jobs: { autoRun: async () => [{ cron: '0 0 * * *', queue: 'nightly' }] } },
+    )
+    const autoRun = fnConfig.jobs!.autoRun as (p: unknown) => Promise<unknown[]>
+    expect(await autoRun({})).toEqual([
+      { cron: '0 0 * * *', queue: 'nightly' },
+      { cron: '* * * * *', queue: 'cf-stream' },
+    ])
+    const manual = apply({ ...base, syncPendingTask: { autoRun: false, cron: '* * * * *' } })
+    expect(manual.jobs!.autoRun).toBeUndefined()
+    expect(tasksOf(manual)).toEqual(['cfStreamSyncPending'])
+  })
+
+  it('does not register the task when disabled', () => {
+    const config = apply({ accountId: '', apiToken: '', disabled: true, syncPendingTask: { cron: '* * * * *' } })
+    expect(config.jobs).toBeUndefined()
   })
 })
 
@@ -69,6 +149,7 @@ describe('cfStreamOptionsFromEnv', () => {
         CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS: 'true',
         CLOUDFLARE_STREAM_SIGNING_KEY_ID: 'kid',
         CLOUDFLARE_STREAM_SIGNING_KEY_PEM: 'pem',
+        CLOUDFLARE_STREAM_SYNC_CRON: '*/5 * * * *',
         CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS: '600',
         CLOUDFLARE_STREAM_WATERMARK_UID: 'wm',
         CLOUDFLARE_STREAM_WEBHOOK_SECRET: 'sec',
@@ -82,6 +163,7 @@ describe('cfStreamOptionsFromEnv', () => {
       deliveryBaseUrl: 'https://video.example.com',
       playback: { expiresIn: 600 },
       signingKey: { keyId: 'kid', pem: 'pem' },
+      syncPendingTask: { cron: '*/5 * * * *' },
       upload: {
         allowedOrigins: ['example.com', '*.example.com'],
         maxDurationSeconds: 120,

@@ -1,4 +1,4 @@
-import type { CollectionConfig, Payload, SanitizedConfig } from 'payload'
+import type { CollectionConfig, Config, Payload, SanitizedConfig } from 'payload'
 
 import { buildConfig, getPayload, handleEndpoints } from 'payload'
 
@@ -62,10 +62,13 @@ export type TestContext = {
  * fake Cloudflare Stream server.
  */
 export const setupTestPayload = async ({
+  configOverrides = {},
   db,
   fakeOptions,
   pluginOptions = {},
 }: {
+  /** Extra top-level Payload config (e.g. `jobs`). */
+  configOverrides?: Partial<Config>
   db?: TestDB
   fakeOptions?: FakeStreamOptions
   pluginOptions?: Partial<CFStreamPluginOptions>
@@ -101,6 +104,7 @@ export const setupTestPayload = async ({
     serverURL: SERVER_URL,
     telemetry: false,
     typescript: { autoGenerate: false },
+    ...configOverrides,
   })
 
   // Default cache key on purpose: `handleEndpoints({ config })` resolves Payload via `getPayload({ config })`,

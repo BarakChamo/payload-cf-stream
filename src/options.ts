@@ -79,6 +79,28 @@ export const resolveOptions = (options: CFStreamPluginOptions): ResolvedCFStream
     fail('`playback.accessRules` supports at most 5 rules')
   }
 
+  const taskOption = options.syncPendingTask
+  const taskConfig = typeof taskOption === 'object' ? taskOption : {}
+  const batchSize = taskConfig.batchSize ?? 50
+  if (taskOption && !(Number.isInteger(batchSize) && batchSize >= 1)) {
+    fail('`syncPendingTask.batchSize` must be a positive integer')
+  }
+  const cron = taskConfig.cron?.trim() || undefined
+  if (taskOption && cron && ![5, 6].includes(cron.split(/\s+/).length)) {
+    fail('`syncPendingTask.cron` must be a cron expression with 5 fields (or 6 with seconds)')
+  }
+  const queue = taskConfig.queue?.trim() || 'cf-stream'
+  const syncPendingTask = taskOption
+    ? {
+        autoRun: Boolean(cron) && taskConfig.autoRun !== false,
+        batchSize,
+        cron,
+        queue,
+        schedule: taskConfig.schedule ?? (cron ? [{ cron, queue }] : undefined),
+        slug: taskConfig.slug || 'cfStreamSyncPending',
+      }
+    : undefined
+
   return {
     access: options.access ?? {},
     accountId: options.accountId,
@@ -98,6 +120,7 @@ export const resolveOptions = (options: CFStreamPluginOptions): ResolvedCFStream
       thumbnail: options.playback?.thumbnail,
     },
     signingKey: options.signingKey,
+    syncPendingTask,
     upload: {
       allowedOrigins: options.upload?.allowedOrigins ?? [],
       creator: options.upload?.creator,
@@ -139,6 +162,7 @@ const envNumber = (value: string | undefined): number | undefined => {
  * | `CLOUDFLARE_STREAM_CUSTOMER_CODE` | `customerCode` |
  * | `CLOUDFLARE_STREAM_DELIVERY_BASE_URL` | `deliveryBaseUrl` |
  * | `CLOUDFLARE_STREAM_WEBHOOK_SECRET` | `webhook.secret` |
+ * | `CLOUDFLARE_STREAM_SYNC_CRON` | `syncPendingTask.cron` |
  * | `CLOUDFLARE_STREAM_SIGNING_KEY_ID` + `_PEM` or `_JWK` | `signingKey` |
  * | `CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS` | `upload.requireSignedURLs` |
  * | `CLOUDFLARE_STREAM_MAX_DURATION_SECONDS` | `upload.maxDurationSeconds` |
@@ -168,6 +192,7 @@ export const cfStreamOptionsFromEnv = (
       requireSignedURLs: envBool(env.CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS),
       watermarkUID: env.CLOUDFLARE_STREAM_WATERMARK_UID || undefined,
     },
+    syncPendingTask: env.CLOUDFLARE_STREAM_SYNC_CRON ? { cron: env.CLOUDFLARE_STREAM_SYNC_CRON } : undefined,
     webhook: env.CLOUDFLARE_STREAM_WEBHOOK_SECRET ? { secret: env.CLOUDFLARE_STREAM_WEBHOOK_SECRET } : undefined,
   }
   const stripUndefined = <T extends object>(o: T | undefined): Partial<T> =>
