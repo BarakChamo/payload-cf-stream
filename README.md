@@ -151,7 +151,7 @@ Cloudflare Stream has **no per-video region or jurisdiction setting** in its API
 - `apiBaseUrl`: route API calls through a gateway or proxy.
 - `deliveryBaseUrl`: serve playback from a custom or regional hostname.
 
-Account-level data localization (Cloudflare's [Customer Metadata Boundary](https://developers.cloudflare.com/data-localization/metadata-boundary/get-started/), EU/US) is configured in the Cloudflare dashboard, not through Stream. Cloudflare documents that Stream analytics datasets are **US only**, so an EU boundary returns empty Stream analytics. Check Cloudflare's current documentation for your compliance needs.
+Account-level data localization (Cloudflare's [Customer Metadata Boundary](https://developers.cloudflare.com/data-localization/metadata-boundary/get-started/), EU/US) is configured in the Cloudflare dashboard, not through Stream. Cloudflare's [GraphQL datasets reference](https://developers.cloudflare.com/data-localization/metadata-boundary/graphql-datasets/) lists the Stream analytics datasets (`streamMinutesViewedAdaptiveGroups`, `videoPlaybackEventsAdaptiveGroups`, …) as **US only**, so an EU boundary returns empty Stream analytics. Check Cloudflare's current documentation for your compliance needs.
 
 ## Using videos in your content
 

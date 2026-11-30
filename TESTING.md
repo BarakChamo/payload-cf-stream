@@ -1,6 +1,6 @@
 # Testing report
 
-Final verification run on 2026-11-30. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
+Final verification run on 2026-11-30, with the real-Cloudflare E2E and live suites re-run after the last code change. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
 `dist/` was deleted before the run, so nothing depended on build output. Every step passed (exit 0).
 
 | Suite | Payload 4.0.0-beta.12 | Payload 3.94.2 |
@@ -12,8 +12,8 @@ Final verification run on 2026-11-30. Setup: macOS, Node 26.13.1, Bun 1.4.5 (ins
 | Integration on MongoDB (`mongodb-memory-server` replica set) | ✅ 54/54 | ✅ 54/54 |
 | Integration on Postgres (`embedded-postgres`) | ✅ 54/54 | ✅ 54/54 |
 | E2E admin UI (Playwright, fake Stream) | ✅ 4/4 | ✅ 4/4 |
-| E2E admin UI against **real Cloudflare** (`E2E_REAL_CLOUDFLARE=1`) | ✅ 3/3 + 1 skipped by design | not run |
-| Live Cloudflare API (`npm run test:live`) | ✅ 10/10 | n/a (no Payload-version-specific code) |
+| E2E admin UI against **real Cloudflare** (`E2E_REAL_CLOUDFLARE=1`) | ✅ 4/4 | ✅ 4/4 |
+| Live Cloudflare API (`npm run test:live`) | ✅ 11/11 | n/a (no Payload-version-specific code) |
 | Build (`tsc` declarations + SWC) and `npm pack --dry-run` | ✅ 104 files, about 147 kB | n/a |
 
 No database ran in a container. Unit test coverage of `src/cloudflare` is **96% statements, 90% branches, 94% functions, 97% lines**. The service, endpoints and hooks are covered by the integration suite, which runs against a real Payload instance rather than mocks.
@@ -54,7 +54,8 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - tus upload.
 - Copy from a public URL until ready.
 - Signed URLs: unsigned access returns 401/403, self-signed tokens work, a `block` access rule is denied, and API-minted tokens work.
-- Captions and downloads.
+- Captions: VTT upload, list, read, delete, and **real AI caption generation** (request accepted, processing completes).
+- Downloads.
 - Webhook read.
 - 404 handling.
 - The full plugin flow through Payload: upload, sync, public playback, toggling `requireSignedURLs` (pushed to Cloudflare), signed playback, and deleting the document, which removes the video from Cloudflare.
@@ -67,7 +68,7 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 
 ## Not covered or known limitations
 
-- **Real webhook delivery** wasn't exercised, because Cloudflare cannot reach localhost and an account has only one webhook URL. Signature verification is tested with Cloudflare's documented algorithm, and webhook registration can be tested by setting `CF_STREAM_LIVE_ALLOW_WEBHOOK=true` (the original registration is restored afterwards).
-- **AI caption generation** is only tested against the fake. Real runs depend on Cloudflare's model availability and take time.
+- **Real webhook delivery** wasn't exercised. Cloudflare can't reach localhost, and opening a public tunnel (e.g. `cloudflared`) from the dev machine was not approved during the unattended run. An account also has only one webhook URL. Signature verification is tested with Cloudflare's documented algorithm, and webhook registration can be tested by setting `CF_STREAM_LIVE_ALLOW_WEBHOOK=true` (the original registration is restored afterwards).
+- **AI caption quality** isn't asserted: the fixture audio is a sine tone, so the live test only checks that generation is accepted and finishes (`ready` or `error`).
 - **Live streaming (live inputs)** is out of scope for v1.
 - The Payload 3 suite runs in a copied workspace (`scripts/test-payload3.sh`) with Payload 3.94.2 installed, rather than through aliasing.
