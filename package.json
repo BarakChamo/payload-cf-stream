@@ -13,6 +13,7 @@
     "tus"
   ],
   "license": "MIT",
+  "author": "Barak Chamo",
   "type": "module",
   "sideEffects": [
     "*.css"
