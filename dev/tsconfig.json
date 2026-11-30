@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "plugins": [{ "name": "next" }],
+    "paths": {
+      "@payload-config": ["./payload.config.ts"],
+      "payload-cf-stream": ["../src/index.ts"],
+      "payload-cf-stream/client": ["../src/exports/client.ts"],
+      "payload-cf-stream/rsc": ["../src/exports/rsc.ts"],
+      "payload-cf-stream/cloudflare": ["../src/exports/cloudflare.ts"],
+      "payload-cf-stream/testing": ["../src/exports/testing.ts"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "../src/**/*.ts", "../src/**/*.tsx", "next-env.d.ts", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}
