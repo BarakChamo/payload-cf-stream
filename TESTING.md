@@ -14,11 +14,12 @@ Final verification run on 2026-11-30, with the real-Cloudflare E2E and live suit
 | E2E admin UI (Playwright, fake Stream) | ✅ 4/4 | ✅ 4/4 |
 | E2E admin UI against **real Cloudflare** (`E2E_REAL_CLOUDFLARE=1`) | ✅ 4/4 | ✅ 4/4 |
 | Live Cloudflare API (`npm run test:live`) | ✅ 11/11 | n/a (no Payload-version-specific code) |
+| Live webhook delivery (`CF_STREAM_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | ✅ 1/1 | n/a |
 | Build (`tsc` declarations + SWC) and `npm pack --dry-run` | ✅ 104 files, about 147 kB | n/a |
 
 No database ran in a container. Unit test coverage of `src/cloudflare` is **96% statements, 90% branches, 94% functions, 97% lines**. The service, endpoints and hooks are covered by the integration suite, which runs against a real Payload instance rather than mocks.
 
-After the live and real-Cloudflare E2E runs, the Cloudflare account was checked: **0 videos, 0 signing keys, and the webhook unchanged**.
+After the live and real-Cloudflare E2E runs, the Cloudflare account was checked: **0 videos, 0 signing keys, and no webhook registered** (the account had none before).
 
 ## What each suite covers
 
@@ -57,6 +58,7 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - Captions: VTT upload, list, read, delete, and **real AI caption generation** (request accepted, processing completes).
 - Downloads.
 - Webhook read.
+- **Real webhook delivery** (`test/live/webhook-delivery.test.ts`, opt-in): Payload is served on a local port, a `cloudflared` quick tunnel exposes it, and the account webhook is registered to the tunnel. A video is then uploaded, and the test asserts that Cloudflare's signed webhook alone moves the document to `ready` (no sync or API polling). The previous webhook is restored afterwards.
 - 404 handling.
 - The full plugin flow through Payload: upload, sync, public playback, toggling `requireSignedURLs` (pushed to Cloudflare), signed playback, and deleting the document, which removes the video from Cloudflare.
 
@@ -68,7 +70,7 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 
 ## Not covered or known limitations
 
-- **Real webhook delivery** wasn't exercised. Cloudflare can't reach localhost, and opening a public tunnel (e.g. `cloudflared`) from the dev machine was not approved during the unattended run. An account also has only one webhook URL. Signature verification is tested with Cloudflare's documented algorithm, and webhook registration can be tested by setting `CF_STREAM_LIVE_ALLOW_WEBHOOK=true` (the original registration is restored afterwards).
+- Webhook delivery runs only when opted in (`CF_STREAM_LIVE_WEBHOOK_TUNNEL=true`), because an account has a single webhook URL and the test needs `cloudflared`. Quick-tunnel provisioning is rate-limited (HTTP 429), so the test retries with backoff.
 - **AI caption quality** isn't asserted: the fixture audio is a sine tone, so the live test only checks that generation is accepted and finishes (`ready` or `error`).
 - **Live streaming (live inputs)** is out of scope for v1.
 - The Payload 3 suite runs in a copied workspace (`scripts/test-payload3.sh`) with Payload 3.94.2 installed, rather than through aliasing.

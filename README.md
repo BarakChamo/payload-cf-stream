@@ -318,6 +318,7 @@ npm run test:unit                    # pure modules (client, signing, webhooks, 
 npm run test:int                     # real Payload + fake Cloudflare; TEST_DB=sqlite|mongodb|postgres
 npm run test:e2e                     # Playwright admin UI against the fake (E2E_REAL_CLOUDFLARE=1 for real)
 npm run test:live                    # real Cloudflare API (needs .env); cleans up after itself
+                                     # CF_STREAM_LIVE_WEBHOOK_TUNNEL=true adds real webhook delivery via a cloudflared quick tunnel
 npm run test:payload3                # the whole suite against Payload 3
 npm run cleanup:live                 # delete any leftover live-test videos
 ```
