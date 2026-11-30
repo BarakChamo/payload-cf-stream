@@ -1,0 +1,150 @@
+{
+  "name": "payload-cf-stream",
+  "version": "0.1.0",
+  "description": "Cloudflare Stream video uploads, playback URLs and access control for Payload CMS (v3 and v4)",
+  "keywords": [
+    "payload",
+    "payloadcms",
+    "payload-plugin",
+    "cloudflare",
+    "cloudflare-stream",
+    "video",
+    "hls",
+    "tus"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "import": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./client": {
+      "import": "./src/exports/client.ts",
+      "types": "./src/exports/client.ts",
+      "default": "./src/exports/client.ts"
+    },
+    "./rsc": {
+      "import": "./src/exports/rsc.ts",
+      "types": "./src/exports/rsc.ts",
+      "default": "./src/exports/rsc.ts"
+    },
+    "./cloudflare": {
+      "import": "./src/exports/cloudflare.ts",
+      "types": "./src/exports/cloudflare.ts",
+      "default": "./src/exports/cloudflare.ts"
+    },
+    "./testing": {
+      "import": "./src/exports/testing.ts",
+      "types": "./src/exports/testing.ts",
+      "default": "./src/exports/testing.ts"
+    }
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "npm run clean && npm run copyfiles && npm run build:types && npm run build:swc",
+    "build:swc": "swc ./src -d ./dist --config-file .swcrc --strip-leading-paths",
+    "build:types": "tsc -p tsconfig.build.json",
+    "clean": "rimraf dist *.tsbuildinfo",
+    "copyfiles": "copyfiles -u 1 \"src/**/*.{css,svg}\" dist/",
+    "dev": "next dev dev --port 3000",
+    "dev:payload": "cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload",
+    "generate:importmap": "npm run dev:payload generate:importmap",
+    "generate:types": "npm run dev:payload generate:types",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test dev",
+    "test": "npm run test:unit && npm run test:int",
+    "test:unit": "vitest run --project unit",
+    "test:int": "vitest run --project int",
+    "test:live": "vitest run --project live",
+    "test:e2e": "playwright test",
+    "test:coverage": "vitest run --project unit --coverage"
+  },
+  "dependencies": {
+    "tus-js-client": "^4.3.1"
+  },
+  "peerDependencies": {
+    "@payloadcms/ui": "^3.94.0 || ^4.0.0-beta.12",
+    "payload": "^3.94.0 || ^4.0.0-beta.12",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@payloadcms/db-sqlite": "4.0.0-beta.12",
+    "@payloadcms/next": "4.0.0-beta.12",
+    "@payloadcms/ui": "4.0.0-beta.12",
+    "@playwright/test": "1.63.0",
+    "@swc/cli": "0.6.0",
+    "@swc/core": "^1.11.0",
+    "@types/node": "24.12.3",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.0.1",
+    "copyfiles": "2.4.1",
+    "cross-env": "10.1.0",
+    "eslint": "^9.23.0",
+    "ffmpeg-static": "^5.2.0",
+    "graphql": "^16.8.1",
+    "next": "16.4.6",
+    "payload": "4.0.0-beta.12",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rimraf": "^6.0.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.30.0",
+    "vite-tsconfig-paths": "6.0.5",
+    "vitest": "5.0.1"
+  },
+  "engines": {
+    "node": "^22.23.5 || ^24.22.3 || >=26.13.1"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "import": "./dist/index.js",
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./client": {
+        "import": "./dist/exports/client.js",
+        "types": "./dist/exports/client.d.ts",
+        "default": "./dist/exports/client.js"
+      },
+      "./rsc": {
+        "import": "./dist/exports/rsc.js",
+        "types": "./dist/exports/rsc.d.ts",
+        "default": "./dist/exports/rsc.js"
+      },
+      "./cloudflare": {
+        "import": "./dist/exports/cloudflare.js",
+        "types": "./dist/exports/cloudflare.d.ts",
+        "default": "./dist/exports/cloudflare.js"
+      },
+      "./testing": {
+        "import": "./dist/exports/testing.js",
+        "types": "./dist/exports/testing.d.ts",
+        "default": "./dist/exports/testing.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "trustedDependencies": [
+    "ffmpeg-static",
+    "sharp",
+    "esbuild",
+    "@swc/core",
+    "better-sqlite3",
+    "unrs-resolver"
+  ]
+}

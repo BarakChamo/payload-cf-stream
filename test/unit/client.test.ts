@@ -1,0 +1,275 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { BASIC_UPLOAD_MAX_BYTES, CloudflareStreamError, StreamClient } from '../../src/cloudflare/client.js'
+import { decodeTusMetadata } from '../../src/cloudflare/tus.js'
+
+type Call = { body?: BodyInit | null; headers: Record<string, string>; method: string; url: string }
+
+const ok = (result: unknown, init: ResponseInit = {}) =>
+  new Response(JSON.stringify({ errors: [], messages: [], result, success: true }), {
+    headers: { 'content-type': 'application/json' },
+    status: 200,
+    ...init,
+  })
+
+const fail = (status: number, errors: { code: number; message: string }[]) =>
+  new Response(JSON.stringify({ errors, messages: [], result: null, success: false }), { status })
+
+const setup = (...responses: (Response | ((call: Call) => Response))[]) => {
+  const calls: Call[] = []
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const call: Call = {
+      body: init.body,
+      headers: (init.headers ?? {}) as Record<string, string>,
+      method: init.method ?? 'GET',
+      url: String(input),
+    }
+    calls.push(call)
+    const next = responses.shift()
+    if (!next) {
+      throw new Error(`Unexpected fetch ${call.method} ${call.url}`)
+    }
+    return typeof next === 'function' ? next(call) : next
+  })
+  const client = new StreamClient({
+    accountId: 'acc',
+    apiToken: 'tok',
+    fetch: fetchMock as unknown as typeof fetch,
+    retryBaseDelayMs: 1,
+  })
+  return { calls, client, fetchMock }
+}
+
+const BASE = 'https://api.cloudflare.com/client/v4/accounts/acc/stream'
+
+describe('StreamClient', () => {
+  it('requires credentials', () => {
+    expect(() => new StreamClient({ accountId: '', apiToken: 'x' })).toThrow(/accountId/)
+    expect(() => new StreamClient({ accountId: 'x', apiToken: '' })).toThrow(/apiToken/)
+  })
+
+  it('supports a custom base URL', () => {
+    const client = new StreamClient({ accountId: 'a b', apiBaseUrl: 'http://localhost:9999/v4/', apiToken: 't' })
+    expect(client.streamUrl).toBe('http://localhost:9999/v4/accounts/a%20b/stream')
+  })
+
+  it('creates direct uploads with auth + JSON body', async () => {
+    const { calls, client } = setup(ok({ uid: 'u1', uploadURL: 'https://upload.videodelivery.net/u1' }))
+    const result = await client.createDirectUpload({ maxDurationSeconds: 60, meta: { name: 'x' } })
+    expect(result.uid).toBe('u1')
+    expect(calls[0]).toMatchObject({ method: 'POST', url: `${BASE}/direct_upload` })
+    expect(calls[0]!.headers.Authorization).toBe('Bearer tok')
+    expect(calls[0]!.headers['Content-Type']).toBe('application/json')
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ maxDurationSeconds: 60, meta: { name: 'x' } })
+  })
+
+  it('creates tus uploads with metadata and reads Location / stream-media-id', async () => {
+    const { calls, client } = setup(
+      new Response(null, {
+        headers: { location: 'https://upload.videodelivery.net/tus/u2?tusv2=true', 'stream-media-id': 'u2' },
+        status: 201,
+      }),
+    )
+    const result = await client.createTusUpload({
+      allowedOrigins: ['example.com', 'a.example.com'],
+      creator: 'user-1',
+      maxDurationSeconds: 600,
+      name: 'clip.mp4',
+      requireSignedURLs: true,
+      uploadLength: 12345,
+    })
+    expect(result).toEqual({ location: 'https://upload.videodelivery.net/tus/u2?tusv2=true', uid: 'u2' })
+    expect(calls[0]!.url).toBe(`${BASE}?direct_user=true`)
+    expect(calls[0]!.headers).toMatchObject({
+      'Tus-Resumable': '1.0.0',
+      'Upload-Creator': 'user-1',
+      'Upload-Length': '12345',
+    })
+    expect(decodeTusMetadata(calls[0]!.headers['Upload-Metadata'])).toEqual({
+      allowedorigins: 'example.com,a.example.com',
+      maxdurationseconds: '600',
+      name: 'clip.mp4',
+      requiresignedurls: true,
+    })
+  })
+
+  it('errors when tus headers are missing or the length is invalid', async () => {
+    const { client } = setup(new Response(null, { status: 201 }))
+    await expect(client.createTusUpload({ uploadLength: 10 })).rejects.toThrow(/Location/)
+    await expect(client.createTusUpload({ uploadLength: 0 })).rejects.toThrow(/uploadLength/)
+  })
+
+  it('unwraps API errors into CloudflareStreamError', async () => {
+    const { client } = setup(fail(403, [{ code: 10002, message: 'Authorization Failure' }]))
+    const err = await client.getVideo('x').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(CloudflareStreamError)
+    expect(err).toMatchObject({ errors: [{ code: 10002 }], status: 403 })
+    expect((err as Error).message).toMatch(/10002: Authorization Failure/)
+  })
+
+  it('treats success:false with HTTP 200 as an error', async () => {
+    const { client } = setup(fail(200, [{ code: 10011, message: 'Storage capacity exceeded' }]))
+    await expect(client.createDirectUpload({ maxDurationSeconds: 1 })).rejects.toThrow(/10011/)
+  })
+
+  it('handles non-JSON error bodies', async () => {
+    const { client } = setup(new Response('Bad gateway html', { status: 400 }))
+    await expect(client.getVideo('x')).rejects.toThrow(/HTTP 400.*Bad gateway/)
+  })
+
+  it('retries 429 (honouring retry-after) and 5xx', async () => {
+    vi.useFakeTimers()
+    try {
+      const { client, fetchMock } = setup(
+        new Response('', { headers: { 'retry-after': '1' }, status: 429 }),
+        new Response('', { status: 502 }),
+        ok({ uid: 'v' }),
+      )
+      const promise = client.getVideo('v')
+      await vi.runAllTimersAsync()
+      await expect(promise).resolves.toEqual({ uid: 'v' })
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives up after maxRetries', async () => {
+    const { client } = setup(...Array.from({ length: 4 }, () => new Response('', { status: 503 })))
+    await expect(client.getVideo('v')).rejects.toMatchObject({ status: 503 })
+  })
+
+  it('deleteVideo returns false for missing videos and rethrows other errors', async () => {
+    const { client } = setup(
+      new Response(null, { status: 200 }),
+      fail(404, [{ code: 10003, message: 'Not Found' }]),
+      fail(403, [{ code: 10002, message: 'nope' }]),
+    )
+    await expect(client.deleteVideo('a')).resolves.toBe(true)
+    await expect(client.deleteVideo('b')).resolves.toBe(false)
+    await expect(client.deleteVideo('c')).rejects.toBeInstanceOf(CloudflareStreamError)
+  })
+
+  it('lists videos with query params, updates and gets', async () => {
+    const { calls, client } = setup(ok([{ uid: 'a' }]), ok({ uid: 'a' }), ok({ uid: 'a' }))
+    await client.listVideos({ creator: 'me', limit: 10, status: 'ready' })
+    await client.updateVideo('a', { requireSignedURLs: true })
+    await client.getVideo('a')
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      `GET ${BASE}?creator=me&limit=10&status=ready`,
+      `POST ${BASE}/a`,
+      `GET ${BASE}/a`,
+    ])
+  })
+
+  it('copies from URL', async () => {
+    const { calls, client } = setup(ok({ status: { state: 'downloading' }, uid: 'c' }))
+    await client.uploadFromUrl({ meta: { name: 'n' }, url: 'https://x/y.mp4' })
+    expect(calls[0]!.url).toBe(`${BASE}/copy`)
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ meta: { name: 'n' }, url: 'https://x/y.mp4' })
+  })
+
+  it('uploads small files with multipart then applies settings', async () => {
+    const { calls, client } = setup(ok({ uid: 'f' }), ok({ meta: { name: 'a.mp4' }, requireSignedURLs: true, uid: 'f' }))
+    const video = await client.uploadFile(new Uint8Array([1, 2, 3]), {
+      creator: 'c',
+      filename: 'a.mp4',
+      requireSignedURLs: true,
+    })
+    expect(video.requireSignedURLs).toBe(true)
+    expect(calls[0]!.body).toBeInstanceOf(FormData)
+    expect(calls[0]!.headers['Upload-Creator']).toBe('c')
+    expect(JSON.parse(calls[1]!.body as string)).toEqual({ meta: { name: 'a.mp4' }, requireSignedURLs: true })
+  })
+
+  it('uploads large files via tus with Cloudflare-compatible chunks', async () => {
+    const size = BASIC_UPLOAD_MAX_BYTES + 1
+    const blob = { size, slice: (a: number, b: number) => new Blob([new Uint8Array(b - a)]) } as unknown as Blob
+    Object.setPrototypeOf(blob, Blob.prototype)
+    const patchSizes: number[] = []
+    let offset = 0
+    const patch = (call: Call) => {
+      const chunk = call.body as Blob
+      expect(call.headers['Upload-Offset']).toBe(String(offset))
+      patchSizes.push(chunk.size)
+      offset += chunk.size
+      return new Response(null, { headers: { 'upload-offset': String(offset) }, status: 204 })
+    }
+    const chunk = 100 * 1024 * 1024
+    const n = Math.ceil(size / chunk)
+    const { calls, client } = setup(
+      new Response(null, { headers: { location: 'https://tus/u', 'stream-media-id': 'big' }, status: 201 }),
+      ...Array.from({ length: n }, () => patch),
+      ok({ uid: 'big' }),
+    )
+    const video = await client.uploadFile(blob, { chunkSize: chunk, filename: 'big.mp4' })
+    expect(video.uid).toBe('big')
+    expect(patchSizes).toEqual([chunk, chunk, size - 2 * chunk])
+    expect(calls.at(-1)!.url).toBe(`${BASE}/big`)
+  })
+
+  it('manages signing keys and tokens', async () => {
+    const { calls, client } = setup(ok({ id: 'k', jwk: 'j', pem: 'p' }), ok([{ id: 'k' }]), ok(null), ok({ token: 't' }))
+    expect(await client.createSigningKey()).toMatchObject({ id: 'k' })
+    expect(await client.listSigningKeys()).toHaveLength(1)
+    await client.deleteSigningKey('k')
+    expect(await client.createToken('v', { exp: 1 })).toBe('t')
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      `POST ${BASE}/keys`,
+      `GET ${BASE}/keys`,
+      `DELETE ${BASE}/keys/k`,
+      `POST ${BASE}/v/token`,
+    ])
+  })
+
+  it('manages captions', async () => {
+    const { calls, client } = setup(
+      ok([]),
+      ok({ language: 'en' }),
+      ok({ generated: true, language: 'fr' }),
+      new Response('WEBVTT\n', { status: 200 }),
+      ok(''),
+    )
+    await client.listCaptions('v')
+    await client.uploadCaption('v', 'en', 'WEBVTT\n')
+    await client.generateCaption('v', 'fr')
+    expect(await client.getCaptionVtt('v', 'en')).toBe('WEBVTT\n')
+    await client.deleteCaption('v', 'en')
+    expect(calls[1]!.method).toBe('PUT')
+    expect(calls[1]!.body).toBeInstanceOf(FormData)
+    expect(calls.map((c) => c.url.replace(BASE, ''))).toEqual([
+      '/v/captions',
+      '/v/captions/en',
+      '/v/captions/fr/generate',
+      '/v/captions/en/vtt',
+      '/v/captions/en',
+    ])
+  })
+
+  it('manages downloads', async () => {
+    const { calls, client } = setup(ok({ default: { status: 'inprogress' } }), ok({}), ok({}), ok(null))
+    await client.createDownload('v')
+    await client.createDownload('v', 'audio')
+    await client.getDownloads('v')
+    await client.deleteDownload('v', 'audio')
+    expect(calls.map((c) => `${c.method} ${c.url.replace(BASE, '')}`)).toEqual([
+      'POST /v/downloads',
+      'POST /v/downloads/audio',
+      'GET /v/downloads',
+      'DELETE /v/downloads/audio',
+    ])
+  })
+
+  it('manages webhooks (null when none configured)', async () => {
+    const { client } = setup(
+      ok({ notificationUrl: 'https://x', secret: 's' }),
+      fail(404, [{ code: 10003, message: 'Not Found' }]),
+      ok(null),
+      ok({ totalStorageMinutes: 0, totalStorageMinutesLimit: 1000, videoCount: 0 }),
+    )
+    expect(await client.setWebhook('https://x')).toMatchObject({ secret: 's' })
+    expect(await client.getWebhook()).toBeNull()
+    await client.deleteWebhook()
+    expect(await client.storageUsage()).toMatchObject({ totalStorageMinutesLimit: 1000 })
+  })
+})

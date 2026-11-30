@@ -1,0 +1,183 @@
+/**
+ * Types for the subset of the Cloudflare Stream REST API used by this plugin.
+ * @see https://developers.cloudflare.com/api/resources/stream/
+ */
+
+export type StreamVideoState =
+  | 'downloading'
+  | 'error'
+  | 'inprogress'
+  | 'live-inprogress'
+  | 'pendingupload'
+  | 'queued'
+  | 'ready'
+
+export const STREAM_VIDEO_STATES: readonly StreamVideoState[] = [
+  'pendingupload',
+  'downloading',
+  'queued',
+  'inprogress',
+  'ready',
+  'error',
+  'live-inprogress',
+] as const
+
+export type StreamVideoStatus = {
+  errorReasonCode?: string
+  errorReasonText?: string
+  /** Webhook error payloads have been documented with these spellings too. */
+  errReasonCode?: string
+  errReasonText?: string
+  pctComplete?: string
+  state: StreamVideoState
+}
+
+export type StreamVideo = {
+  allowedOrigins?: string[]
+  created?: string
+  creator?: null | string
+  duration?: number
+  input?: { height?: number; width?: number }
+  liveInput?: string
+  maxDurationSeconds?: null | number
+  meta?: Record<string, unknown>
+  modified?: string
+  playback?: { dash?: string; hls?: string }
+  preview?: string
+  readyToStream?: boolean
+  readyToStreamAt?: null | string
+  requireSignedURLs?: boolean
+  scheduledDeletion?: null | string
+  size?: number
+  status?: StreamVideoStatus
+  thumbnail?: string
+  thumbnailTimestampPct?: number
+  uid: string
+  uploaded?: null | string
+  uploadExpiry?: null | string
+}
+
+export type StreamApiMessage = { code: number; message: string }
+
+export type StreamApiEnvelope<T> = {
+  errors: StreamApiMessage[]
+  messages?: StreamApiMessage[]
+  range?: number
+  result: T
+  success: boolean
+  total?: number
+}
+
+/** Fields accepted when creating uploads or updating videos. */
+export type StreamVideoSettings = {
+  allowedOrigins?: string[]
+  creator?: string
+  maxDurationSeconds?: number
+  meta?: Record<string, unknown>
+  requireSignedURLs?: boolean
+  scheduledDeletion?: null | string
+  thumbnailTimestampPct?: number
+}
+
+export type DirectUploadRequest = {
+  /** RFC3339 timestamp after which the upload URL stops working. */
+  expiry?: string
+  maxDurationSeconds: number
+  watermark?: { uid: string }
+} & Omit<StreamVideoSettings, 'maxDurationSeconds'>
+
+export type DirectUploadResult = {
+  scheduledDeletion?: null | string
+  uid: string
+  uploadURL: string
+}
+
+export type TusUploadRequest = {
+  expiry?: string
+  name?: string
+  /** File size in bytes (Upload-Length). */
+  uploadLength: number
+  watermarkUID?: string
+} & Pick<
+  StreamVideoSettings,
+  'allowedOrigins' | 'creator' | 'maxDurationSeconds' | 'requireSignedURLs' | 'scheduledDeletion' | 'thumbnailTimestampPct'
+>
+
+export type TusUploadResult = {
+  /** One-time tus upload URL the browser PATCHes chunks to. */
+  location: string
+  uid: string
+}
+
+export type CopyFromUrlRequest = {
+  url: string
+  watermark?: { uid: string }
+} & StreamVideoSettings
+
+export type ListVideosQuery = {
+  after?: string
+  asc?: boolean
+  before?: string
+  creator?: string
+  limit?: number
+  search?: string
+  status?: StreamVideoState
+}
+
+export type StreamSigningKey = {
+  created?: string
+  id: string
+  /** base64-encoded JWK (only returned on creation) */
+  jwk?: string
+  /** base64-encoded PEM (only returned on creation) */
+  pem?: string
+}
+
+export type StreamAccessRule = {
+  action: 'allow' | 'block'
+  country?: string[]
+  ip?: string[]
+  type: 'any' | 'ip.geoip.country' | 'ip.src'
+}
+
+export type CreateTokenRequest = {
+  accessRules?: StreamAccessRule[]
+  downloadable?: boolean
+  /** unix seconds */
+  exp?: number
+  /** unix seconds */
+  nbf?: number
+}
+
+export type StreamCaption = {
+  generated?: boolean
+  label?: string
+  language: string
+  status?: 'error' | 'inprogress' | 'ready'
+}
+
+export type StreamDownloadStatus = {
+  percentComplete?: number
+  status: 'error' | 'inprogress' | 'ready'
+  url?: string
+}
+
+export type StreamDownloads = {
+  audio?: StreamDownloadStatus
+  default?: StreamDownloadStatus
+}
+
+export type StreamDownloadType = 'audio' | 'default'
+
+export type StreamWebhook = {
+  modified?: string
+  notificationUrl: string
+  secret?: string
+}
+
+export type StreamStorageUsage = {
+  creator?: string
+  totalStorageMinutes: number
+  totalStorageMinutesLimit: number
+  videoCount: number
+}
