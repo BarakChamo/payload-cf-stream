@@ -80,6 +80,8 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@payloadcms/db-mongodb": "4.0.0-beta.12",
+    "@payloadcms/db-postgres": "4.0.0-beta.12",
     "@payloadcms/db-sqlite": "4.0.0-beta.12",
     "@payloadcms/next": "4.0.0-beta.12",
     "@payloadcms/ui": "4.0.0-beta.12",
@@ -92,9 +94,11 @@
     "@vitest/coverage-v8": "5.0.1",
     "copyfiles": "2.4.1",
     "cross-env": "10.1.0",
+    "embedded-postgres": "^19.0.0-beta.20",
     "eslint": "^9.23.0",
     "ffmpeg-static": "^5.2.0",
     "graphql": "^16.8.1",
+    "mongodb-memory-server": "^11.4.0",
     "next": "16.4.6",
     "payload": "4.0.0-beta.12",
     "react": "19.3.1",
@@ -102,7 +106,6 @@
     "rimraf": "^6.0.1",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.30.0",
-    "vite-tsconfig-paths": "6.0.5",
     "vitest": "5.0.1"
   },
   "engines": {
@@ -145,6 +148,11 @@
     "esbuild",
     "@swc/core",
     "better-sqlite3",
-    "unrs-resolver"
+    "unrs-resolver",
+    "mongodb-memory-server",
+    "@embedded-postgres/darwin-arm64",
+    "@embedded-postgres/darwin-x64",
+    "@embedded-postgres/linux-x64",
+    "@embedded-postgres/linux-arm64"
   ]
 }

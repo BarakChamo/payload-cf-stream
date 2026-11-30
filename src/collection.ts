@@ -1,6 +1,6 @@
 import type {
-  CollectionAfterChangeHook,
   CollectionAfterDeleteHook,
+  CollectionBeforeChangeHook,
   CollectionConfig,
   Field,
   FieldHook,
@@ -190,16 +190,18 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
 
 /** Builds the videos collection. */
 export const buildVideosCollection = (service: CFStreamService, enabled: boolean): CollectionConfig => {
-  const afterChange: CollectionAfterChangeHook = async ({ context, doc, operation, previousDoc, req }) => {
-    if (operation !== 'update' || context?.[SKIP_SYNC_CONTEXT_KEY] || req.context?.[SKIP_SYNC_CONTEXT_KEY]) {
-      return doc
+  /**
+   * Pushes edited settings to Cloudflare *before* the database write, so a Cloudflare failure aborts
+   * the update on every database adapter (with or without transaction support).
+   * Only runs for real updates – Payload 4's `validate` operation and plugin-internal writes are skipped.
+   */
+  const beforeChange: CollectionBeforeChangeHook = async ({ context, data, operation, originalDoc, req }) => {
+    if (operation !== 'update' || !originalDoc || context?.[SKIP_SYNC_CONTEXT_KEY] || req.context?.[SKIP_SYNC_CONTEXT_KEY]) {
+      return data
     }
-    const video = await service.pushSettings(doc as CFStreamVideoDoc, previousDoc as CFStreamVideoDoc)
-    if (video) {
-      // Reflect normalised values from Cloudflare (e.g. allowedOrigins) without re-triggering this hook.
-      service.learnCustomerCode(video)
-    }
-    return doc
+    const next = { ...originalDoc, ...data } as CFStreamVideoDoc
+    await service.pushSettings(next, originalDoc as CFStreamVideoDoc)
+    return data
   }
 
   const afterDelete: CollectionAfterDeleteHook = async ({ doc, req }) => {
@@ -250,7 +252,7 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
     },
     endpoints: enabled ? buildEndpoints(service) : [],
     fields: buildFields(service, enabled),
-    hooks: enabled ? { afterChange: [afterChange], afterDelete: [afterDelete] } : {},
+    hooks: enabled ? { afterDelete: [afterDelete], beforeChange: [beforeChange] } : {},
     labels: { plural: 'Videos', singular: 'Video' },
     timestamps: true,
     versions: false,

@@ -13,6 +13,7 @@ import { StreamClient } from './cloudflare/client.js'
 import { MAX_TOKEN_TTL_SECONDS, signStreamToken } from './cloudflare/signing.js'
 import { buildPlaybackUrls, downloadUrl, extractCustomerCode } from './cloudflare/urls.js'
 import { normalizeVideoError } from './cloudflare/webhook.js'
+import { createLocalRequest } from './utils/localReq.js'
 
 /** `req.context` flag that stops the plugin's afterChange hook from pushing changes back to Cloudflare. */
 export const SKIP_SYNC_CONTEXT_KEY = 'cfStreamSkipSync'
@@ -80,8 +81,25 @@ export class CFStreamService {
     this.customerCode = options.customerCode
   }
 
+  private payload?: Payload
+
   get collectionSlug(): string {
     return this.options.collectionSlug
+  }
+
+  /** Called on init so server-API calls can omit `req`. */
+  attach(payload: Payload): void {
+    this.payload = payload
+  }
+
+  private async resolveReq(req?: PayloadRequest): Promise<PayloadRequest> {
+    if (req) {
+      return req
+    }
+    if (!this.payload) {
+      throw new Error('[payload-cf-stream] Payload is not initialised yet – pass `req` explicitly')
+    }
+    return createLocalRequest(this.payload)
   }
 
   // ---------------------------------------------------------------------------
@@ -202,11 +220,13 @@ export class CFStreamService {
     filename?: string
     id?: number | string
     maxDurationSeconds?: number
-    req: PayloadRequest
+    /** The current request (pass it inside hooks/endpoints to share the transaction). */
+    req?: PayloadRequest
     requireSignedURLs?: boolean
     size: number
   }): Promise<CreateUploadResult> {
-    const { id, req, size } = args
+    const { id, size } = args
+    const req = await this.resolveReq(args.req)
     if (!Number.isFinite(size) || size <= 0) {
       throw new Error('size must be a positive number of bytes')
     }
@@ -322,11 +342,11 @@ export class CFStreamService {
   /** Imports a video from a public URL (Cloudflare fetches it) and creates a document for it. */
   async importFromUrl(args: {
     data?: DocData
-    req: PayloadRequest
+    req?: PayloadRequest
     requireSignedURLs?: boolean
     url: string
   }): Promise<CFStreamVideoDoc> {
-    const { req } = args
+    const req = await this.resolveReq(args.req)
     let parsed: URL
     try {
       parsed = new URL(args.url)
@@ -361,10 +381,10 @@ export class CFStreamService {
     data?: DocData
     file: Blob | Uint8Array
     filename?: string
-    req: PayloadRequest
+    req?: PayloadRequest
     requireSignedURLs?: boolean
   }): Promise<CFStreamVideoDoc> {
-    const { req } = args
+    const req = await this.resolveReq(args.req)
     const title = args.data?.title || args.filename?.replace(/\.[^.]+$/, '') || 'Untitled video'
     const allowedOrigins = args.data?.allowedOrigins ?? this.options.upload.allowedOrigins
     const video = await this.client.uploadFile(args.file, {
@@ -417,7 +437,8 @@ export class CFStreamService {
   }
 
   /** Re-fetches a video from Cloudflare and updates its document. */
-  async sync(id: number | string, req: PayloadRequest): Promise<CFStreamVideoDoc> {
+  async sync(id: number | string, reqArg?: PayloadRequest): Promise<CFStreamVideoDoc> {
+    const req = await this.resolveReq(reqArg)
     const doc = await this.findDoc(id, req)
     if (!doc.streamUID) {
       return doc
@@ -612,10 +633,13 @@ export class CFStreamService {
 
 /** Returns the plugin's server-side API for a Payload instance. */
 export const getCFStream = (payload: Payload): CFStreamService => {
+  // (attach lazily so `req` can be omitted even if onInit ordering differs)
   const service = (payload.config.custom as Record<string, unknown> | undefined)?.[SERVICE_KEY]
   // Duck-typed (not instanceof) so it survives duplicated module instances in bundlers.
   if (!service || typeof service !== 'object' || typeof (service as CFStreamService).getPlayback !== 'function') {
     throw new Error('[payload-cf-stream] plugin is not installed (or is disabled) on this Payload config')
   }
-  return service as CFStreamService
+  const typed = service as CFStreamService
+  typed.attach(payload)
+  return typed
 }
