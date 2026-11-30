@@ -12,6 +12,7 @@ import type { CFStreamVideoDoc } from './types.js'
 import { STREAM_VIDEO_STATES } from './cloudflare/types.js'
 import { buildEndpoints } from './endpoints/index.js'
 import { SKIP_SYNC_CONTEXT_KEY } from './service.js'
+import { payloadMajorVersion } from './utils/version.js'
 
 const PKG = 'payload-cf-stream'
 
@@ -283,14 +284,17 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
     ...(enabled && service.options.playback.populateOnRead ? { playback: true } : {}),
   }
   const compat = collection as Record<string, unknown>
-  // Payload 3: static `forceSelect`
-  compat.forceSelect = forced
-  // Payload 4: `select` function (replaces forceSelect). Leave exclusion-style selects untouched.
-  compat.select = ({ select }: { select?: Record<string, unknown> }) => {
-    if (!select || Object.values(select).some((v) => v === false)) {
-      return undefined
+  if (payloadMajorVersion() === 3) {
+    // Payload 3: static `forceSelect` (an unknown function-valued `select` key would leak to the client config)
+    compat.forceSelect = forced
+  } else {
+    // Payload 4: `select` function (replaces forceSelect). Leave exclusion-style selects untouched.
+    compat.select = ({ select }: { select?: Record<string, unknown> }) => {
+      if (!select || Object.values(select).some((v) => v === false)) {
+        return undefined
+      }
+      return { ...select, ...forced }
     }
-    return { ...select, ...forced }
   }
 
   return collection

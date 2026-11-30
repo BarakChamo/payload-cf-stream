@@ -3,17 +3,17 @@ import type { ServerFunctionClient } from 'payload'
 import '@payloadcms/next/css'
 /* THIS FILE WAS GENERATED AUTOMATICALLY BY PAYLOAD. MODIFY AT YOUR OWN RISK. */
 import config from '@payload-config'
-import {
-  generatePayloadViewport,
-  handleServerFunctions,
-  RootLayout,
-} from '@payloadcms/next/layouts'
+import * as payloadLayouts from '@payloadcms/next/layouts'
 import React from 'react'
 
 import { importMap } from './admin/importMap.js'
 import './custom.css'
 
-export const generateViewport = generatePayloadViewport
+// Works on Payload 3 and 4: `generatePayloadViewport` only exists in v4.
+const { handleServerFunctions, RootLayout } = payloadLayouts
+export const generateViewport = (payloadLayouts as Record<string, unknown>).generatePayloadViewport as
+  | (() => unknown)
+  | undefined
 
 type Args = {
   children: React.ReactNode
