@@ -33,6 +33,15 @@ test.describe('Cloudflare Stream admin UI', () => {
     await login(page)
   })
 
+  // Delete every video doc created by the run; the plugin's afterDelete hook removes them from Cloudflare.
+  test.afterAll(async ({ browser }) => {
+    const page = await browser.newPage()
+    await login(page)
+    const res = await page.request.delete('/api/cf-stream-videos?where[id][exists]=true&limit=100')
+    expect(res.status()).toBeLessThan(500)
+    await page.close()
+  })
+
   test('upload from the list view, watch it process, add captions and downloads, then delete', async ({ page }) => {
     await page.goto(LIST)
     await expect(page.getByTestId('cf-stream-list-uploader')).toBeVisible({ timeout: 60_000 })

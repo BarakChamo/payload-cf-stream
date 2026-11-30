@@ -301,7 +301,21 @@ export class CFStreamService {
     let doc: CFStreamVideoDoc
     try {
       if (existing) {
-        doc = await this.updateDocSilently(existing.id, { ...docData, captions: [], downloads: {} }, req)
+        // Keep the previous video until the replacement is ready (deleted in applyVideo), so a
+        // cancelled/failed replacement upload never loses the original.
+        const replacedStreamUID =
+          existing.streamUID && existing.streamUID !== uid && existing.status === 'ready'
+            ? existing.streamUID
+            : (existing.replacedStreamUID ?? null)
+        if (existing.streamUID && existing.streamUID !== uid && existing.streamUID !== replacedStreamUID) {
+          // The previous upload never became ready – nothing worth keeping.
+          await this.client.deleteVideo(existing.streamUID).catch(() => undefined)
+        }
+        doc = await this.updateDocSilently(
+          existing.id,
+          { ...docData, captions: [], downloads: {}, replacedStreamUID },
+          req,
+        )
       } else {
         const previous = req.context[SKIP_SYNC_CONTEXT_KEY]
         req.context[SKIP_SYNC_CONTEXT_KEY] = true
@@ -322,12 +336,6 @@ export class CFStreamService {
       // Don't leave orphaned pending uploads around in Cloudflare
       await this.client.deleteVideo(uid).catch(() => undefined)
       throw err
-    }
-
-    if (existing?.streamUID && existing.streamUID !== uid && this.options.deleteFromCloudflare) {
-      await this.client.deleteVideo(existing.streamUID).catch((err: unknown) => {
-        req.payload.logger.warn({ err, msg: `[payload-cf-stream] failed to delete replaced video ${existing.streamUID}` })
-      })
     }
 
     return {
@@ -433,7 +441,16 @@ export class CFStreamService {
     if (!target) {
       return null
     }
-    return this.updateDocSilently(target.id, videoToDocData(video), req)
+    const data = videoToDocData(video)
+    if (video.readyToStream && target.replacedStreamUID && target.replacedStreamUID !== video.uid) {
+      if (this.options.deleteFromCloudflare) {
+        await this.client.deleteVideo(target.replacedStreamUID).catch((err: unknown) => {
+          req.payload.logger.warn({ err, msg: `[payload-cf-stream] failed to delete replaced video ${target.replacedStreamUID}` })
+        })
+      }
+      data.replacedStreamUID = null
+    }
+    return this.updateDocSilently(target.id, data, req)
   }
 
   /** Re-fetches a video from Cloudflare and updates its document. */

@@ -182,6 +182,12 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
       ],
     },
     {
+      name: 'replacedStreamUID',
+      type: 'text',
+      admin: { hidden: true },
+      // Previous Cloudflare video, deleted once its replacement is ready.
+    },
+    {
       name: 'cloudflare',
       type: 'json',
       admin: { hidden: true },
@@ -222,6 +228,10 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
     const uid = (doc as CFStreamVideoDoc).streamUID
     if (!uid || !service.options.deleteFromCloudflare) {
       return doc
+    }
+    const replaced = (doc as CFStreamVideoDoc).replacedStreamUID
+    if (replaced) {
+      await service.client.deleteVideo(replaced).catch(() => undefined)
     }
     // Another document may still reference the same Cloudflare video (e.g. after a manual copy).
     const others = await req.payload.count({

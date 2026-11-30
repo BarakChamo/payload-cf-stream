@@ -1,0 +1,34 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+Initial release.
+
+### Features
+
+- `cfStreamPlugin()` for Payload CMS **3 (≥3.94)** and **4 (beta)**, from a single package.
+- A `cf-stream-videos` collection backed by Cloudflare Stream. Status, duration, dimensions, size, error details, captions and downloads are mirrored onto each document.
+- Direct creator uploads from the browser: basic POST for files ≤200 MB and resumable **tus** uploads above that (configurable threshold and chunk size).
+- Import by URL (`/stream/copy`) and server-side uploads (`getCFStream(payload).uploadFile()`).
+- Playback URLs (HLS, DASH, iframe, watch, thumbnail, MP4) through a virtual `playback` field and a `GET /:id/playback` endpoint.
+- Signed URLs: per-video `requireSignedURLs`, local RS256 self-signing (PEM or JWK, plain or base64), a fallback to Cloudflare's `/token` API, access rules, and an `access.playback` hook.
+- Webhooks: HMAC-SHA256 verification with a clock-skew tolerance, and support for both documented error-field spellings.
+- Two-way sync: edits to signed URLs, allowed origins, poster position, title and `meta` are pushed to Cloudflare *before* the database write, so a Cloudflare error aborts the update on every adapter.
+- Deleting a document deletes its Cloudflare video. Replacing a video keeps the original until the replacement is ready.
+- Admin UI:
+  - uploader with progress, pause, resume and cancel
+  - live status with polling (works without webhooks)
+  - embedded player
+  - "Replace video"
+  - caption manager (upload `.vtt`, AI generation, delete)
+  - downloads panel (MP4 and audio)
+  - list thumbnails
+  - list-view upload and import
+- `cfStreamVideoField()` relationship helper, plus `cfStreamOptionsFromEnv()`.
+- Full configuration surface:
+  - `apiBaseUrl` and `deliveryBaseUrl` (custom or regional hosts)
+  - customer-code auto-discovery
+  - watermark, default poster, scheduled deletion and max duration
+  - upload URL expiry and creator
+- `payload-cf-stream/cloudflare`: framework-agnostic client, URL builders, token signing and webhook verification.
+- `payload-cf-stream/testing` and the `payload-cf-stream-fake` CLI: an in-memory Cloudflare Stream emulator for local development and tests.
