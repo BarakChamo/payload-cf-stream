@@ -69,7 +69,9 @@
     "test:live": "vitest run --project live",
     "test:e2e": "playwright test",
     "test:coverage": "vitest run --project unit --coverage",
-    "dev:fake": "tsx src/bin/fake-stream.ts"
+    "dev:fake": "tsx src/bin/fake-stream.ts",
+    "cleanup:live": "tsx scripts/cleanup-live.ts",
+    "test:payload3": "scripts/test-payload3.sh"
   },
   "dependencies": {
     "tus-js-client": "^4.3.1"

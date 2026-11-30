@@ -64,6 +64,17 @@ type RequestOptions = {
   raw?: boolean
 }
 
+/** Formats Cloudflare errors, appending the (often more useful) `messages` details. */
+const describeMessages = (errors: StreamApiMessage[], messages: StreamApiMessage[]): string => {
+  const parts = errors.map((e) => `${e.code}: ${e.message}`)
+  for (const m of messages) {
+    if (!errors.some((e) => e.message === m.message)) {
+      parts.push(m.message)
+    }
+  }
+  return parts.join('; ')
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
@@ -147,15 +158,17 @@ export class StreamClient {
 
   private async toError(response: Response): Promise<CloudflareStreamError> {
     let errors: StreamApiMessage[] = []
+    let messages: StreamApiMessage[] = []
     let text = ''
     try {
       text = await response.text()
       const parsed = JSON.parse(text) as Partial<StreamApiEnvelope<unknown>>
       errors = parsed.errors ?? []
+      messages = parsed.messages ?? []
     } catch {
       // non-JSON error body
     }
-    const detail = errors.length ? errors.map((e) => `${e.code}: ${e.message}`).join('; ') : text.slice(0, 200)
+    const detail = errors.length ? describeMessages(errors, messages) : text.slice(0, 200)
     return new CloudflareStreamError(
       `Cloudflare Stream API error (HTTP ${response.status})${detail ? `: ${detail}` : ''}`,
       response.status,
@@ -180,7 +193,7 @@ export class StreamClient {
     }
     if (envelope && typeof envelope === 'object' && 'success' in envelope) {
       if (!envelope.success) {
-        const detail = envelope.errors?.map((e) => `${e.code}: ${e.message}`).join('; ')
+        const detail = describeMessages(envelope.errors ?? [], envelope.messages ?? [])
         throw new CloudflareStreamError(
           `Cloudflare Stream API error${detail ? `: ${detail}` : ''}`,
           response.status,
