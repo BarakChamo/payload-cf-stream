@@ -1,0 +1,289 @@
+/**
+ * Live tests against a real Cloudflare Stream account (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_STREAM_API_TOKEN).
+ * Skipped automatically without credentials. Every video is tagged with creator=payload-cf-stream-test
+ * and deleted in teardown (`npm run cleanup:live` is a safety net).
+ */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import * as tus from 'tus-js-client'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import type { StreamVideo } from '../../src/cloudflare/types.js'
+
+import { StreamClient } from '../../src/cloudflare/client.js'
+import { signStreamToken } from '../../src/cloudflare/signing.js'
+import { buildPlaybackUrls, extractCustomerCode } from '../../src/cloudflare/urls.js'
+import { getCFStream } from '../../src/index.js'
+import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+
+const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
+const apiToken = process.env.CLOUDFLARE_STREAM_API_TOKEN
+const enabled = Boolean(accountId && apiToken)
+const CREATOR = 'payload-cf-stream-test'
+const fixtures = path.resolve(import.meta.dirname, '../fixtures')
+const SMALL = readFileSync(path.join(fixtures, 'sample-2s.mp4'))
+const LARGE = readFileSync(path.join(fixtures, 'sample-4s-large.mp4'))
+const VTT = readFileSync(path.join(fixtures, 'sample.en.vtt'), 'utf8')
+// A public 10s sample video (origin supports HEAD + range requests, which Cloudflare requires).
+const PUBLIC_SAMPLE =
+  process.env.CF_STREAM_LIVE_IMPORT_URL ||
+  'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
+
+/** Edge caches may serve the previous state for a few seconds after a settings change. */
+const pollStatus = async (url: string, expected: number[], timeoutMs = 90_000): Promise<number> => {
+  const start = Date.now()
+  let status = 0
+  while (Date.now() - start < timeoutMs) {
+    status = (await fetch(url, { cache: 'no-store' })).status
+    if (expected.includes(status)) {
+      return status
+    }
+    await new Promise((r) => setTimeout(r, 3000))
+  }
+  return status
+}
+
+const created = new Set<string>()
+let client: StreamClient
+
+const waitReady = async (uid: string, timeoutMs = 300_000): Promise<StreamVideo> => {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const video = await client.getVideo(uid)
+    if (video.status?.state === 'error') {
+      throw new Error(`Video ${uid} failed: ${video.status.errorReasonCode} ${video.status.errorReasonText}`)
+    }
+    if (video.readyToStream) {
+      return video
+    }
+    await new Promise((r) => setTimeout(r, 3000))
+  }
+  throw new Error(`Video ${uid} not ready after ${timeoutMs}ms`)
+}
+
+describe.skipIf(!enabled)('live Cloudflare Stream', () => {
+  let customerCode: string
+  let readyUID: string
+
+  beforeAll(() => {
+    client = new StreamClient({ accountId: accountId!, apiToken: apiToken! })
+  })
+
+  afterAll(async () => {
+    for (const uid of created) {
+      await client.deleteVideo(uid).catch(() => undefined)
+    }
+  })
+
+  it('reads storage usage (token has Stream access)', async () => {
+    const usage = await client.storageUsage()
+    expect(usage.totalStorageMinutesLimit).toBeGreaterThan(0)
+  })
+
+  it('direct creator upload (basic POST, as a browser would) → ready → HLS manifest is served', async () => {
+    const { uid, uploadURL } = await client.createDirectUpload({
+      creator: CREATOR,
+      maxDurationSeconds: 60,
+      meta: { name: 'payload-cf-stream live: direct' },
+    })
+    created.add(uid)
+    const form = new FormData()
+    form.append('file', new Blob([SMALL], { type: 'video/mp4' }), 'sample-2s.mp4')
+    const res = await fetch(uploadURL, { body: form, method: 'POST' })
+    expect(res.status).toBe(200)
+
+    const video = await waitReady(uid)
+    expect(video.duration).toBeGreaterThan(1)
+    expect(video.creator).toBe(CREATOR)
+    customerCode = extractCustomerCode(video.playback?.hls) ?? extractCustomerCode(video.preview)!
+    expect(customerCode).toBeTruthy()
+    readyUID = uid
+
+    const urls = buildPlaybackUrls(customerCode, uid)
+    expect(urls.hls).toBe(video.playback?.hls)
+    const manifest = await fetch(urls.hls)
+    expect(manifest.status).toBe(200)
+    expect(await manifest.text()).toContain('#EXTM3U')
+    expect((await fetch(urls.thumbnail)).status).toBe(200)
+  })
+
+  it('resumable tus upload with tus-js-client (Location + stream-media-id)', async () => {
+    const { location, uid } = await client.createTusUpload({
+      creator: CREATOR,
+      maxDurationSeconds: 60,
+      name: 'payload-cf-stream live: tus',
+      uploadLength: LARGE.length,
+    })
+    created.add(uid)
+    expect(location).toMatch(/^https:\/\//)
+    await new Promise<void>((resolve, reject) => {
+      new tus.Upload(LARGE, {
+        chunkSize: 5 * 1024 * 1024,
+        onError: reject,
+        onSuccess: () => resolve(),
+        retryDelays: [0, 1000, 3000],
+        uploadSize: LARGE.length,
+        uploadUrl: location,
+      }).start()
+    })
+    const video = await waitReady(uid)
+    expect(video.meta?.name).toBe('payload-cf-stream live: tus')
+  })
+
+  it('server-side upload from URL (copy)', async () => {
+    const video = await client.uploadFromUrl({
+      creator: CREATOR,
+      meta: { name: 'payload-cf-stream live: copy' },
+      url: PUBLIC_SAMPLE,
+    })
+    created.add(video.uid)
+    expect(['downloading', 'queued', 'inprogress', 'ready']).toContain(video.status?.state)
+    const ready = await waitReady(video.uid)
+    expect(ready.duration).toBeGreaterThan(5)
+    await client.deleteVideo(video.uid)
+    created.delete(video.uid)
+  })
+
+  it('signed URLs: unsigned access blocked; self-signed and API tokens work', async () => {
+    expect(readyUID).toBeTruthy()
+    await client.updateVideo(readyUID, { requireSignedURLs: true })
+    expect([401, 403]).toContain(await pollStatus(buildPlaybackUrls(customerCode, readyUID).hls, [401, 403]))
+
+    const key = await client.createSigningKey()
+    try {
+      expect(key.pem).toBeTruthy()
+      const token = signStreamToken({ expiresIn: 300, keyId: key.id, pem: key.pem!, videoUID: readyUID })
+      // Newly created keys can take a moment to propagate
+      expect(await pollStatus(buildPlaybackUrls(customerCode, token).hls, [200])).toBe(200)
+
+      const blocked = signStreamToken({
+        accessRules: [{ action: 'block', type: 'any' }],
+        expiresIn: 300,
+        keyId: key.id,
+        pem: key.pem!,
+        videoUID: readyUID,
+      })
+      expect([401, 403]).toContain(await pollStatus(buildPlaybackUrls(customerCode, blocked).hls, [401, 403]))
+
+      const apiToken = await client.createToken(readyUID, { exp: Math.floor(Date.now() / 1000) + 300 })
+      expect(await pollStatus(buildPlaybackUrls(customerCode, apiToken).hls, [200])).toBe(200)
+    } finally {
+      await client.deleteSigningKey(key.id)
+      await client.updateVideo(readyUID, { requireSignedURLs: false })
+    }
+  })
+
+  it('captions: upload VTT, list, read, delete', async () => {
+    const caption = await client.uploadCaption(readyUID, 'en', VTT)
+    expect(caption.language).toBe('en')
+    const list = await client.listCaptions(readyUID)
+    expect(list.map((c) => c.language)).toContain('en')
+    expect(await client.getCaptionVtt(readyUID, 'en')).toContain('WEBVTT')
+    await client.deleteCaption(readyUID, 'en')
+    expect((await client.listCaptions(readyUID)).map((c) => c.language)).not.toContain('en')
+  })
+
+  it('downloads: create MP4, read status, delete', async () => {
+    const createdDl = await client.createDownload(readyUID)
+    expect(['inprogress', 'ready']).toContain(createdDl.default?.status)
+    const state = await client.getDownloads(readyUID)
+    expect(state.default).toBeDefined()
+    await client.deleteDownload(readyUID)
+  })
+
+  it('webhook configuration is readable (registration only with CF_STREAM_LIVE_ALLOW_WEBHOOK=true)', async () => {
+    const existing = await client.getWebhook()
+    if (process.env.CF_STREAM_LIVE_ALLOW_WEBHOOK !== 'true') {
+      expect(existing === null || typeof existing.notificationUrl === 'string').toBe(true)
+      return
+    }
+    // Only one webhook per account: restore whatever was there before.
+    const set = await client.setWebhook('https://example.com/api/cf-stream-videos/webhook')
+    expect(set.secret).toBeTruthy()
+    if (existing) {
+      await client.setWebhook(existing.notificationUrl)
+    } else {
+      await client.deleteWebhook()
+    }
+  })
+
+  it('surfaces API errors clearly (unknown video → 404)', async () => {
+    await expect(client.getVideo('00000000000000000000000000000000')).rejects.toMatchObject({ isNotFound: true })
+  })
+})
+
+describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', () => {
+  let ctx: TestContext
+
+  beforeAll(async () => {
+    ctx = await setupTestPayload({
+      pluginOptions: {
+        accountId: accountId!,
+        apiBaseUrl: undefined,
+        apiToken: apiToken!,
+        deliveryBaseUrl: undefined,
+        upload: { creator: () => CREATOR, maxDurationSeconds: 60 },
+      },
+    })
+  })
+  afterAll(async () => {
+    await ctx?.cleanup()
+    // This block's videos are not covered by the first block's teardown (it runs earlier).
+    for (const uid of created) {
+      await client?.deleteVideo(uid).catch(() => undefined)
+    }
+  })
+
+  it('upload via endpoint → browser upload → sync → signed playback → delete removes it from Cloudflare', async () => {
+    const res = await ctx.api('POST', '/cf-stream-videos/upload', {
+      as: 'editor',
+      body: { filename: 'live.mp4', size: SMALL.length, title: 'payload-cf-stream live: plugin' },
+    })
+    expect(res.status).toBe(201)
+    const upload = (await res.json()) as { id: number | string; method: string; uid: string; uploadURL: string }
+    created.add(upload.uid)
+    expect(upload.method).toBe('post')
+
+    const form = new FormData()
+    form.append('file', new Blob([SMALL], { type: 'video/mp4' }), 'live.mp4')
+    expect((await fetch(upload.uploadURL, { body: form, method: 'POST' })).status).toBe(200)
+
+    client ??= new StreamClient({ accountId: accountId!, apiToken: apiToken! })
+    await waitReady(upload.uid)
+    const synced = (await (await ctx.api('POST', `/cf-stream-videos/${upload.id}/sync`, { as: 'editor' })).json()) as any
+    expect(synced.doc).toMatchObject({ readyToStream: true, status: 'ready', streamUID: upload.uid })
+    expect(synced.doc.duration).toBeGreaterThan(1)
+
+    // Public playback (customer code auto-discovered)
+    const pub = (await (await ctx.api('GET', `/cf-stream-videos/${upload.id}/playback`)).json()) as any
+    expect((await fetch(pub.urls.hls)).status).toBe(200)
+
+    // Toggle signed URLs through Payload → pushed to Cloudflare
+    const patch = await ctx.api('PATCH', `/cf-stream-videos/${upload.id}`, { as: 'editor', body: { requireSignedURLs: true } })
+    expect(patch.status).toBe(200)
+    expect((await client.getVideo(upload.uid)).requireSignedURLs).toBe(true)
+    expect([401, 403]).toContain(await pollStatus(pub.urls.hls, [401, 403]))
+
+    // Signed playback via the plugin (Cloudflare /token fallback, no signing key configured)
+    const signed = (await (await ctx.api('GET', `/cf-stream-videos/${upload.id}/playback`)).json()) as any
+    expect(signed.signed).toBe(true)
+    expect(await pollStatus(signed.urls.hls, [200])).toBe(200)
+
+    // Server API with a self-signing key
+    const key = await client.createSigningKey()
+    try {
+      const service = getCFStream(ctx.payload)
+      ;(service.options as { signingKey?: unknown }).signingKey = { keyId: key.id, pem: key.pem }
+      const doc = await service.findDoc(upload.id, await (await import('../../src/utils/localReq.js')).createLocalRequest(ctx.payload))
+      const selfSigned = await service.getPlayback(doc)
+      expect(await pollStatus(selfSigned.urls!.hls, [200])).toBe(200)
+    } finally {
+      await client.deleteSigningKey(key.id)
+    }
+
+    // Delete the document → video deleted from Cloudflare
+    expect((await ctx.api('DELETE', `/cf-stream-videos/${upload.id}`, { as: 'admin' })).status).toBe(200)
+    await expect(client.getVideo(upload.uid)).rejects.toMatchObject({ isNotFound: true })
+    created.delete(upload.uid)
+  })
+})

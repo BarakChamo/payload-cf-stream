@@ -273,3 +273,19 @@ describe('StreamClient', () => {
     expect(await client.storageUsage()).toMatchObject({ totalStorageMinutesLimit: 1000 })
   })
 })
+
+describe('error details', () => {
+  it('includes Cloudflare `messages` details in error text', async () => {
+    const res = new Response(
+      JSON.stringify({
+        errors: [{ code: 10005, message: 'Bad Request' }],
+        messages: [{ code: 10005, message: 'could not determine the size of the file' }],
+        result: null,
+        success: false,
+      }),
+      { status: 400 },
+    )
+    const client = new StreamClient({ accountId: 'a', apiToken: 't', fetch: (async () => res) as never })
+    await expect(client.uploadFromUrl({ url: 'https://x' })).rejects.toThrow(/Bad Request; could not determine the size/)
+  })
+})
