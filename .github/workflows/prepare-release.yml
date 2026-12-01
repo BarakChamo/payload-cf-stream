@@ -1,0 +1,85 @@
+name: Prepare release
+
+# Actions → Prepare release → Run workflow. Bumps package.json, moves the "Unreleased" changelog
+# entries under the new version, and opens a release pull request with CI running on it.
+# Merging that pull request publishes the release (see release.yml).
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major, prepatch, preminor, premajor, prerelease]
+        default: patch
+      preid:
+        description: Prerelease identifier (for pre* bumps), also used as the npm dist-tag
+        type: string
+        default: beta
+      version:
+        description: Exact version instead of a bump (optional, e.g. 1.0.0-rc.1)
+        type: string
+        required: false
+
+permissions:
+  contents: write # push the release branch
+  pull-requests: write # open the release pull request
+  actions: write # start CI on the release branch
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Bump the version
+        id: bump
+        env:
+          BUMP: ${{ inputs.version || inputs.bump }}
+          PREID: ${{ inputs.preid }}
+        run: |
+          npm version "$BUMP" --no-git-tag-version --preid "$PREID" >/dev/null
+          VERSION="$(node -p 'require("./package.json").version')"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "v$VERSION is already tagged" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Update the changelog
+        run: npx tsx scripts/release.ts changelog "${{ steps.bump.outputs.version }}"
+      - name: Open the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          BRANCH="release/v$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "chore: release $VERSION"
+          git push --force origin "$BRANCH"
+
+          {
+            echo "Merging this pull request publishes **payload-cf-stream@$VERSION** to npm, tags \`v$VERSION\` and creates the GitHub release."
+            echo
+            echo "Edit \`CHANGELOG.md\` on this branch to adjust the release notes before merging."
+            echo
+            echo "## Release notes"
+            echo
+            npx tsx scripts/release.ts notes "$VERSION"
+          } > pr-body.md
+
+          gh pr create --base main --head "$BRANCH" --title "Release v$VERSION" --body-file pr-body.md
+          # Pull requests opened with the workflow token don't trigger pull_request workflows, so start CI
+          # on the branch directly. Its checks attach to the same commit and satisfy branch protection.
+          gh workflow run ci.yml --ref "$BRANCH"
+          echo "Opened the release pull request for v$VERSION" >> "$GITHUB_STEP_SUMMARY"

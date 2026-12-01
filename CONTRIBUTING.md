@@ -37,9 +37,19 @@ The live Cloudflare suite (`npm run test:live`) uploads real videos and needs cr
 
 ## Releasing (maintainers)
 
-1. Move the "Unreleased" changelog entries under a new version heading, e.g. `## 0.2.0 (2027-01-15)`.
-2. Bump `version` in `package.json` to match and commit.
-3. Run `git tag v0.2.0 && git push origin main v0.2.0`. The release workflow checks the tag matches `package.json`, runs the checks, builds the package and creates a GitHub release with the tarball attached.
+Releases run entirely on GitHub Actions. Nobody publishes from their own machine.
+
+1. Make sure the changes in the release are listed under `## Unreleased` in [CHANGELOG.md](./CHANGELOG.md).
+2. In the repository's **Actions** tab, run **Prepare release** and choose a bump: `patch`, `minor`, `major`, or a `pre*` bump with an identifier such as `beta`. You can also give an exact version. The workflow bumps `package.json`, moves the "Unreleased" entries under the new version, opens a `Release vX.Y.Z` pull request and starts CI on it.
+3. Review the pull request. Edit `CHANGELOG.md` on the branch if the notes need work.
+4. Merge it once CI passes. The **Release** workflow then:
+   - publishes the package to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), with no token and with a provenance statement. Prereleases go to the dist-tag named by their identifier, e.g. `npm install payload-cf-stream@beta`.
+   - tags `vX.Y.Z`.
+   - creates the GitHub release, using the changelog section as notes and attaching the package tarball.
+
+If a release stops halfway, for example because npm was unavailable, run **Release** from the Actions tab. It skips whatever is already done.
+
+The publish job runs in the `npm` GitHub environment, which only `main` can use. On npm, the package's trusted publisher is this repository's `release.yml` workflow with the `npm` environment.
 
 ## License
 

@@ -1,50 +1,135 @@
 name: Release
 
-# Push a tag like v0.1.0 to build the package and attach the tarball to a GitHub release.
-# The release notes are the tag's section of CHANGELOG.md.
+# Publishes the version in package.json when it reaches main (normally by merging the pull request
+# that the "Prepare release" workflow opens). Each step is idempotent, so re-running the workflow
+# (Actions → Release → Run workflow) finishes a release that stopped halfway.
+#
+#   1. npm publish with trusted publishing (OIDC, no token) and provenance; prereleases use the
+#      dist-tag from their identifier (0.2.0-beta.1 → "beta")
+#   2. git tag v<version>
+#   3. GitHub release with the changelog section as notes and the package tarball attached
+#
+# npm side (one-time): npmjs.com → payload-cf-stream → Settings → Trusted publishing → GitHub Actions,
+# repository BarakChamo/payload-cf-stream, workflow "release.yml", environment "npm".
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  release:
+  check:
+    name: Check what needs releasing
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.state.outputs.version }}
+      ref: ${{ steps.state.outputs.ref }}
+      publish: ${{ steps.state.outputs.publish }}
+      tag: ${{ steps.state.outputs.tag }}
+      release: ${{ steps.state.outputs.release }}
+      needed: ${{ steps.state.outputs.needed }}
     steps:
       - uses: actions/checkout@v4
+      - id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NAME="$(node -p 'require("./package.json").name')"
+          VERSION="$(node -p 'require("./package.json").version')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          PUBLISH=true; TAG=true; RELEASE=true; REF="$GITHUB_SHA"
+          if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then PUBLISH=false; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            TAG=false
+            REF="v$VERSION" # build exactly what was tagged
+          fi
+          if gh release view "v$VERSION" >/dev/null 2>&1; then RELEASE=false; fi
+
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISH$TAG$RELEASE" = "falsefalsefalse" ]; then NEEDED=false; else NEEDED=true; fi
+          echo "needed=$NEEDED" >> "$GITHUB_OUTPUT"
+          echo "$NAME@$VERSION from $REF: npm publish=$PUBLISH, tag=$TAG, GitHub release=$RELEASE" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release v${{ needs.check.outputs.version }}
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write # tag and GitHub release
+      id-token: write # npm trusted publishing and provenance
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 26
+          registry-url: https://registry.npmjs.org
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - name: Check the tag matches package.json
-        run: |
-          VERSION="$(node -p 'require("./package.json").version')"
-          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $VERSION" >&2
-            exit 1
-          fi
+      - name: Check the checkout matches the version
+        run: test "$(node -p 'require("./package.json").version')" = "$VERSION"
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test:unit
       - run: npm run build
-      - run: npm pack
-      - name: Extract release notes
+      - name: Pack
+        id: pack
+        run: echo "file=$(npm pack --silent | tail -1)" >> "$GITHUB_OUTPUT"
+      - name: Release notes
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
           awk -v v="$VERSION" '
-            $0 ~ "^## " v "( |$)" { on = 1; next }
+            index($0, "## " v " ") == 1 || $0 == "## " v { on = 1; next }
             on && /^## / { exit }
             on { print }
           ' CHANGELOG.md > release-notes.md
-          test -s release-notes.md
-      - name: Create the GitHub release
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "CHANGELOG.md has no entries for $VERSION" >&2
+            exit 1
+          fi
+
+      - name: Publish to npm
+        if: needs.check.outputs.publish == 'true'
+        env:
+          # Only used if trusted publishing isn't configured; npm tries OIDC first.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          DIST_TAG=latest
+          case "$VERSION" in
+            *-*) DIST_TAG="$(echo "${VERSION#*-}" | sed 's/[.0-9]*$//')"; DIST_TAG="${DIST_TAG:-next}" ;;
+          esac
+          npm publish "${{ steps.pack.outputs.file }}" --access public --provenance --tag "$DIST_TAG"
+          echo "Published $VERSION to npm with dist-tag $DIST_TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag
+        if: needs.check.outputs.tag == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push origin "v$VERSION"
+
+      - name: GitHub release
+        if: needs.check.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           PRERELEASE=""
-          case "$GITHUB_REF_NAME" in *-*) PRERELEASE="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" payload-cf-stream-*.tgz \
-            --title "$GITHUB_REF_NAME" --notes-file release-notes.md $PRERELEASE
+          case "$VERSION" in *-*) PRERELEASE="--prerelease" ;; esac
+          gh release create "v$VERSION" "${{ steps.pack.outputs.file }}" --verify-tag \
+            --title "v$VERSION" --notes-file release-notes.md $PRERELEASE
