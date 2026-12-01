@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a new capability or improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Check [ROADMAP.md](https://github.com/BarakChamo/payload-cf-stream/blob/main/ROADMAP.md) first. If your idea is already listed there, a comment with your use case on its issue helps decide priorities.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or use case, rather than a specific solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like the plugin to do?
+      description: Options, admin UI or API you have in mind. Link the Cloudflare Stream docs if it depends on a Stream feature.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds you've tried
