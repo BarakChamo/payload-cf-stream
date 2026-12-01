@@ -15,10 +15,12 @@ const arg = (name: string): string | undefined => {
   return idx === -1 ? undefined : process.argv[idx + 1]
 }
 
-const port = Number(arg('port') ?? process.env.CF_STREAM_FAKE_PORT ?? 4870)
+const port = Number(arg('port') ?? process.env.CF_STREAM_FAKE_PORT ?? process.env.PORT ?? 4870)
 const delay = Number(arg('delay') ?? process.env.CF_STREAM_FAKE_DELAY_MS ?? 1500)
+// e.g. behind portless: `portless fake.myapp npx payload-cf-stream-fake --public-url http://fake.myapp.localhost`
+const publicUrl = arg('public-url') ?? process.env.CF_STREAM_FAKE_PUBLIC_URL
 
-const fake = await startFakeStream({ port, processingDelayMs: delay })
+const fake = await startFakeStream({ port, processingDelayMs: delay, publicUrl })
 console.log(`[payload-cf-stream] fake Cloudflare Stream listening on ${fake.url}`)
 console.log(`  apiBaseUrl:      ${fake.apiBaseUrl}`)
 console.log(`  deliveryBaseUrl: ${fake.deliveryBaseUrl}`)

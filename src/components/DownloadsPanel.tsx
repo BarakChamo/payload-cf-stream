@@ -15,15 +15,18 @@ const LABELS = { audio: 'Audio (M4A)', default: 'Video (MP4)' } as const
 export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string }> = ({ id, api }) => {
   const [downloads, setDownloads] = useState<Downloads | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<null | string>(null)
+  // Separate so a background refresh can't hide the error of an action the user just took.
+  const [loadError, setLoadError] = useState<null | string>(null)
+  const [actionError, setActionError] = useState<null | string>(null)
+  const error = actionError ?? loadError
 
   const load = useCallback(async () => {
     try {
       const { downloads: d } = await api.downloads(id)
       setDownloads(d)
-      setError(null)
+      setLoadError(null)
     } catch (err) {
-      setError((err as Error).message)
+      setLoadError((err as Error).message)
     }
   }, [api, id])
 
@@ -41,12 +44,12 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string }> =
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true)
-    setError(null)
+    setActionError(null)
     try {
       await fn()
       await load()
     } catch (err) {
-      setError((err as Error).message)
+      setActionError((err as Error).message)
     } finally {
       setBusy(false)
     }

@@ -6,7 +6,7 @@ import type { CFStreamVideoDoc } from '../types.js'
 
 import { CloudflareStreamError } from '../cloudflare/client.js'
 import { WEBHOOK_SIGNATURE_HEADER, verifyWebhookSignature } from '../cloudflare/webhook.js'
-import { hasCollectionAccess } from '../utils/access.js'
+import { hasCollectionAccess, resolveCollectionAccess } from '../utils/access.js'
 import { errorResponse, jsonResponse, readJsonBody, readRawBody, routeParam, searchParam } from '../utils/request.js'
 
 class HttpError extends Error {
@@ -181,12 +181,14 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
 
   const syncPending: Endpoint = {
     handler: handle(async (req) => {
-      if (!(await hasCollectionAccess({ collectionSlug: slug, operation: 'update', req }))) {
+      // Only documents the caller may update (owner-style where constraints are respected).
+      const access = await resolveCollectionAccess({ collectionSlug: slug, operation: 'update', req })
+      if (access === false) {
         throw new HttpError(403, 'You are not allowed to perform this action.')
       }
       const limitParam = Number(searchParam(req, 'limit') ?? 50)
       const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 500) : 50
-      return jsonResponse(await service.syncPending({ limit, req }))
+      return jsonResponse(await service.syncPending({ limit, req, where: access === true ? undefined : access }))
     }),
     method: 'post',
     path: '/sync-pending',

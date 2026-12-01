@@ -22,6 +22,39 @@ const login = async (page: Page) => {
   await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
 }
 
+const FAKE_URL = `http://127.0.0.1:${process.env.E2E_FAKE_PORT}`
+const IMPORT_URL = real
+  ? 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
+  : 'https://example.com/clips/imported-clip.mp4'
+
+type Doc = { id: number | string; replacedStreamUID?: null | string; streamUID: string; title: string }
+
+/** Creates a video through the REST API (browser session) and opens it once it's ready. */
+const openReadyVideo = async (page: Page, title: string): Promise<Doc> => {
+  const res = await page.request.post('/api/cf-stream-videos/import', { data: { title, url: IMPORT_URL } })
+  expect(res.status()).toBe(201)
+  const { doc } = (await res.json()) as { doc: Doc }
+  await page.goto(`${LIST}/${doc.id}`)
+  await expect(page.getByTestId('cf-stream-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
+  return doc
+}
+
+const getDoc = async (page: Page, id: number | string): Promise<Doc & Record<string, unknown>> =>
+  (await (await page.request.get(`/api/cf-stream-videos/${id}`)).json()) as Doc & Record<string, unknown>
+
+/** Holds tus PATCH requests to the (fake) Cloudflare endpoint until released, so upload controls can be exercised. */
+const holdTusUploads = async (page: Page) => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  await page.route('**/tus/**', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      await gate
+    }
+    await route.continue().catch(() => undefined) // the browser may have aborted it meanwhile
+  })
+  return release
+}
+
 const uploadFrom = async (page: Page, file: string) => {
   await page.getByTestId('cf-stream-file-input').setInputFiles(file)
   await expect(page).toHaveURL(/\/collections\/cf-stream-videos\/[^/]+$/, { timeout: 120_000 })
@@ -112,5 +145,158 @@ test.describe('Cloudflare Stream admin UI', () => {
   test('posts can reference a video', async ({ page }) => {
     await page.goto('/admin/collections/posts/create')
     await expect(page.locator('#field-video, [id*="field-video"]').first()).toBeVisible({ timeout: 60_000 })
+  })
+
+  test('replacing a video keeps the original until the replacement is ready', async ({ page }) => {
+    const doc = await openReadyVideo(page, 'e2e replace')
+    await page.getByRole('button', { name: 'Replace video' }).click()
+    await expect(page.getByText('Upload a replacement video')).toBeVisible()
+    await page.getByTestId('cf-stream-file-input').setInputFiles(SMALL)
+    await expect(page.getByTestId('cf-stream-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
+    await expect(page.getByTestId('cf-stream-player')).toBeVisible()
+
+    await expect
+      .poll(async () => {
+        const current = await getDoc(page, doc.id)
+        return current.streamUID !== doc.streamUID && !current.replacedStreamUID
+      }, { timeout: READY_TIMEOUT })
+      .toBe(true)
+    if (!real) {
+      // The original is deleted from Cloudflare once the replacement is ready.
+      expect((await page.request.post(`${FAKE_URL}/__fake/videos/${doc.streamUID}/state`, { data: { state: 'ready' } })).status()).toBe(404)
+    }
+  })
+
+  test('captions: VTT upload and delete, AI generation; downloads can be removed', async ({ page }) => {
+    await openReadyVideo(page, 'e2e captions')
+    const captions = page.getByTestId('cf-stream-captions')
+    const row = (lang: string) => captions.locator('tr', { has: page.locator('code', { hasText: new RegExp(`^${lang}$`) }) })
+
+    await captions.getByTestId('cf-stream-caption-language').fill('fr')
+    await captions.getByTestId('cf-stream-caption-file').setInputFiles(VTT)
+    await expect(row('fr')).toBeVisible({ timeout: 30_000 })
+    await row('fr').getByRole('button', { name: 'Delete' }).click()
+    await expect(captions.getByText('No captions yet.')).toBeVisible({ timeout: 30_000 })
+
+    await captions.getByTestId('cf-stream-caption-language').fill('es')
+    await captions.getByRole('button', { name: 'Generate with AI' }).click()
+    if (real) {
+      // The public sample has no audio track: Cloudflare refuses, and the error must stay visible.
+      const alert = captions.getByRole('alert')
+      await expect(alert).toContainText(/audio/i, { timeout: 30_000 })
+      await page.waitForTimeout(4000)
+      await expect(alert).toContainText(/audio/i)
+    } else {
+      await expect(row('es')).toContainText('(AI)', { timeout: 30_000 })
+      await row('es').getByRole('button', { name: 'Delete' }).click()
+      await expect(captions.getByText('No captions yet.')).toBeVisible({ timeout: 30_000 })
+    }
+
+    // Cloudflare can't create audio downloads for the audio-less real sample, so use MP4 there.
+    const type = real ? 'default' : 'audio'
+    const downloads = page.getByTestId('cf-stream-downloads')
+    await downloads.getByTestId(`cf-stream-enable-${type}`).click()
+    await expect(downloads.getByTestId(`cf-stream-download-${type}`)).toBeVisible({ timeout: 30_000 })
+    await downloads
+      .locator('tr', { has: page.getByTestId(`cf-stream-download-${type}`) })
+      .getByRole('button', { name: 'Remove' })
+      .click()
+    await expect(downloads.getByTestId(`cf-stream-enable-${type}`)).toBeVisible({ timeout: 30_000 })
+  })
+
+  test('errors from caption and download actions stay visible', async ({ page }) => {
+    test.skip(real, 'simulates API failures')
+    await openReadyVideo(page, 'e2e action errors')
+    const fail = (message: string) => (route: import('@playwright/test').Route) =>
+      route.fulfill({ body: JSON.stringify({ errors: [{ message }] }), contentType: 'application/json', status: 502 })
+    await page.route('**/captions/*/generate', fail('Missing Audio: The video must contain audio'))
+    await page.route('**/downloads', (route) =>
+      route.request().method() === 'POST' ? fail('Downloads are not available')(route) : route.continue(),
+    )
+
+    const captions = page.getByTestId('cf-stream-captions')
+    await captions.getByRole('button', { name: 'Generate with AI' }).click()
+    await expect(captions.getByRole('alert')).toContainText('Missing Audio')
+    const downloads = page.getByTestId('cf-stream-downloads')
+    await downloads.getByTestId('cf-stream-enable-default').click()
+    await expect(downloads.getByRole('alert')).toContainText('Downloads are not available')
+
+    // Background refreshes must not clear them.
+    await page.waitForTimeout(4000)
+    await expect(captions.getByRole('alert')).toContainText('Missing Audio')
+    await expect(downloads.getByRole('alert')).toContainText('Downloads are not available')
+  })
+
+  test('private videos play through a signed token', async ({ page }) => {
+    const doc = await openReadyVideo(page, 'e2e signed')
+    const player = page.getByTestId('cf-stream-player')
+    await expect(player).toHaveAttribute('src', new RegExp(`/${doc.streamUID}/iframe`))
+
+    const patch = await page.request.patch(`/api/cf-stream-videos/${doc.id}`, { data: { requireSignedURLs: true } })
+    expect(patch.status()).toBe(200)
+    await page.reload()
+    await expect(page.getByTestId('cf-stream-status')).toHaveText(/Ready/, { timeout: 60_000 })
+    // A JWT (three base64url segments) replaces the video id in the player URL.
+    await expect(player).toHaveAttribute('src', /\/[\w-]+\.[\w-]+\.[\w-]+\/iframe/, { timeout: 30_000 })
+    await expect(player).not.toHaveAttribute('src', new RegExp(doc.streamUID))
+  })
+
+  test('processing errors from Cloudflare are shown', async ({ page }) => {
+    test.skip(real, 'needs the fake server to force an error state')
+    const doc = await openReadyVideo(page, 'e2e error')
+    const res = await page.request.post(`${FAKE_URL}/__fake/videos/${doc.streamUID}/state`, {
+      data: { error: { code: 'ERR_NON_VIDEO', text: 'The upload is not a video' }, state: 'error' },
+    })
+    expect(res.status()).toBe(200)
+    await page.getByTestId('cf-stream-sync').click()
+    await expect(page.getByTestId('cf-stream-status')).toHaveText(/Error/)
+    await expect(page.getByTestId('cf-stream-video-field').getByRole('alert')).toContainText('ERR_NON_VIDEO')
+    await expect(page.getByTestId('cf-stream-video-field').getByRole('alert')).toContainText('The upload is not a video')
+    await expect(page.getByTestId('cf-stream-player')).toHaveCount(0)
+  })
+
+  test('resumable uploads can be paused and resumed', async ({ page }) => {
+    test.skip(real, 'intercepts the fake tus endpoint')
+    const release = await holdTusUploads(page)
+    await page.goto(`${LIST}/create`)
+    await page.getByTestId('cf-stream-file-input').setInputFiles(LARGE)
+    const progress = page.getByTestId('cf-stream-upload-progress')
+    await expect(progress).toContainText('Uploading', { timeout: 30_000 })
+    await progress.getByRole('button', { name: 'Pause' }).click()
+    await expect(progress).toContainText('Paused')
+    release()
+    await progress.getByRole('button', { name: 'Resume' }).click()
+    await expect(page).toHaveURL(/\/collections\/cf-stream-videos\/[^/]+$/, { timeout: 60_000 })
+    await expect(page.getByTestId('cf-stream-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
+  })
+
+  test('cancelling an upload returns to the dropzone', async ({ page }) => {
+    test.skip(real, 'intercepts the fake tus endpoint')
+    const release = await holdTusUploads(page)
+    await page.goto(`${LIST}/create`)
+    await page.getByTestId('cf-stream-file-input').setInputFiles(LARGE)
+    const progress = page.getByTestId('cf-stream-upload-progress')
+    await expect(progress).toContainText('Uploading', { timeout: 30_000 })
+    await progress.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByTestId('cf-stream-dropzone')).toBeVisible()
+    await expect(progress).toHaveCount(0)
+    release()
+  })
+
+  test('posts expose playback URLs for a referenced video and show it in the admin', async ({ page }) => {
+    const doc = await openReadyVideo(page, 'e2e referenced video')
+    const created = await page.request.post('/api/posts', { data: { title: 'e2e post', video: doc.id } })
+    expect(created.status()).toBe(201)
+    const { doc: post } = (await created.json()) as { doc: { id: number | string } }
+
+    const read = (await (await page.request.get(`/api/posts/${post.id}?depth=1`)).json()) as {
+      video: { playback: { urls: { hls: string; iframe: string } } }
+    }
+    expect(read.video.playback.urls.iframe).toContain(doc.streamUID)
+    expect(read.video.playback.urls.hls).toMatch(/manifest\/video\.m3u8$/)
+
+    await page.goto(`/admin/collections/posts/${post.id}`)
+    await expect(page.getByText('e2e referenced video').first()).toBeVisible({ timeout: 60_000 })
+    await page.request.delete(`/api/posts/${post.id}`)
   })
 })

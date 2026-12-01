@@ -10,6 +10,7 @@ import type {
 } from '../cloudflare/types.js'
 
 import { decodeTusMetadata, TUS_CHUNK_MULTIPLE } from '../cloudflare/tus.js'
+import { STREAM_VIDEO_STATES } from '../cloudflare/types.js'
 import { createWebhookSignatureHeader } from '../cloudflare/webhook.js'
 
 export type FakeStreamOptions = {
@@ -23,6 +24,11 @@ export type FakeStreamOptions = {
   port?: number
   /** Delay before a processed video becomes ready, in ms. Default 300. */
   processingDelayMs?: number
+  /**
+   * Public base URL used in the URLs the fake hands out (upload URLs, tus locations, playback), e.g.
+   * when it sits behind a local proxy such as portless. Default: `http://127.0.0.1:<port>`.
+   */
+  publicUrl?: string
 }
 
 type FakeVideo = StreamVideo & {
@@ -82,7 +88,10 @@ export class FakeStream {
   webhook: { notificationUrl: string; secret: string } | null = null
   private baseUrl = ''
   private readonly keys = new Map<string, KeyObject>()
-  private readonly options: Required<Omit<FakeStreamOptions, 'accountId' | 'apiToken' | 'port'>> & { port: number }
+  private readonly options: Required<Omit<FakeStreamOptions, 'accountId' | 'apiToken' | 'port' | 'publicUrl'>> & {
+    port: number
+    publicUrl?: string
+  }
   private server: Server | null = null
   private readonly timers = new Set<NodeJS.Timeout>()
 
@@ -94,6 +103,7 @@ export class FakeStream {
       enforceTusChunkMultiple: options.enforceTusChunkMultiple ?? true,
       port: options.port ?? 0,
       processingDelayMs: options.processingDelayMs ?? 300,
+      publicUrl: options.publicUrl?.replace(/\/+$/, '') || undefined,
     }
   }
 
@@ -128,7 +138,7 @@ export class FakeStream {
       throw err
     })
     const { port } = this.server.address() as AddressInfo
-    this.baseUrl = `http://127.0.0.1:${port}`
+    this.baseUrl = this.options.publicUrl ?? `http://127.0.0.1:${port}`
     return this
   }
 
@@ -363,6 +373,23 @@ export class FakeStream {
       res.writeHead(204, { ...CORS, 'tus-resumable': '1.0.0' })
       res.end()
       return
+    }
+
+    // ---- Test control (fake only): POST /__fake/videos/:uid/state { state, error? } ----
+    const controlMatch = /^\/__fake\/videos\/([a-f0-9]+)\/state$/.exec(url.pathname)
+    if (controlMatch && method === 'POST') {
+      if (!this.videos.has(controlMatch[1]!)) {
+        return json(res, 404, failure(10003, 'Not Found'), CORS)
+      }
+      const body = JSON.parse((await readBody(req)).toString() || '{}') as {
+        error?: { code: string; text: string }
+        state?: StreamVideoState
+      }
+      if (!body.state || !STREAM_VIDEO_STATES.includes(body.state)) {
+        return json(res, 400, failure(10005, 'state is required'), CORS)
+      }
+      const video = this.setState(controlMatch[1]!, body.state, body.error)
+      return json(res, 200, envelope(this.publicVideo(video)), CORS)
     }
 
     // ---- Basic browser upload: POST /upload/:uid (multipart, field "file") ----
