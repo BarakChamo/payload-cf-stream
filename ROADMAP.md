@@ -10,15 +10,16 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 
 | Feature | Area | Size | Notes |
 | --- | --- | --- | --- |
+| [Thumbnail features](https://github.com/BarakChamo/payload-cf-stream/issues/1) | Editor experience, frontend | M | Animated GIFs, thumbnail variants, poster wiring, frame-URL API ([#1](https://github.com/BarakChamo/payload-cf-stream/issues/1)) |
 | [Thumbnail picker](#thumbnail-picker) | Editor experience | S | `thumbnailTimestampPct` is already synced; this adds the UI |
-| [Bulk upload](#bulk-upload) | Editor experience | S–M | Several files at once from the list view |
+| [Bulk upload](#bulk-upload) | Editor experience | S–M | Several files at once from the list view ([#2](https://github.com/BarakChamo/payload-cf-stream/issues/2)) |
 | [Viewing stats](#viewing-stats) | Insight | M | Needs the Account Analytics token permission |
 | [Storage and lifecycle](#storage-and-lifecycle) | Insight | S | The storage-usage API call already exists in the client |
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
-| [Extra audio tracks](#extra-audio-tracks) | Editing | M | Dubs and other languages |
-| [Watermark profiles](#watermark-profiles) | Editing | M | Today only a watermark ID can be passed at upload |
-| [Rich-text video block](#rich-text-video-block) | Content | M | Lexical editors differ between Payload 3 and 4 |
-| [React player components](#react-player-components) | Frontend | S–M | Promote `examples/frontend` into an export |
+| [Extra audio tracks](#extra-audio-tracks) | Editing | M | Dubs and other languages ([#4](https://github.com/BarakChamo/payload-cf-stream/issues/4)) |
+| [Watermark profiles](#watermark-profiles) | Editing | M | Today only a watermark ID can be passed at upload ([#3](https://github.com/BarakChamo/payload-cf-stream/issues/3)) |
+| [Rich-text video block](#rich-text-video-block) | Content | M | One block config works in layout blocks and Lexical on both Payload versions ([#5](https://github.com/BarakChamo/payload-cf-stream/issues/5)) |
+| [React player components](#react-player-components) | Frontend | S–M | Promote `examples/frontend` into an export ([#5](https://github.com/BarakChamo/payload-cf-stream/issues/5)) |
 | [Admin translations](#admin-translations) | Editor experience | S–M | Payload's i18n for the plugin's UI strings |
 | [Localized captions](#localized-captions) | Content | M | Map Payload locales to caption languages |
 | [Stream Live](#stream-live) | Live video | L | Live inputs, recordings, restreaming |
@@ -27,6 +28,9 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 ## Editor experience
 
 ### Thumbnail picker
+
+Builds on the frame-URL and poster APIs from [#1](https://github.com/BarakChamo/payload-cf-stream/issues/1).
+
 
 Scrub through the video in the admin and click "Use this frame" to set the poster.
 - **Cloudflare:** `thumbnailTimestampPct` on the video is a fraction of the duration (0.0 to 1.0). Thumbnail URLs also accept a `time` parameter for previews.
@@ -79,7 +83,7 @@ Manage watermark profiles (image, opacity, padding, scale, position) in the admi
 ### Rich-text video block
 
 A Lexical feature that embeds a video in rich text, with a picker that shows thumbnails and an option to render the player at that point.
-- **Risk:** Lexical's feature API differs between Payload 3 and 4, so this will probably need two thin adapters.
+- **Payload 3 and 4:** both versions' `BlocksFeature` accepts the same block config, and the JSX converters have the same runtime shape, so no per-version adapter should be needed. Details in [#5](https://github.com/BarakChamo/payload-cf-stream/issues/5).
 
 ### React player components
 
