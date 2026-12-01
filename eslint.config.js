@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', '.tmp/**', 'dev/.next/**', 'dev/app/(payload)/**', 'dev/payload-types.ts', 'test-results/**', 'playwright-report/**'],
+    ignores: ['dist/**', 'node_modules/**', '.tmp/**', 'dev/.next/**', 'dev/.next-e2e*/**', 'dev/app/(payload)/**', 'dev/payload-types.ts', 'test-results/**', 'playwright-report/**'],
   },
   ...tseslint.configs.recommended,
   {

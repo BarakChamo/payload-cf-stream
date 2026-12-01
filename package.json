@@ -51,7 +51,8 @@
       "import": "./dist/exports/testing.js",
       "types": "./dist/exports/testing.d.ts",
       "default": "./dist/exports/testing.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

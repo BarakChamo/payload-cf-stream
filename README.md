@@ -384,6 +384,10 @@ MongoDB (`mongodb-memory-server`) and Postgres (`embedded-postgres`) run as loca
 - Cloudflare's `/token` API is rate-limited. Configure a `signingKey` for production traffic.
 - Replacing a video keeps the original until the replacement is ready, so a cancelled upload never loses the original.
 
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup and guidelines, and [ROADMAP.md](./ROADMAP.md) for planned features. Report security problems privately as described in [SECURITY.md](./SECURITY.md).
+
 ## License
 
 MIT
