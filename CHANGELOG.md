@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Releases are now published from GitHub Actions with npm trusted publishing, so each version carries a verified [provenance statement](https://docs.npmjs.com/generating-provenance-statements) linking it to its source commit and build.
+
 ## 0.1.1 (2026-12-02)
 
 - First release on npm: `npm install payload-cf-stream`.
