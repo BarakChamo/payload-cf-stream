@@ -1,6 +1,6 @@
 {
   "name": "payload-cf-stream",
-  "version": "0.1.1",
+  "version": "0.1.2-beta.0",
   "description": "Cloudflare Stream video uploads, playback URLs and access control for Payload CMS (v3 and v4)",
   "keywords": [
     "payload",
