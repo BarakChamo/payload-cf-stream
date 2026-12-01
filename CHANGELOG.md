@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-02)
 
+- First release on npm: `npm install payload-cf-stream`.
 - The package now exports `payload-cf-stream/package.json`, so tools can read its version.
 
 ## 0.1.0 (2026-12-01)
