@@ -1,5 +1,7 @@
 # payload-cf-stream
 
+[![CI](https://github.com/BarakChamo/payload-cf-stream/actions/workflows/ci.yml/badge.svg)](https://github.com/BarakChamo/payload-cf-stream/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 [Cloudflare Stream](https://developers.cloudflare.com/stream/) video uploads, playback URLs and access control for **Payload CMS 3 and 4 (beta)**.
 
 Stream is not file storage (that's R2, which Payload already supports). Stream ingests a video, encodes it, and serves it as adaptive HLS/DASH with a player, thumbnails, captions and downloads, optionally behind signed tokens. This plugin connects Payload to that workflow:
@@ -38,9 +40,14 @@ Stream is not file storage (that's R2, which Payload already supports). Stream i
 
 ## Install
 
+The package isn't on npm yet. Install the tarball attached to a [GitHub release](https://github.com/BarakChamo/payload-cf-stream/releases):
+
 ```bash
-npm install payload-cf-stream   # or pnpm add / bun add / yarn add
+npm install https://github.com/BarakChamo/payload-cf-stream/releases/download/v0.1.0/payload-cf-stream-0.1.0.tgz
+# or pnpm add / bun add / yarn add with the same URL
 ```
+
+Imports use the package name, `payload-cf-stream`, either way.
 
 ```ts
 // payload.config.ts

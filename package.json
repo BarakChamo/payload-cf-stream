@@ -14,6 +14,14 @@
   ],
   "license": "MIT",
   "author": "Barak Chamo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BarakChamo/payload-cf-stream.git"
+  },
+  "homepage": "https://github.com/BarakChamo/payload-cf-stream#readme",
+  "bugs": {
+    "url": "https://github.com/BarakChamo/payload-cf-stream/issues"
+  },
   "type": "module",
   "sideEffects": [
     "*.css"
