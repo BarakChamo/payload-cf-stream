@@ -131,9 +131,24 @@ export class StreamClient {
       body = JSON.stringify(options.json)
     }
 
+    const method = (options.method ?? 'GET').toUpperCase()
+    // Network failures are retried only for idempotent requests (a retried POST could create duplicates).
+    const idempotent = ['DELETE', 'GET', 'HEAD', 'PUT'].includes(method)
     let attempt = 0
     while (true) {
-      const response = await this.fetchImpl(url, { body, headers, method: options.method ?? 'GET' })
+      let response: Response
+      try {
+        response = await this.fetchImpl(url, { body, headers, method })
+      } catch (err) {
+        if (idempotent && attempt < this.maxRetries) {
+          attempt++
+          await sleep(this.retryBaseDelayMs * 2 ** (attempt - 1))
+          continue
+        }
+        const cause = err as Error & { cause?: { code?: string; message?: string } }
+        const detail = cause.cause?.code ?? cause.cause?.message ?? cause.message
+        throw new CloudflareStreamError(`Could not reach the Cloudflare Stream API (${method} ${url.pathname}): ${detail}`, 0)
+      }
       const retryable = response.status === 429 || response.status >= 500
       if (retryable && attempt < this.maxRetries) {
         attempt++

@@ -182,6 +182,47 @@ describe('StreamClient', () => {
     expect(JSON.parse(calls[1]!.body as string)).toEqual({ meta: { name: 'a.mp4' }, requireSignedURLs: true })
   })
 
+  it('retries network failures for idempotent requests and reports them clearly', async () => {
+    const networkError = () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+    }
+    const { client, fetchMock } = setup(networkError, ok({ uid: 'v' }))
+    expect(await client.getVideo('v')).toMatchObject({ uid: 'v' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    // POST is never retried (it could create a duplicate), and the error names the cause.
+    const post = setup(networkError)
+    const err = await post.client.uploadFromUrl({ url: 'https://example.com/a.mp4' }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(CloudflareStreamError)
+    expect(err).toMatchObject({ message: expect.stringContaining('ECONNRESET'), status: 0 })
+    expect(post.fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies every optional setting after a multipart upload', async () => {
+    const { calls, client } = setup(ok({ uid: 'f' }), ok({ uid: 'f' }))
+    await client.uploadFile(new Uint8Array([1]), {
+      allowedOrigins: ['example.com'],
+      filename: 'a.mp4',
+      meta: { team: 'x' },
+      scheduledDeletion: '2030-01-01T00:00:00Z',
+      thumbnailTimestampPct: 0.5,
+    })
+    expect(JSON.parse(calls[1]!.body as string)).toEqual({
+      allowedOrigins: ['example.com'],
+      meta: { name: 'a.mp4', team: 'x' },
+      scheduledDeletion: '2030-01-01T00:00:00Z',
+      thumbnailTimestampPct: 0.5,
+    })
+  })
+
+  it('surfaces tus chunk failures as CloudflareStreamError', async () => {
+    const { client } = setup(fail(413, [{ code: 10011, message: 'Chunk too large' }]))
+    await expect(client.tusPatchAll('https://tus/u', new Blob([new Uint8Array(10)]))).rejects.toMatchObject({
+      message: expect.stringContaining('Chunk too large'),
+      status: 413,
+    })
+  })
+
   it('uploads large files via tus with Cloudflare-compatible chunks', async () => {
     const size = BASIC_UPLOAD_MAX_BYTES + 1
     const blob = { size, slice: (a: number, b: number) => new Blob([new Uint8Array(b - a)]) } as unknown as Blob

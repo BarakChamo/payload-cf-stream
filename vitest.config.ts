@@ -23,8 +23,10 @@ export default defineConfig({
         test: {
           name: 'int',
           environment: 'node',
-          include: ['test/int/**/*.test.ts'],
-          hookTimeout: 120_000,
+          include: ['test/int/**/*.test.ts', 'examples/**/*.test.ts'],
+          // The first file pays Payload's cold start (and mongodb-memory-server's binary lock, which other
+          // projects' test runs on the same machine can hold), so allow for a slow machine.
+          hookTimeout: 300_000,
           testTimeout: 60_000,
           fileParallelism: false,
           setupFiles: ['test/helpers/env.ts'],

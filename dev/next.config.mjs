@@ -2,6 +2,11 @@ import { withPayload } from '@payloadcms/next/withPayload'
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Separate build dirs let `npm run dev` and the E2E suite run at the same time
+  // (Next allows one dev server per distDir).
+  distDir: process.env.NEXT_DIST_DIR || '.next',
+  // Served through portless at http(s)://payload-cf-stream.localhost (and worktree subdomains).
+  allowedDevOrigins: ['*.localhost', '*.payload-cf-stream.localhost'],
   webpack: (webpackConfig) => {
     webpackConfig.resolve.extensionAlias = {
       '.cjs': ['.cts', '.cjs'],

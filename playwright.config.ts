@@ -1,11 +1,27 @@
 import { defineConfig, devices } from '@playwright/test'
+import { createServer } from 'node:net'
 
 /**
  * E2E tests run the dev app against the built-in fake Cloudflare Stream server (no account needed).
  * Set E2E_REAL_CLOUDFLARE=1 to run against the Cloudflare account in .env instead.
  */
-const port = Number(process.env.E2E_PORT || 3100)
 const real = process.env.E2E_REAL_CLOUDFLARE === '1'
+
+/** A currently free TCP port, so runs never collide with other dev servers on this machine. */
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number }
+      server.close(() => resolve(port))
+    })
+  })
+
+// Chosen once in the main process; workers inherit them through the environment.
+process.env.E2E_PORT ||= String(await freePort())
+process.env.E2E_FAKE_PORT ||= String(await freePort())
+const port = Number(process.env.E2E_PORT)
 
 export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
@@ -26,8 +42,9 @@ export default defineConfig({
       CF_STREAM_DIRECT_UPLOAD_MAX_BYTES: '1048576', // force tus for files > 1MB
       CF_STREAM_FAKE: real ? '0' : '1',
       CF_STREAM_FAKE_DELAY_MS: '1500',
-      CF_STREAM_FAKE_PORT: '4871',
+      CF_STREAM_FAKE_PORT: process.env.E2E_FAKE_PORT,
       DEV_DB_FILE: real ? 'e2e-real.db' : 'e2e.db',
+      NEXT_DIST_DIR: real ? '.next-e2e-real' : '.next-e2e',
     },
     reuseExistingServer: false,
     timeout: 300_000,

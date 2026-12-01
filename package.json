@@ -58,12 +58,13 @@
     "build:types": "tsc -p tsconfig.build.json",
     "clean": "rimraf dist *.tsbuildinfo",
     "copyfiles": "copyfiles -u 1 \"src/**/*.{css,svg}\" dist/",
-    "dev": "tsx scripts/dev.ts",
+    "dev": "portless run --name payload-cf-stream tsx scripts/dev.ts",
+    "dev:direct": "tsx scripts/dev.ts",
     "dev:payload": "cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload",
     "generate:importmap": "npm run dev:payload generate:importmap",
     "generate:types": "npm run dev:payload generate:types",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint src test dev scripts",
+    "lint": "eslint src test dev scripts examples",
     "test": "npm run test:unit && npm run test:int",
     "test:unit": "vitest run --project unit",
     "test:int": "vitest run --project int",
@@ -106,13 +107,14 @@
     "mongodb-memory-server": "^11.4.0",
     "next": "16.4.6",
     "payload": "4.0.0-beta.12",
+    "portless": "0.18.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "rimraf": "^6.0.1",
+    "tsx": "^4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.30.0",
-    "vitest": "5.0.1",
-    "tsx": "^4.23.15"
+    "vitest": "5.0.1"
   },
   "engines": {
     "node": "^22.23.5 || ^24.22.3 || >=26.13.1"

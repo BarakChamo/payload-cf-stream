@@ -1,8 +1,36 @@
 import type { PayloadRequest, Where } from 'payload'
 
-import { Forbidden } from 'payload'
-
 export type CollectionOperation = 'create' | 'delete' | 'read' | 'update'
+
+/**
+ * Raw result of a collection's access function: `true`, `false`, or a where constraint.
+ * Without an access function, any logged-in user is allowed (Payload's default).
+ */
+export const resolveCollectionAccess = async ({
+  collectionSlug,
+  operation,
+  req,
+}: {
+  collectionSlug: string
+  operation: CollectionOperation
+  req: PayloadRequest
+}): Promise<boolean | Where> => {
+  const collection = req.payload.collections[collectionSlug as keyof typeof req.payload.collections]
+  if (!collection) {
+    throw new Error(`[payload-cf-stream] collection "${collectionSlug}" not found`)
+  }
+  const accessFn = collection.config.access?.[operation] as
+    | ((args: Record<string, unknown>) => boolean | Promise<boolean | Where> | Where)
+    | undefined
+  if (!accessFn) {
+    return Boolean(req.user)
+  }
+  const result = await accessFn({ req })
+  if (typeof result === 'boolean') {
+    return result
+  }
+  return result && typeof result === 'object' ? result : false
+}
 
 /**
  * Evaluates a collection's access control for an operation, the same way on Payload 3 and 4.
@@ -49,12 +77,4 @@ export const hasCollectionAccess = async ({
     where: { and: [{ id: { equals: id } }, result] },
   })
   return totalDocs > 0
-}
-
-export const assertCollectionAccess = async (
-  args: Parameters<typeof hasCollectionAccess>[0],
-): Promise<void> => {
-  if (!(await hasCollectionAccess(args))) {
-    throw new Forbidden(args.req.t)
-  }
 }

@@ -24,6 +24,8 @@ Stream is not file storage (that's R2, which Payload already supports). Stream i
 - **Database-agnostic.** Works with the SQLite, Postgres and MongoDB adapters and only uses portable field types. Every nested write passes `req`, so it joins your transaction.
 - **Easy local development.** A built-in **fake Cloudflare Stream server** lets you develop and test without an account, containers or network access.
 
+> **Examples:** see [`examples/`](./examples) for private members-only videos, webhook-free sync, frontend players, custom upload UIs, server scripts and testing with the fake server.
+
 > The plugin has been tested against Payload `4.0.0-beta.12` and `3.94.2`, on SQLite, Postgres and MongoDB, and against the live Cloudflare API. See [TESTING.md](./TESTING.md).
 
 ## Requirements
@@ -324,8 +326,15 @@ Framework-agnostic helpers with no Payload dependency, such as the client, URL b
 
 ```bash
 bun install          # or npm/pnpm
-npm run dev          # http://localhost:3000/admin (auto-login dev@payloadcms.com / test)
+npm run dev          # http://payload-cf-stream.localhost/admin (auto-login dev@payloadcms.com / test)
+npm run dev:direct   # same, without portless: http://localhost:3000/admin
 ```
+
+`npm run dev` runs through [portless](https://github.com/vercel-labs/portless), so the app has a stable named URL instead of a port and never collides with other dev servers. The fake Stream server gets its own route, `fake.payload-cf-stream.localhost`. Git worktrees get their own subdomain automatically, e.g. `fix-ui.payload-cf-stream.localhost`.
+
+- The first run starts the portless proxy. By default it serves HTTPS on port 443, which asks for `sudo` once to trust a local certificate authority. For plain HTTP without `sudo`, start it yourself first: `npx portless proxy start --unprivileged`.
+- `PORTLESS=0 npm run dev` (or `npm run dev:direct`) skips portless.
+- The E2E suite doesn't use portless. It picks free ports and its own Next.js build directory, so it can run while `npm run dev` is up.
 
 `npm run dev` starts the Next.js dev app on a **SQLite file**. If `.env` has no Cloudflare credentials, or you set `CF_STREAM_FAKE=1`, it also starts the **fake Stream server**, an in-memory emulator of the API, the upload endpoints (basic and tus) and delivery. Put real credentials in `.env` (see `.env.example`) to develop against Cloudflare.
 
@@ -344,7 +353,7 @@ cfStreamPlugin({
 // fake.setState(uid, 'ready'), fake.buildWebhook(uid, secret), fake.requests, await fake.stop()
 ```
 
-You can also run it standalone with `npx payload-cf-stream-fake --port 4870`.
+You can also run it standalone with `npx payload-cf-stream-fake --port 4870`. Behind a proxy, pass the public URL it should hand out: `portless fake.myapp npx payload-cf-stream-fake --public-url http://fake.myapp.localhost` (it reads `PORT` from portless).
 
 ## Testing
 

@@ -1,4 +1,4 @@
-import type { Payload, PayloadRequest } from 'payload'
+import type { Payload, PayloadRequest, Where } from 'payload'
 
 import type { StreamAccessRule, StreamCaption, StreamDownloads, StreamDownloadType, StreamVideo } from './cloudflare/types.js'
 import type {
@@ -478,7 +478,16 @@ export class CFStreamService {
    * Lets documents settle without webhooks. Videos that no longer exist on Cloudflare (e.g. an upload
    * URL that expired unused) are marked as `error` with code `notFound`.
    */
-  async syncPending({ limit = 50, req: reqArg }: { limit?: number; req?: PayloadRequest } = {}): Promise<SyncPendingResult> {
+  async syncPending({
+    limit = 50,
+    req: reqArg,
+    where,
+  }: {
+    limit?: number
+    req?: PayloadRequest
+    /** Extra constraint, e.g. to limit the run to documents a user may update. */
+    where?: Where
+  } = {}): Promise<SyncPendingResult> {
     const req = await this.resolveReq(reqArg)
     const { docs } = await req.payload.find({
       collection: this.collectionSlug as never,
@@ -492,6 +501,7 @@ export class CFStreamService {
         and: [
           { streamUID: { exists: true } },
           { or: [{ status: { not_in: ['ready', 'error'] } }, { status: { exists: false } }] },
+          ...(where ? [where] : []),
         ],
       },
     })

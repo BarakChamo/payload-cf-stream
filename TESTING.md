@@ -1,23 +1,23 @@
 # Testing report
 
-Final verification run on 2026-11-30, with the real-Cloudflare E2E and live suites re-run after the last code change. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
+Final verification run on 2026-12-01. The real-Cloudflare E2E suite was re-run after the last code change. The live API suite last ran (12/12) just before the final change, which added retries for network failures and is unit-tested. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
 `dist/` was deleted before the run, so nothing depended on build output. Every step passed (exit 0).
 
 | Suite | Payload 4.0.0-beta.12 | Payload 3.94.2 |
 | --- | --- | --- |
-| Typecheck (`tsc --noEmit`, strict) | ✅ | ✅ |
+| Typecheck (`tsc --noEmit`, strict, includes `examples/`) | ✅ | ✅ |
 | Lint (typescript-eslint) | ✅ | n/a |
-| Unit (Vitest) | ✅ 82/82 | ✅ 82/82 |
-| Integration on SQLite (libsql temp file) | ✅ 61/61 | ✅ 61/61 |
-| Integration on MongoDB (`mongodb-memory-server` replica set) | ✅ 61/61 | ✅ 61/61 |
-| Integration on Postgres (`embedded-postgres`) | ✅ 61/61 | ✅ 61/61 |
-| E2E admin UI (Playwright, fake Stream) | ✅ 4/4 | ✅ 4/4 |
-| E2E admin UI against **real Cloudflare** (`E2E_REAL_CLOUDFLARE=1`) | ✅ 4/4 | ✅ 4/4 |
+| Unit (Vitest) | ✅ 101/101 | ✅ 101/101 |
+| Integration on SQLite (libsql temp file) | ✅ 77/77 | ✅ 77/77 |
+| Integration on MongoDB (`mongodb-memory-server` replica set) | ✅ 77/77 | ✅ 77/77 |
+| Integration on Postgres (`embedded-postgres`) | ✅ 77/77 | ✅ 77/77 |
+| E2E admin UI (Playwright, fake Stream) | ✅ 12/12 (run twice for stability) | ✅ 12/12 |
+| E2E admin UI against **real Cloudflare** (`E2E_REAL_CLOUDFLARE=1`) | ✅ 8/8 (4 fake-only tests skipped) | ✅ 4/4 (earlier run, before the extra UI tests) |
 | Live Cloudflare API (`npm run test:live`) | ✅ 12/12 | n/a (no Payload-version-specific code) |
 | Live webhook delivery (`CF_STREAM_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | ✅ 1/1 | n/a |
 | Build (`tsc` declarations + SWC) and `npm pack --dry-run` | ✅ 105 files | n/a |
 
-No database ran in a container. Unit test coverage of `src/cloudflare` is **96% statements, 90% branches, 94% functions, 97% lines**. The service, endpoints and hooks are covered by the integration suite, which runs against a real Payload instance rather than mocks.
+No database ran in a container. Combined unit and integration coverage of the server code is **91% of statements and 85% of branches** (`src/cloudflare` alone: 96–100% of statements). The admin React components are covered by the E2E suite instead.
 
 After the live and real-Cloudflare E2E runs, the Cloudflare account was checked: **0 videos, 0 signing keys, and no webhook registered** (the account had none before).
 
@@ -28,6 +28,8 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - tus metadata encoding and chunk-size normalisation.
 - RS256 token signing, verified against generated key pairs: PEM and JWK in plain and base64 forms, access rules, the 24-hour TTL cap and input validation.
 - Webhook signatures: valid, tampered, stale, malformed and multi-signature cases.
+- The admin REST client used by the components (`createPluginApi`): every route, JSON and multipart bodies, error messages.
+- The `payload-cf-stream-fake` CLI: start-up, API, clean shutdown.
 - URL builders, option validation (including the sync cron), `cfStreamOptionsFromEnv`, plugin jobs wiring (task, schedule, `autoRun` merging with arrays and functions), and customer-code discovery.
 
 **Integration** (`test/int`) boots a real Payload instance through `handleEndpoints`, so routing, auth and access control are all real. It uses the fake Stream server and covers:
@@ -44,13 +46,22 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - Captions and downloads CRUD and validation.
 - Server API with and without `req`.
 - Options: custom slug, override, disabled mode and slug collisions.
+- Owner-scoped access (access functions returning where constraints): owners and admins can use every endpoint, others get 404, replacements of other users' videos are refused, and `POST /sync-pending` only touches documents the caller may update.
+- Failure paths: a pending replaced video is deleted along with its document, `deleteFromCloudflare: false`, the document is still deleted (and the failure logged) when Cloudflare fails, and a failed document write rolls back the new Cloudflare video. Also server-API validation, a disabled webhook endpoint without a secret, `access.upload` on imports and replacements, the 10MB caption limit, non-object JSON bodies, and `adoptExisting` pagination.
+- The `examples/testing-with-the-fake` example runs as part of this suite.
 - Access control on every endpoint, with unreadable videos returning 404 rather than 403.
 
 **E2E** (`test/e2e`) uses the dev app in a real browser:
 - Upload from the list view, then status polling, the player iframe, the synced sidebar fields, caption upload, MP4 download enablement, the list thumbnail, and delete.
 - Resumable tus upload from the create view.
 - Import from URL.
-- Posts that reference a video.
+- Replacing a video (the original is kept until the replacement is ready, then deleted).
+- VTT caption upload and deletion, AI caption generation (on real Cloudflare the audio-less sample must show Cloudflare's "Missing Audio" error), and enabling and removing audio downloads.
+- Errors from caption and download actions stay visible through background refreshes.
+- Private videos: after `requireSignedURLs` is turned on, the player switches from the video id to a signed token.
+- Processing errors from Cloudflare are shown, with no player.
+- Pausing and resuming a resumable upload, and cancelling an upload (uploads are held at the network level).
+- Posts that reference a video: `playback` URLs at `depth=1`, and the reference shown in the admin.
 
 **Live** (`test/live`) runs against a real Cloudflare account:
 - Basic browser upload until the HLS manifest and thumbnail are served.
@@ -70,8 +81,14 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - Cloudflare's error `messages` array holds the useful detail (for example "origin must support HEAD/range"). Errors now include it.
 - Signed-URL changes take a few seconds to reach Cloudflare's edge. Live tests poll for this; integrators should expect the same delay.
 - `POST /stream/copy` needs an origin that supports HEAD or range requests.
+- AI caption generation fails with "Missing Audio" (code 10066) for videos without an audio track. That error was being hidden by the admin panel's background refresh; it's now shown and stays visible.
+- Cloudflare can't create audio downloads for videos without an audio track; the admin shows its error.
+- A basic upload sets Cloudflare's `meta.name` to the file name, so adopted videos take their title from it.
+- `POST /sync-pending` refreshed every pending document even when the caller's update access was limited to their own documents. It now applies that constraint.
 
 ## Not covered or known limitations
+
+- Port and build-directory collisions with other local dev servers caused intermittent E2E hangs while this was being built. The E2E suite now picks free ports and its own Next.js build directory, and `npm run dev` runs through portless.
 
 - Webhook delivery runs only when opted in (`CF_STREAM_LIVE_WEBHOOK_TUNNEL=true`), because an account has a single webhook URL and the test needs `cloudflared`. Quick-tunnel provisioning is rate-limited (HTTP 429), so the test retries with backoff.
 - **AI caption quality** isn't asserted: the fixture audio is a sine tone, so the live test only checks that generation is accepted and finishes (`ready` or `error`).

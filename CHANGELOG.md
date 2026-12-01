@@ -33,4 +33,10 @@ Initial release.
   - watermark, default poster, scheduled deletion and max duration
   - upload URL expiry and creator
 - `payload-cf-stream/cloudflare`: framework-agnostic client, URL builders, token signing and webhook verification.
+- `examples/`: type-checked examples (basic, private videos, webhook-free sync, frontend players, custom uploads, server scripts, testing with the fake).
+- Caption and download errors (e.g. Cloudflare's "Missing Audio" for AI captions) stay visible in the admin instead of being cleared by background refreshes.
+- Fake server: `publicUrl` option (`--public-url`, `CF_STREAM_FAKE_PUBLIC_URL`) and `PORT` support, for running behind proxies such as portless.
+- Network failures reaching Cloudflare are retried for idempotent requests and reported as `CloudflareStreamError` (HTTP 502 from endpoints) instead of a generic 500.
+- `WEBHOOK_SIGNATURE_HEADER` exported from `payload-cf-stream/cloudflare`.
+- `POST /sync-pending` only refreshes documents the caller may update (respects where-constraint access).
 - `payload-cf-stream/testing` and the `payload-cf-stream-fake` CLI: an in-memory Cloudflare Stream emulator for local development and tests.

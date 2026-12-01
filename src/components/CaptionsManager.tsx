@@ -15,17 +15,20 @@ export const CaptionsManager: React.FC<{ api: PluginApi; id: number | string }> 
   const [captions, setCaptions] = useState<Caption[] | null>(null)
   const [language, setLanguage] = useState('en')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<null | string>(null)
+  // Separate so a background refresh can't hide the error of an action the user just took.
+  const [loadError, setLoadError] = useState<null | string>(null)
+  const [actionError, setActionError] = useState<null | string>(null)
+  const error = actionError ?? loadError
   const fileRef = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
     try {
       const { captions: list } = await api.captions(id)
       setCaptions(list)
-      setError(null)
+      setLoadError(null)
       return list
     } catch (err) {
-      setError((err as Error).message)
+      setLoadError((err as Error).message)
       return []
     }
   }, [api, id])
@@ -45,12 +48,12 @@ export const CaptionsManager: React.FC<{ api: PluginApi; id: number | string }> 
 
   const run = async (fn: () => Promise<{ captions: unknown[] }>) => {
     setBusy(true)
-    setError(null)
+    setActionError(null)
     try {
       const result = await fn()
       setCaptions(result.captions as Caption[])
     } catch (err) {
-      setError((err as Error).message)
+      setActionError((err as Error).message)
     } finally {
       setBusy(false)
     }

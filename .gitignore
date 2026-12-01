@@ -35,6 +35,7 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # payload / next
 dev/.next
+dev/.next-e2e*
 dev/*.db
 dev/*.db-*
 dev/media
