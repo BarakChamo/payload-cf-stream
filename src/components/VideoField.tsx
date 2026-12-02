@@ -273,6 +273,13 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
         </span>
       )}
 
+      {caps?.signedPlayback === 'library' && (
+        <span data-testid="video-library-signing" style={styles.muted}>
+          Signed playback is {info.signedPlayback ? 'on' : 'off'}. It is a library-wide setting in {providerLabel} (token
+          authentication), so it can't be changed for a single video.
+        </span>
+      )}
+
       {ready && caps?.captions && (
         <CaptionsManager api={api} canGenerate={caps.captions.generate} canUpload={caps.captions.upload} id={id} />
       )}

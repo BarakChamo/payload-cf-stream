@@ -6,7 +6,7 @@ const DEV_ONLY_PROVIDER_PACKAGES = ['cloudflare', '@mux/ts']
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', '.tmp/**', 'dev/.next/**', 'dev/.next-e2e*/**', 'dev/app/(payload)/**', 'dev/payload-types.ts', 'test-results/**', 'playwright-report/**'],
+    ignores: ['dist/**', 'node_modules/**', '.tmp/**', 'dev/.next/**', 'dev/.next-e2e*/**', 'dev/app/(payload)/**', 'dev/payload-types.ts', 'src/providers/bunny/openapi.ts','test-results/**', 'playwright-report/**'],
   },
   ...tseslint.configs.recommended,
   {

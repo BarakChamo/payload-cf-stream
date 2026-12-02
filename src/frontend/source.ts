@@ -150,6 +150,16 @@ export const IFRAME_PARAMS: Record<string, IframeParams> = {
     defaultTextTrack: options.defaultTextTrack,
     poster: options.poster,
   }),
+  // Bunny's player autoplays by default, so autoplay is always explicit. It has no `controls` or
+  // `poster` parameter.
+  bunny: (options) => ({
+    autoplay: options.autoplay ? 'true' : 'false',
+    muted: options.muted || options.autoplay ? 'true' : undefined,
+    loop: options.loop ? 'true' : undefined,
+    t: options.startTime ? `${options.startTime}s` : undefined,
+    preload: options.preload === undefined ? undefined : options.preload === 'none' ? 'false' : 'true',
+    captions: options.defaultTextTrack,
+  }),
 }
 
 /** The provider's iframe player URL with the given options applied (autoplay, muted, startTime…). */

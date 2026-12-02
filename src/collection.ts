@@ -9,6 +9,8 @@ import type {
 import type { VideoService } from './service.js'
 import type { VideoDoc } from './types.js'
 
+import type { ProviderCapabilities } from './core/provider.js'
+
 import { clientProviderInfo } from './core/provider.js'
 import { VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
 import { buildEndpoints } from './endpoints/index.js'
@@ -32,9 +34,23 @@ const assetKeyHook: FieldHook = ({ data, originalDoc, value }) => {
   return doc.provider && doc.assetId ? `${doc.provider}:${doc.assetId}` : value
 }
 
+/**
+ * What the provider of a document supports, for fields that only some providers can edit. Unknown or
+ * unconfigured providers (and calls without a document) count as supporting everything.
+ */
+const supports =
+  (service: VideoService, check: (caps: ProviderCapabilities) => boolean) =>
+  (doc: unknown): boolean => {
+    const id = (doc as null | Partial<VideoDoc> | undefined)?.provider ?? service.providers.defaultId
+    return !id || !service.providers.has(id) || check(service.providers.get(id).capabilities)
+  }
+
 /** Fields managed by the providers (kept in sync by the plugin). */
 const buildFields = (service: VideoService, enabled: boolean): Field[] => {
   const clientProps = adminClientProps(service)
+  const perVideoSigning = supports(service, (caps) => caps.signedPlayback === 'video')
+  const perVideoOrigins = supports(service, (caps) => caps.allowedOrigins)
+  const editablePoster = supports(service, (caps) => caps.thumbnailTime)
 
   const playbackHook: FieldHook = async ({ data, req, siblingData }) => {
     const doc = (siblingData ?? data) as undefined | VideoDoc
@@ -109,6 +125,8 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
     {
       name: 'signedPlayback',
       type: 'checkbox',
+      // Read-only for providers where signing is a library-wide setting (it mirrors that setting).
+      access: { update: ({ doc }) => perVideoSigning(doc) },
       admin: {
         description: 'Only allow playback with a signed token.',
         position: 'sidebar',
@@ -120,6 +138,7 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       name: 'allowedOrigins',
       type: 'text',
       admin: {
+        condition: (data) => perVideoOrigins(data),
         description: 'Hostnames allowed to embed this video (empty = any). e.g. example.com, *.example.com',
         position: 'sidebar',
       },
@@ -128,7 +147,7 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
     {
       name: 'thumbnailTime',
       type: 'number',
-      admin: { description: 'Poster frame position, in seconds.', position: 'sidebar', step: 0.1 },
+      admin: { condition: (data) => editablePoster(data), description: 'Poster frame position, in seconds.', position: 'sidebar', step: 0.1 },
       label: 'Poster time',
       min: 0,
     },

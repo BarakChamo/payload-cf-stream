@@ -2,9 +2,12 @@
  * Builds plugin options from environment variables. This is the one module that knows every provider:
  * it creates each provider whose variables are present.
  */
+import type { BunnyStreamOptions } from './providers/bunny/options.js'
 import type { CloudflareStreamOptions } from './providers/cloudflare/options.js'
 import type { VideoPluginOptions } from './types.js'
 
+import { bunnyOptionsFromEnv } from './providers/bunny/env.js'
+import { bunnyStream } from './providers/bunny/provider.js'
 import { cloudflareOptionsFromEnv, envNumber } from './providers/cloudflare/env.js'
 import { cloudflareStream } from './providers/cloudflare/provider.js'
 
@@ -14,6 +17,8 @@ const envBool = (value: string | undefined): boolean | undefined =>
   value === undefined || value === '' ? undefined : ['1', 'on', 'true', 'yes'].includes(value.toLowerCase())
 
 export type VideoOptionsFromEnvOverrides = {
+  /** Merged into the Bunny Stream options read from `BUNNY_*`. */
+  bunny?: Partial<BunnyStreamOptions>
   /** Merged into the Cloudflare options read from `CLOUDFLARE_*`. */
   cloudflare?: Partial<CloudflareStreamOptions>
 } & Partial<VideoPluginOptions>
@@ -33,12 +38,15 @@ export type VideoOptionsFromEnvOverrides = {
  *
  * Cloudflare Stream: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN` and the other
  * `CLOUDFLARE_STREAM_*` variables (see `cloudflareOptionsFromEnv`).
+ *
+ * Bunny Stream: `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY`, `BUNNY_STREAM_CDN_HOSTNAME` and the
+ * other `BUNNY_*` variables (see `bunnyOptionsFromEnv`).
  */
 export const videoOptionsFromEnv = (
   overrides: VideoOptionsFromEnvOverrides = {},
   env: Env = process.env,
 ): VideoPluginOptions => {
-  const { cloudflare: cloudflareOverrides, ...pluginOverrides } = overrides
+  const { bunny: bunnyOverrides, cloudflare: cloudflareOverrides, ...pluginOverrides } = overrides
 
   const providers: VideoPluginOptions['providers'] = []
   const cloudflare = cloudflareOptionsFromEnv(env)
@@ -49,6 +57,16 @@ export const videoOptionsFromEnv = (
         ...cloudflareOverrides,
         upload: { ...cloudflare.upload, ...cloudflareOverrides?.upload },
       } as CloudflareStreamOptions),
+    )
+  }
+  const bunny = bunnyOptionsFromEnv(env)
+  if (bunny) {
+    providers.push(
+      bunnyStream({
+        ...bunny,
+        ...bunnyOverrides,
+        upload: { ...bunny.upload, ...bunnyOverrides?.upload },
+      } as BunnyStreamOptions),
     )
   }
 
