@@ -3,10 +3,13 @@
  * it creates each provider whose variables are present.
  */
 import type { CloudflareStreamOptions } from './providers/cloudflare/options.js'
+import type { MuxVideoOptions } from './providers/mux/options.js'
 import type { VideoPluginOptions } from './types.js'
 
 import { cloudflareOptionsFromEnv, envNumber } from './providers/cloudflare/env.js'
 import { cloudflareStream } from './providers/cloudflare/provider.js'
+import { muxOptionsFromEnv } from './providers/mux/env.js'
+import { muxVideo } from './providers/mux/provider.js'
 
 type Env = Record<string, string | undefined>
 
@@ -16,6 +19,8 @@ const envBool = (value: string | undefined): boolean | undefined =>
 export type VideoOptionsFromEnvOverrides = {
   /** Merged into the Cloudflare options read from `CLOUDFLARE_*`. */
   cloudflare?: Partial<CloudflareStreamOptions>
+  /** Merged into the Mux options read from `MUX_*`. */
+  mux?: Partial<MuxVideoOptions>
 } & Partial<VideoPluginOptions>
 
 /**
@@ -33,12 +38,15 @@ export type VideoOptionsFromEnvOverrides = {
  *
  * Cloudflare Stream: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN` and the other
  * `CLOUDFLARE_STREAM_*` variables (see `cloudflareOptionsFromEnv`).
+ *
+ * Mux: `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_KEY_PRIVATE`,
+ * `MUX_WEBHOOK_SECRET` and the other `MUX_*` variables (see `muxOptionsFromEnv`).
  */
 export const videoOptionsFromEnv = (
   overrides: VideoOptionsFromEnvOverrides = {},
   env: Env = process.env,
 ): VideoPluginOptions => {
-  const { cloudflare: cloudflareOverrides, ...pluginOverrides } = overrides
+  const { cloudflare: cloudflareOverrides, mux: muxOverrides, ...pluginOverrides } = overrides
 
   const providers: VideoPluginOptions['providers'] = []
   const cloudflare = cloudflareOptionsFromEnv(env)
@@ -49,6 +57,17 @@ export const videoOptionsFromEnv = (
         ...cloudflareOverrides,
         upload: { ...cloudflare.upload, ...cloudflareOverrides?.upload },
       } as CloudflareStreamOptions),
+    )
+  }
+  const mux = muxOptionsFromEnv(env)
+  if (mux) {
+    providers.push(
+      muxVideo({
+        ...mux,
+        ...muxOverrides,
+        playback: { ...mux.playback, ...muxOverrides?.playback },
+        upload: { ...mux.upload, ...muxOverrides?.upload },
+      } as MuxVideoOptions),
     )
   }
 

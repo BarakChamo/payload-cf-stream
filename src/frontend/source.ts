@@ -150,6 +150,16 @@ export const IFRAME_PARAMS: Record<string, IframeParams> = {
     defaultTextTrack: options.defaultTextTrack,
     poster: options.poster,
   }),
+  // https://player.mux.com/reference.md – booleans are on when present; no default-caption parameter.
+  mux: (options) => ({
+    autoplay: options.autoplay ? 'true' : undefined,
+    muted: options.muted || options.autoplay ? 'true' : undefined,
+    loop: options.loop ? 'true' : undefined,
+    controls: options.controls === false ? 'false' : undefined,
+    'start-time': options.startTime ? String(options.startTime) : undefined,
+    preload: options.preload,
+    poster: options.poster,
+  }),
 }
 
 /** The provider's iframe player URL with the given options applied (autoplay, muted, startTime…). */

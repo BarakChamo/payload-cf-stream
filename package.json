@@ -55,6 +55,11 @@
       "types": "./dist/exports/cloudflare.d.ts",
       "default": "./dist/exports/cloudflare.js"
     },
+    "./mux": {
+      "import": "./dist/exports/mux.js",
+      "types": "./dist/exports/mux.d.ts",
+      "default": "./dist/exports/mux.js"
+    },
     "./testing": {
       "import": "./dist/exports/testing.js",
       "types": "./dist/exports/testing.d.ts",
@@ -104,6 +109,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@mux/ts": "16.4.0",
     "@payloadcms/db-mongodb": "4.0.0-beta.12",
     "@payloadcms/db-postgres": "4.0.0-beta.12",
     "@payloadcms/db-sqlite": "4.0.0-beta.12",
