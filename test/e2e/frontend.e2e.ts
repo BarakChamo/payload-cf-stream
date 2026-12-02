@@ -19,6 +19,10 @@ const login = async (page: Page) => {
 
 type Doc = { id: number | string; assetId: string }
 
+const bunny = (process.env.VIDEO_PROVIDER || 'cloudflare') === 'bunny'
+/** Path of a video's player iframe at the fake provider. */
+const iframePath = (assetId: string) => (bunny ? new RegExp(`^/embed/\\d+/${assetId}$`) : new RegExp(`^/delivery/${assetId}/iframe$`))
+
 const createReadyVideo = async (page: Page, title: string, data: Record<string, unknown> = {}): Promise<Doc> => {
   const res = await page.request.post('/api/videos/import', {
     data: { title, url: 'https://example.com/clips/frontend.mp4' },
@@ -88,8 +92,11 @@ test.describe('Video blocks and players on the frontend', () => {
     await expect(figure.locator('figcaption')).toHaveText('Hero clip')
     const iframe = figure.locator('iframe')
     const src = new URL((await iframe.getAttribute('src'))!)
-    expect(src.pathname).toBe(`/delivery/${video.assetId}/iframe`)
-    expect(Object.fromEntries(src.searchParams)).toEqual({ autoplay: 'true', loop: 'true', muted: 'true', startTime: '1s' })
+    expect(src.pathname).toMatch(iframePath(video.assetId))
+    // Each provider's own parameter names (Bunny: `t`, and autoplay is always explicit).
+    expect(Object.fromEntries(src.searchParams)).toEqual(
+      bunny ? { autoplay: 'true', loop: 'true', muted: 'true', t: '1s' } : { autoplay: 'true', loop: 'true', muted: 'true', startTime: '1s' },
+    )
     await expect(iframe).toHaveAttribute('title', 'Hero clip')
     expect(await figure.locator('[data-video-frame]').evaluate((el) => getComputedStyle(el).aspectRatio)).toBe('1 / 1')
     await expect(page.frameLocator('figure[data-video-block] iframe').getByTestId('fake-player')).toContainText(video.assetId)
@@ -99,13 +106,16 @@ test.describe('Video blocks and players on the frontend', () => {
     await page.goto(`/examples/rich-text/${pageId}`)
     await expect(page.getByText('Rich text intro')).toBeVisible()
     await expect(page.locator('figure[data-video-block] figcaption')).toHaveText('Inline clip')
-    await expect(page.locator('figure[data-video-block] iframe')).toHaveAttribute('src', new RegExp(`/delivery/${video.assetId}/iframe`))
+    await expect(page.locator('figure[data-video-block] iframe')).toHaveAttribute(
+      'src',
+      new RegExp(bunny ? `/embed/\\d+/${video.assetId}\\?` : `/delivery/${video.assetId}/iframe`),
+    )
   })
 
   test('a custom player (hls.js) plays the HLS source everywhere', async ({ page }) => {
     const segments: string[] = []
     page.on('request', (req) => {
-      if (/\/delivery\/.+\/manifest\/.+\.(m4s|mp4)$/.test(req.url())) {
+      if ((bunny ? /\/cdn\/.+\/[\w-]+\.(m4s|mp4)$/ : /\/delivery\/.+\/manifest\/.+\.(m4s|mp4)$/).test(req.url())) {
         segments.push(req.url())
       }
     })
@@ -115,7 +125,10 @@ test.describe('Video blocks and players on the frontend', () => {
     await expect(players).toHaveCount(3)
     await expect(page.locator('iframe')).toHaveCount(0)
     const hero = players.first()
-    await expect(hero).toHaveAttribute('poster', new RegExp(`/delivery/${video.assetId}/thumbnails/thumbnail.jpg`))
+    await expect(hero).toHaveAttribute(
+      'poster',
+      new RegExp(bunny ? `/cdn/${video.assetId}/thumbnail.jpg` : `/delivery/${video.assetId}/thumbnails/thumbnail.jpg`),
+    )
     // hls.js parsed the manifests and buffered real media from the fake's fixture.
     await expect.poll(() => hero.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 }).toBeGreaterThanOrEqual(1)
     expect(await hero.evaluate((el: HTMLVideoElement) => Math.round(el.duration))).toBe(2)
@@ -126,6 +139,7 @@ test.describe('Video blocks and players on the frontend', () => {
   })
 
   test('private videos without a signing key are signed in the browser with the visitor’s session', async ({ page }) => {
+    test.skip(bunny, 'Bunny signs per library, locally on the server (covered in test/int/bunny)')
     await login(page)
     const privateVideo = await createReadyVideo(page, 'Private frontend video', { signedPlayback: true })
     const created = await page.request.post('/api/pages', { data: { heroVideo: privateVideo.id, title: 'Private page' } })

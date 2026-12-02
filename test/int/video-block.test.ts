@@ -10,7 +10,7 @@ import { videoBlock, videoBlockReferences } from '../../src/blocks.js'
 import { videoJSXConverters } from '../../src/frontend/converters.js'
 import { blockPlayerOptions, getVideoSource, videoIframeSrc } from '../../src/frontend/source.js'
 import { VideoBlock } from '../../src/frontend/Video.js'
-import { createVideoDoc, Posts, setupTestPayload, type TestContext, Users } from '../helpers/payload.js'
+import { CAPABILITIES, createVideoDoc, Posts, setupTestPayload, type TestContext, Users } from '../helpers/payload.js'
 
 /** Layout builder: the registered block by slug plus an inline copy with its own slug. */
 const Pages: CollectionConfig = {
@@ -95,7 +95,9 @@ describe('video block in layout blocks and Lexical', () => {
       layout: Record<string, unknown>[]
     }
     const source = getVideoSource(page.layout[0]!.video)
-    expect(source).toMatchObject({ height: 1080, provider: ctx.providerId, ready: true, signed: false, title: 'Public', width: 1920 })
+    // With library-wide signing (Bunny), a signing library signs every video.
+    const librarySigned = CAPABILITIES.signedPlayback === 'library'
+    expect(source).toMatchObject({ height: 1080, provider: ctx.providerId, ready: true, signed: librarySigned, title: 'Public', width: 1920 })
     expect((await fetch(source!.hls)).status).toBe(200)
     expect(blockPlayerOptions(page.layout[0])).toEqual({
       aspectRatio: '9 / 16',

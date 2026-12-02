@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url'
 /** Provider packages allowed only as type-only dev dependencies. Add new provider SDKs here. */
 export const DEV_ONLY_PROVIDER_PACKAGES = ['cloudflare', '@mux/ts'] as const
 
-/** Unpacked size budget in bytes, about 25% above the size when it was set. Raise it deliberately. */
-export const UNPACKED_SIZE_BUDGET = 1_220_000
+/** Unpacked size budget in bytes, about 25% above the size when it was set. Raise it deliberately (raised for the Bunny provider, ~+55 kB). */
+export const UNPACKED_SIZE_BUDGET = 1_400_000
 
 export type DistFile = { content: string; path: string }
 export type ForbiddenImport = { path: string; specifier: string }

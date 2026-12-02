@@ -72,12 +72,14 @@ describe.skipIf(!captions || !captions.generate)('generated captions', () => {
     const { doc } = await createVideoDoc(ctx)
     const gen = await ctx.api('POST', `/${SLUG}/${doc.id}/captions/fr/generate`, { as: 'editor' })
     expect(gen.status).toBe(200)
-    expect(((await gen.json()) as any).caption).toMatchObject({ generated: true, language: 'fr' })
+    const { caption } = (await gen.json()) as any
+    // The provider names the track: `fr`, or e.g. `fr-auto` on Bunny.
+    expect(caption).toMatchObject({ generated: true, language: expect.stringMatching(/^fr\b/) })
     await waitFor(async () => {
       const list = (await (await ctx.api('GET', `/${SLUG}/${doc.id}/captions`, { as: 'viewer' })).json()) as any
-      return list.captions[0]?.status === 'ready'
+      return list.captions[0]?.status === 'ready' && list.captions[0]?.language === caption.language
     })
-    const del = await ctx.api('DELETE', `/${SLUG}/${doc.id}/captions/fr`, { as: 'editor' })
+    const del = await ctx.api('DELETE', `/${SLUG}/${doc.id}/captions/${caption.language}`, { as: 'editor' })
     expect(((await del.json()) as any).captions).toEqual([])
     expect((await getDoc(ctx, doc.id)).captions).toEqual([])
     expect((await ctx.api('POST', `/${SLUG}/${doc.id}/captions/en/generate`)).status).toBe(403)

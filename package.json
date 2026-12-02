@@ -55,6 +55,11 @@
       "types": "./dist/exports/cloudflare.d.ts",
       "default": "./dist/exports/cloudflare.js"
     },
+    "./bunny": {
+      "import": "./dist/exports/bunny.js",
+      "types": "./dist/exports/bunny.d.ts",
+      "default": "./dist/exports/bunny.js"
+    },
     "./testing": {
       "import": "./dist/exports/testing.js",
       "types": "./dist/exports/testing.d.ts",
@@ -71,7 +76,7 @@
   ],
   "scripts": {
     "build": "npm run clean && npm run copyfiles && npm run build:types && npm run build:swc",
-    "build:swc": "swc ./src -d ./dist --config-file .swcrc --strip-leading-paths --ignore \"**/sdk-compat.ts\"",
+    "build:swc": "swc ./src -d ./dist --config-file .swcrc --strip-leading-paths --ignore \"**/sdk-compat.ts,**/providers/bunny/openapi.ts\"",
     "build:types": "tsc -p tsconfig.build.json",
     "clean": "rimraf dist *.tsbuildinfo",
     "copyfiles": "copyfiles -u 1 \"src/**/*.{css,svg}\" dist/",
@@ -80,6 +85,7 @@
     "dev:payload": "cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload",
     "generate:importmap": "npm run dev:payload generate:importmap",
     "generate:types": "npm run dev:payload generate:types",
+    "generate:bunny-types": "openapi-typescript https://video.bunnycdn.com/openapi/bunnynet-video-api.public.json -o src/providers/bunny/openapi.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src test dev scripts examples",
     "test": "npm run test:unit && npm run test:int",
@@ -90,6 +96,7 @@
     "test:coverage": "vitest run --project unit --coverage",
     "dev:fake": "tsx src/bin/fake.ts",
     "cleanup:live": "tsx scripts/cleanup-live.ts",
+    "cleanup:live:bunny": "tsx scripts/cleanup-live-bunny.ts",
     "test:payload3": "scripts/test-payload3.sh",
     "prepublishOnly": "npm run build",
     "check:dist": "tsx scripts/check-dist.ts"
@@ -128,6 +135,7 @@
     "hls.js": "1.7.4",
     "mongodb-memory-server": "^11.4.0",
     "next": "16.4.6",
+    "openapi-typescript": "7",
     "payload": "4.0.0-beta.12",
     "portless": "0.18.1",
     "react": "19.3.1",

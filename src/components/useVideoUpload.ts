@@ -58,7 +58,9 @@ export const useVideoUpload = (api: PluginApi) => {
           const { Upload } = await import('tus-js-client')
           await new Promise<void>((resolve, reject) => {
             const tus: TusUpload = new Upload(file, {
-              chunkSize: upload.chunkSize,
+              // tus-js-client casts the option with Number(), so an explicit undefined would become NaN
+              // (empty PATCH requests forever). Leave it out to keep the default: one request.
+              ...(upload.chunkSize ? { chunkSize: upload.chunkSize } : {}),
               endpoint: upload.endpoint,
               headers: upload.headers,
               metadata: { filename: file.name, filetype: file.type, ...upload.metadata },
@@ -71,7 +73,8 @@ export const useVideoUpload = (api: PluginApi) => {
             })
             pausableRef.current = { pause: () => void tus.abort(), resume: () => tus.start() }
             cancelRef.current = () => {
-              void tus.abort(true)
+              // Ask the server to discard the partial upload; not every tus server supports termination.
+              tus.abort(true).catch(() => undefined)
               reject(new Error('Upload cancelled'))
             }
             tus.start()
