@@ -11,7 +11,7 @@ export const runFake = async (argv: string[]): Promise<void> => {
   console.log(`[payload-video-streaming] fake ${options.provider} provider listening on ${fake.url}`)
   console.log(`  provider options (pass to the provider factory):`)
   for (const [key, value] of Object.entries(fake.providerOptions)) {
-    console.log(`  ${key}: ${String(value)}`)
+    console.log(`  ${key}: ${typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)}`)
   }
   const shutdown = () => {
     void fake.stop().finally(() => process.exit(0))

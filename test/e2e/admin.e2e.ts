@@ -2,13 +2,16 @@ import { expect, type Page, test } from '@playwright/test'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { E2E_PROVIDER, expected } from './providers.js'
+
 const fixtures = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures')
 const SMALL = path.join(fixtures, 'sample-2s.mp4')
-const LARGE = path.join(fixtures, 'sample-4s-large.mp4') // > 1MB → resumable (tus) upload
+const LARGE = path.join(fixtures, 'sample-4s-large.mp4') // > 1MB → resumable upload (tus, or several Mux chunks)
 const VTT = path.join(fixtures, 'sample.en.vtt')
 const LIST = '/admin/collections/videos'
 const real = process.env.E2E_REAL_PROVIDER === '1'
-const provider = process.env.VIDEO_PROVIDER || 'cloudflare'
+const provider = E2E_PROVIDER
+const P = expected()
 const READY_TIMEOUT = real ? 480_000 : 30_000
 
 const login = async (page: Page) => {
@@ -28,7 +31,7 @@ const IMPORT_URL = real
   ? 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
   : 'https://example.com/clips/imported-clip.mp4'
 
-type Doc = { id: number | string; replacedAssetId?: null | string; assetId: string; title: string }
+type Doc = { id: number | string; replacedAssetId?: null | string; assetId: string; playbackId?: null | string; title: string }
 
 /** Creates a video through the REST API (browser session) and opens it once it's ready. */
 const openReadyVideo = async (page: Page, title: string): Promise<Doc> => {
@@ -43,12 +46,12 @@ const openReadyVideo = async (page: Page, title: string): Promise<Doc> => {
 const getDoc = async (page: Page, id: number | string): Promise<Doc & Record<string, unknown>> =>
   (await (await page.request.get(`/api/videos/${id}`)).json()) as Doc & Record<string, unknown>
 
-/** Holds tus PATCH requests to the (fake) provider until released, so upload controls can be exercised. */
-const holdTusUploads = async (page: Page) => {
+/** Holds the requests carrying file data to the (fake) provider until released, so upload controls can be exercised. */
+const holdUploads = async (page: Page) => {
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
-  await page.route('**/tus/**', async (route) => {
-    if (route.request().method() === 'PATCH') {
+  await page.route(P.uploadRequests.url, async (route) => {
+    if (route.request().method() === P.uploadRequests.method) {
       await gate
     }
     await route.continue().catch(() => undefined) // the browser may have aborted it meanwhile
@@ -121,7 +124,7 @@ test.describe('Video admin UI', () => {
     await expect(page.getByRole('link', { name: 'sample-2s' })).toHaveCount(0)
   })
 
-  test('resumable (tus) upload from the create view', async ({ page }) => {
+  test('resumable upload from the create view', async ({ page }) => {
     await page.goto(`${LIST}/create`)
     await expect(page.getByTestId('video-dropzone')).toBeVisible({ timeout: 60_000 })
     await uploadFrom(page, LARGE)
@@ -230,17 +233,21 @@ test.describe('Video admin UI', () => {
   })
 
   test('private videos play through a signed token', async ({ page }) => {
-    const doc = await openReadyVideo(page, 'e2e signed')
+    const doc = await getDoc(page, (await openReadyVideo(page, 'e2e signed')).id)
     const player = page.getByTestId('video-player')
-    await expect(player).toHaveAttribute('src', new RegExp(`/${doc.assetId}/iframe`))
+    await expect(player).toHaveAttribute('src', new RegExp(P.iframePath(doc)))
 
     const patch = await page.request.patch(`/api/videos/${doc.id}`, { data: { signedPlayback: true } })
     expect(patch.status()).toBe(200)
     await page.reload()
     await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: 60_000 })
-    // A JWT (three base64url segments) replaces the video id in the player URL.
-    await expect(player).toHaveAttribute('src', /\/[\w-]+\.[\w-]+\.[\w-]+\/iframe/, { timeout: 30_000 })
-    await expect(player).not.toHaveAttribute('src', new RegExp(doc.assetId))
+    // A JWT (three base64url segments) in the player URL: in place of the video id (Cloudflare), or as
+    // playback-token next to a new signed playback id (Mux).
+    await expect(player).toHaveAttribute('src', P.signedIframe, { timeout: 30_000 })
+    await expect(player).not.toHaveAttribute('src', new RegExp(P.playerId(doc)))
+    if (!real) {
+      await expect(page.frameLocator('[data-testid="video-player"]').getByTestId('fake-player')).toBeVisible()
+    }
   })
 
   test('processing errors from the provider are shown', async ({ page }) => {
@@ -258,8 +265,8 @@ test.describe('Video admin UI', () => {
   })
 
   test('resumable uploads can be paused and resumed', async ({ page }) => {
-    test.skip(real || provider !== 'cloudflare', 'intercepts the fake tus endpoint')
-    const release = await holdTusUploads(page)
+    test.skip(real, 'intercepts the fake upload endpoint')
+    const release = await holdUploads(page)
     await page.goto(`${LIST}/create`)
     await page.getByTestId('video-file-input').setInputFiles(LARGE)
     const progress = page.getByTestId('video-upload-progress')
@@ -273,8 +280,8 @@ test.describe('Video admin UI', () => {
   })
 
   test('cancelling an upload returns to the dropzone', async ({ page }) => {
-    test.skip(real || provider !== 'cloudflare', 'intercepts the fake tus endpoint')
-    const release = await holdTusUploads(page)
+    test.skip(real, 'intercepts the fake upload endpoint')
+    const release = await holdUploads(page)
     await page.goto(`${LIST}/create`)
     await page.getByTestId('video-file-input').setInputFiles(LARGE)
     const progress = page.getByTestId('video-upload-progress')
@@ -286,7 +293,7 @@ test.describe('Video admin UI', () => {
   })
 
   test('posts expose playback URLs for a referenced video and show it in the admin', async ({ page }) => {
-    const doc = await openReadyVideo(page, 'e2e referenced video')
+    const doc = await getDoc(page, (await openReadyVideo(page, 'e2e referenced video')).id)
     const created = await page.request.post('/api/posts', { data: { title: 'e2e post', video: doc.id } })
     expect(created.status()).toBe(201)
     const { doc: post } = (await created.json()) as { doc: { id: number | string } }
@@ -294,8 +301,8 @@ test.describe('Video admin UI', () => {
     const read = (await (await page.request.get(`/api/posts/${post.id}?depth=1`)).json()) as {
       video: { playback: { urls: { hls: string; iframe: string } } }
     }
-    expect(read.video.playback.urls.iframe).toContain(doc.assetId)
-    expect(read.video.playback.urls.hls).toMatch(/manifest\/video\.m3u8$/)
+    expect(new URL(read.video.playback.urls.iframe).pathname.endsWith(P.iframePath(doc))).toBe(true)
+    expect(read.video.playback.urls.hls).toMatch(P.hls)
 
     await page.goto(`/admin/collections/posts/${post.id}`)
     await expect(page.getByText('e2e referenced video').first()).toBeVisible({ timeout: 60_000 })

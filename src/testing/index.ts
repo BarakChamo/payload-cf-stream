@@ -15,6 +15,11 @@ export type FakeProviderEntry = {
   create(options?: FakeServerOptions): FakeProviderServer<object>
   /** The provider factory's options for a fake running at `url` (e.g. in another process). */
   optionsForUrl(url: string): object
+  /**
+   * Extra options for a fake running at `url` in another process, e.g. a signing key it issued, so
+   * the dev app can sign playback locally. Optional.
+   */
+  devOptions?(url: string): Promise<object>
   /** Creates the real provider, pointed at a fake, with extra options merged in. */
   provider(options: object, overrides?: object): VideoProvider
 }
@@ -28,6 +33,8 @@ export const FAKE_PROVIDERS = {
   },
   mux: {
     create: (options?: FakeServerOptions) => new FakeMux(options),
+    // Mux has no API that mints playback tokens: signed playback needs a signing key.
+    devOptions: (url: string) => FakeMux.signingOptionsForUrl(url),
     optionsForUrl: (url: string) => FakeMux.optionsForUrl(url),
     provider: (options: object, overrides: object = {}) => muxVideo({ ...(options as Parameters<typeof muxVideo>[0]), ...overrides }),
   },

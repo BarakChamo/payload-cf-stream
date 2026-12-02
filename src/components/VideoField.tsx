@@ -23,6 +23,10 @@ export type VideoFieldClientProps = {
 }
 
 const FIELDS_FROM_SYNC = [
+  // Two-step providers (Mux) learn these on sync; a stale form value would overwrite them on save.
+  'assetId',
+  'playbackId',
+  'uploadId',
   'status',
   'readyToStream',
   'progress',

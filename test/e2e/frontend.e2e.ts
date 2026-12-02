@@ -1,5 +1,9 @@
 import { expect, type Page, test } from '@playwright/test'
 
+import { expected } from './providers.js'
+
+const P = expected()
+
 /**
  * Frontend rendering: the example pages in examples/frontend, served by the dev app's
  * app/(frontend) routes, against the fake provider (which serves a real HLS rendition).
@@ -17,7 +21,7 @@ const login = async (page: Page) => {
   await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
 }
 
-type Doc = { id: number | string; assetId: string }
+type Doc = { id: number | string; assetId: string; playbackId?: null | string }
 
 const createReadyVideo = async (page: Page, title: string, data: Record<string, unknown> = {}): Promise<Doc> => {
   const res = await page.request.post('/api/videos/import', {
@@ -36,7 +40,8 @@ const createReadyVideo = async (page: Page, title: string, data: Record<string, 
   if (Object.keys(data).length) {
     expect((await page.request.patch(`/api/videos/${doc.id}`, { data })).status()).toBe(200)
   }
-  return doc
+  // Re-read: some changes give the video a new playback id (Mux signed playback).
+  return (await (await page.request.get(`/api/videos/${doc.id}`)).json()) as Doc
 }
 
 const lexical = (video: number | string, text: string) => ({
@@ -88,24 +93,24 @@ test.describe('Video blocks and players on the frontend', () => {
     await expect(figure.locator('figcaption')).toHaveText('Hero clip')
     const iframe = figure.locator('iframe')
     const src = new URL((await iframe.getAttribute('src'))!)
-    expect(src.pathname).toBe(`/delivery/${video.assetId}/iframe`)
-    expect(Object.fromEntries(src.searchParams)).toEqual({ autoplay: 'true', loop: 'true', muted: 'true', startTime: '1s' })
+    expect(src.pathname.endsWith(P.iframePath(video))).toBe(true)
+    expect(Object.fromEntries(src.searchParams)).toEqual(P.iframeBlockParams)
     await expect(iframe).toHaveAttribute('title', 'Hero clip')
     expect(await figure.locator('[data-video-frame]').evaluate((el) => getComputedStyle(el).aspectRatio)).toBe('1 / 1')
-    await expect(page.frameLocator('figure[data-video-block] iframe').getByTestId('fake-player')).toContainText(video.assetId)
+    await expect(page.frameLocator('figure[data-video-block] iframe').getByTestId('fake-player')).toContainText(P.playerId(video))
   })
 
   test('rich text renders video blocks through videoJSXConverters', async ({ page }) => {
     await page.goto(`/examples/rich-text/${pageId}`)
     await expect(page.getByText('Rich text intro')).toBeVisible()
     await expect(page.locator('figure[data-video-block] figcaption')).toHaveText('Inline clip')
-    await expect(page.locator('figure[data-video-block] iframe')).toHaveAttribute('src', new RegExp(`/delivery/${video.assetId}/iframe`))
+    await expect(page.locator('figure[data-video-block] iframe')).toHaveAttribute('src', new RegExp(`${P.iframePath(video)}(\\?|$)`))
   })
 
   test('a custom player (hls.js) plays the HLS source everywhere', async ({ page }) => {
     const segments: string[] = []
     page.on('request', (req) => {
-      if (/\/delivery\/.+\/manifest\/.+\.(m4s|mp4)$/.test(req.url())) {
+      if (P.segment.test(req.url())) {
         segments.push(req.url())
       }
     })
@@ -115,34 +120,40 @@ test.describe('Video blocks and players on the frontend', () => {
     await expect(players).toHaveCount(3)
     await expect(page.locator('iframe')).toHaveCount(0)
     const hero = players.first()
-    await expect(hero).toHaveAttribute('poster', new RegExp(`/delivery/${video.assetId}/thumbnails/thumbnail.jpg`))
+    await expect(hero).toHaveAttribute('poster', P.poster(video))
     // hls.js parsed the manifests and buffered real media from the fake's fixture.
     await expect.poll(() => hero.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 }).toBeGreaterThanOrEqual(1)
     expect(await hero.evaluate((el: HTMLVideoElement) => Math.round(el.duration))).toBe(2)
-    expect(segments.some((u) => u.endsWith('/init.mp4'))).toBe(true)
+    expect(segments.some((u) => new URL(u).pathname.endsWith('/init.mp4'))).toBe(true)
     // The layout block's settings reach the player.
     const block = players.nth(1)
     expect(await block.evaluate((el: HTMLVideoElement) => ({ loop: el.loop, muted: el.muted }))).toEqual({ loop: true, muted: true })
   })
 
-  test('private videos without a signing key are signed in the browser with the visitor’s session', async ({ page }) => {
+  test('private videos play through signed URLs (signed in the browser when the server has no signing key)', async ({ page }) => {
     await login(page)
     const privateVideo = await createReadyVideo(page, 'Private frontend video', { signedPlayback: true })
     const created = await page.request.post('/api/pages', { data: { heroVideo: privateVideo.id, title: 'Private page' } })
     expect(created.status()).toBe(201)
     const id = ((await created.json()) as { doc: { id: number | string } }).doc.id
     try {
-      // The dev app has no signing key, so the server can't sign; the browser asks the playback endpoint.
-      const playback = page.waitForResponse((res) => res.url().includes(`/api/videos/${privateVideo.id}/playback`))
+      // Cloudflare in the dev app has no signing key, so the server can't sign on reads: the browser asks
+      // the playback endpoint. Mux signs on the server with the key the dev app got from its fake.
+      const playback = P.signsInBrowser ? page.waitForResponse((res) => res.url().includes(`/api/videos/${privateVideo.id}/playback`)) : null
       await page.goto(`/examples/video/${id}`)
       await expect(page.getByRole('heading', { name: 'Private page' })).toBeVisible()
-      expect((await playback).status()).toBe(200)
-      const src = (await page.locator('[data-video-frame] iframe').getAttribute('src'))!
-      expect(src).not.toContain(privateVideo.assetId) // the signed token replaces the uid
-      await expect(page.frameLocator('[data-video-frame] iframe').getByTestId('fake-player')).toContainText(privateVideo.assetId)
+      if (playback) {
+        expect((await playback).status()).toBe(200)
+      }
+      const frame = page.locator('[data-video-frame] iframe')
+      await expect(frame).toHaveAttribute('src', P.signedIframe)
+      if (P.tokenReplacesId) {
+        expect(await frame.getAttribute('src')).not.toContain(privateVideo.assetId) // the signed token replaces the uid
+      }
+      await expect(page.frameLocator('[data-video-frame] iframe').getByTestId('fake-player')).toContainText(P.playerId(privateVideo))
 
       // The same page with a custom player: hls.js loads the signed manifest.
-      const manifest = page.waitForResponse((res) => /\/delivery\/[^/]+\/manifest\/video\.m3u8$/.test(res.url()))
+      const manifest = page.waitForResponse((res) => P.manifest.test(res.url()))
       await page.goto(`/examples/custom-player/${id}`)
       const res = await manifest
       expect(res.status()).toBe(200)

@@ -100,6 +100,22 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
     return { apiBaseUrl: base, delivery: { image: `${base}/image`, player: `${base}/player`, stream: `${base}/stream` }, tokenId, tokenSecret }
   }
 
+  /**
+   * Asks a fake running at `url` (e.g. in another process) for a signing key, as `POST
+   * /system/v1/signing-keys` does at Mux, and returns it as provider options.
+   */
+  static async signingOptionsForUrl(url: string, tokenId = 'fake-token-id', tokenSecret = 'fake-token-secret'): Promise<Pick<FakeMuxProviderOptions, 'signingKey'>> {
+    const res = await fetch(`${url.replace(/\/+$/, '')}/system/v1/signing-keys`, {
+      headers: { authorization: `Basic ${Buffer.from(`${tokenId}:${tokenSecret}`).toString('base64')}` },
+      method: 'POST',
+    })
+    if (!res.ok) {
+      throw new Error(`FakeMux: could not create a signing key (HTTP ${res.status})`)
+    }
+    const { data } = (await res.json()) as { data: { id: string; private_key: string } }
+    return { signingKey: { keyId: data.id, privateKey: data.private_key } }
+  }
+
   readonly assets = new Map<string, MuxAsset>()
   readonly provider = 'mux'
   /** Every request received (for assertions). */
@@ -597,7 +613,9 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
       return
     }
     const [start, end, total] = [Number(match[1]), Number(match[2]), Number(match[3])]
-    if (start !== upload.received || end < start || end >= total || end - start + 1 !== body.length) {
+    // A gap is an error; bytes received twice (a chunk resent after a pause) are ignored, as Google
+    // Cloud Storage (behind Mux's upload URLs) does.
+    if (start > upload.received || end < start || end >= total || end - start + 1 !== body.length) {
       res.writeHead(400, CORS)
       res.end('Content-Range does not match the bytes received so far')
       return
@@ -608,9 +626,9 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
       res.end('Chunks must be a multiple of 256 KiB')
       return
     }
-    upload.received = end + 1
-    if (!last) {
-      res.writeHead(308, { ...CORS, range: `bytes=0-${end}` })
+    upload.received = Math.max(upload.received, end + 1)
+    if (upload.received < total) {
+      res.writeHead(308, { ...CORS, range: `bytes=0-${upload.received - 1}` })
       res.end()
       return
     }
