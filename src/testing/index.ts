@@ -6,7 +6,9 @@ import type { VideoProvider } from '../core/provider.js'
 import type { FakeProviderServer, FakeServerOptions } from './types.js'
 
 import { cloudflareStream } from '../providers/cloudflare/provider.js'
+import { muxVideo } from '../providers/mux/provider.js'
 import { FakeCloudflareStream } from './cloudflare.js'
+import { FakeMux } from './mux.js'
 
 export type FakeProviderEntry = {
   /** Creates (but doesn't start) a fake server. */
@@ -23,6 +25,11 @@ export const FAKE_PROVIDERS = {
     optionsForUrl: (url: string) => FakeCloudflareStream.optionsForUrl(url),
     provider: (options: object, overrides: object = {}) =>
       cloudflareStream({ ...(options as Parameters<typeof cloudflareStream>[0]), ...overrides }),
+  },
+  mux: {
+    create: (options?: FakeServerOptions) => new FakeMux(options),
+    optionsForUrl: (url: string) => FakeMux.optionsForUrl(url),
+    provider: (options: object, overrides: object = {}) => muxVideo({ ...(options as Parameters<typeof muxVideo>[0]), ...overrides }),
   },
 } satisfies Record<string, FakeProviderEntry>
 
