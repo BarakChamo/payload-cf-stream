@@ -1,5 +1,5 @@
-/** Default slug of the video block (`cfStreamVideoBlock()`). */
-export const DEFAULT_VIDEO_BLOCK_SLUG = 'cfStreamVideo'
+/** Default slug of the video block (`videoBlock()`). */
+export const DEFAULT_VIDEO_BLOCK_SLUG = 'video'
 
 /** Aspect ratio choices stored on the video block, and the CSS `aspect-ratio` each maps to. */
 export const VIDEO_BLOCK_ASPECT_RATIOS = {

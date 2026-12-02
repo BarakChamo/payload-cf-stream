@@ -3,7 +3,7 @@ import { RscEntryLexicalCell as RscEntryLexicalCell_44fe37237e0ebf4470c9990d8cb7
 import { RscEntryLexicalField as RscEntryLexicalField_44fe37237e0ebf4470c9990d8cb7b07e } from '@payloadcms/richtext-lexical/rsc'
 import { LexicalDiffComponent as LexicalDiffComponent_44fe37237e0ebf4470c9990d8cb7b07e } from '@payloadcms/richtext-lexical/rsc'
 import { BlocksFeatureClient as BlocksFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
-import { VideoBlockLabel as VideoBlockLabel_6cc172c4428a72cb50bec048e23c45d9 } from 'payload-cf-stream/client'
+import { VideoBlockLabel as VideoBlockLabel_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
 import { InlineToolbarFeatureClient as InlineToolbarFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { HorizontalRuleFeatureClient as HorizontalRuleFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { UploadFeatureClient as UploadFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
@@ -24,9 +24,9 @@ import { StrikethroughFeatureClient as StrikethroughFeatureClient_e70f5e05f09f93
 import { UnderlineFeatureClient as UnderlineFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { BoldFeatureClient as BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { ItalicFeatureClient as ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
-import { ThumbnailCell as ThumbnailCell_6cc172c4428a72cb50bec048e23c45d9 } from 'payload-cf-stream/client'
-import { VideoField as VideoField_6cc172c4428a72cb50bec048e23c45d9 } from 'payload-cf-stream/client'
-import { ListUploader as ListUploader_6cc172c4428a72cb50bec048e23c45d9 } from 'payload-cf-stream/client'
+import { ThumbnailCell as ThumbnailCell_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
+import { VideoField as VideoField_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
+import { ListUploader as ListUploader_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
 import { LLMInstructionsDescription as LLMInstructionsDescription_3817bf644402e67bfe6577f60ef982de } from '@payloadcms/ui'
 import { LLMInstructionsCell as LLMInstructionsCell_ab83ff7e88da8d3530831f296ec4756a } from '@payloadcms/ui/rsc'
 import { WelcomeWidget as WelcomeWidget_ab83ff7e88da8d3530831f296ec4756a } from '@payloadcms/ui/rsc'
@@ -44,7 +44,7 @@ export const importMap = {
   "@payloadcms/richtext-lexical/rsc#RscEntryLexicalField": RscEntryLexicalField_44fe37237e0ebf4470c9990d8cb7b07e,
   "@payloadcms/richtext-lexical/rsc#LexicalDiffComponent": LexicalDiffComponent_44fe37237e0ebf4470c9990d8cb7b07e,
   "@payloadcms/richtext-lexical/client#BlocksFeatureClient": BlocksFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
-  "payload-cf-stream/client#VideoBlockLabel": VideoBlockLabel_6cc172c4428a72cb50bec048e23c45d9,
+  "payload-video-streaming/client#VideoBlockLabel": VideoBlockLabel_848a3c5ae510bbdc6faaea5bdb0ea246,
   "@payloadcms/richtext-lexical/client#InlineToolbarFeatureClient": InlineToolbarFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#HorizontalRuleFeatureClient": HorizontalRuleFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#UploadFeatureClient": UploadFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
@@ -65,9 +65,9 @@ export const importMap = {
   "@payloadcms/richtext-lexical/client#UnderlineFeatureClient": UnderlineFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#BoldFeatureClient": BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#ItalicFeatureClient": ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
-  "payload-cf-stream/client#ThumbnailCell": ThumbnailCell_6cc172c4428a72cb50bec048e23c45d9,
-  "payload-cf-stream/client#VideoField": VideoField_6cc172c4428a72cb50bec048e23c45d9,
-  "payload-cf-stream/client#ListUploader": ListUploader_6cc172c4428a72cb50bec048e23c45d9,
+  "payload-video-streaming/client#ThumbnailCell": ThumbnailCell_848a3c5ae510bbdc6faaea5bdb0ea246,
+  "payload-video-streaming/client#VideoField": VideoField_848a3c5ae510bbdc6faaea5bdb0ea246,
+  "payload-video-streaming/client#ListUploader": ListUploader_848a3c5ae510bbdc6faaea5bdb0ea246,
   "@payloadcms/ui#LLMInstructionsDescription": LLMInstructionsDescription_3817bf644402e67bfe6577f60ef982de,
   "@payloadcms/ui/rsc#LLMInstructionsCell": LLMInstructionsCell_ab83ff7e88da8d3530831f296ec4756a,
   "@payloadcms/ui/rsc#WelcomeWidget": WelcomeWidget_ab83ff7e88da8d3530831f296ec4756a,

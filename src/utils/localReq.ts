@@ -23,5 +23,5 @@ export const createLocalRequest = async (
   if (typeof v4 === 'function') {
     return v4({ ...options, payload })
   }
-  throw new Error('[payload-cf-stream] unsupported Payload version: cannot create a local request')
+  throw new Error('[payload-video-streaming] unsupported Payload version: cannot create a local request')
 }

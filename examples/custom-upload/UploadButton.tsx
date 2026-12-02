@@ -2,23 +2,23 @@
 
 /**
  * A video upload button for your own (non-admin) frontend, e.g. a creator dashboard. Bytes go
- * straight from the browser to Cloudflare; large files use resumable tus uploads with pause/resume.
+ * straight from the browser to the video provider; large files upload resumably with pause/resume.
  * The signed-in user needs `create` access on the videos collection (and `access.upload`, if set).
  */
 import { useMemo } from 'react'
 
-import { createPluginApi, useStreamUpload } from 'payload-cf-stream/client'
+import { createPluginApi, useVideoUpload } from 'payload-video-streaming/client'
 
 export const UploadButton = ({ onUploaded }: { onUploaded?: (id: number | string) => void }) => {
-  const api = useMemo(() => createPluginApi('/api', 'cf-stream-videos'), [])
-  const { cancel, pause, reset, resume, start, state } = useStreamUpload(api)
+  const api = useMemo(() => createPluginApi('/api', 'videos'), [])
+  const { cancel, pause, reset, resume, start, state } = useVideoUpload(api)
 
   if (state.phase === 'uploading') {
     const pct = state.total ? Math.round((state.loaded / state.total) * 100) : 0
     return (
       <div>
         <progress max={100} value={pct} /> {pct}%
-        {state.result.method === 'tus' &&
+        {state.result.upload.protocol !== 'post' &&
           (state.paused ? <button onClick={resume}>Resume</button> : <button onClick={pause}>Pause</button>)}
         <button onClick={cancel}>Cancel</button>
       </div>
@@ -27,7 +27,7 @@ export const UploadButton = ({ onUploaded }: { onUploaded?: (id: number | string
   if (state.phase === 'done') {
     return (
       <p>
-        Uploaded! Cloudflare is processing your video. <button onClick={reset}>Upload another</button>
+        Uploaded! Your video is processing. <button onClick={reset}>Upload another</button>
       </p>
     )
   }

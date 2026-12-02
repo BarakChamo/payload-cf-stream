@@ -3,11 +3,11 @@ import { BlocksFeature, lexicalEditor } from '@payloadcms/richtext-lexical'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildConfig } from 'payload'
-import { cfStreamBlockReferences, cfStreamOptionsFromEnv, cfStreamPlugin, cfStreamVideoField } from 'payload-cf-stream'
+import { videoBlockReferences, videoField, videoOptionsFromEnv, videoPlugin } from 'payload-video-streaming'
 
 import { devUser } from './helpers/credentials.js'
 import { loadDevEnv } from './helpers/env.js'
-import { getFakeStream } from './helpers/fake.js'
+import { devProvider, fakeProvider } from './helpers/fake.js'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -17,16 +17,30 @@ process.env.ROOT_DIR ||= dirname
 /**
  * Local development config – no containers needed:
  * - SQLite file database (dev/dev.db)
- * - Real Cloudflare Stream when CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_STREAM_API_TOKEN are set,
- *   otherwise (or with CF_STREAM_FAKE=1) the built-in fake Stream server.
+ * - every provider configured in .env (`CLOUDFLARE_*`, `MUX_*`), unless `VIDEO_FAKE=1`
+ * - otherwise the fake of `VIDEO_PROVIDER` (default `cloudflare`), started by scripts/dev.ts
  */
-const useFake = process.env.CF_STREAM_FAKE === '1' || !process.env.CLOUDFLARE_ACCOUNT_ID || !process.env.CLOUDFLARE_STREAM_API_TOKEN
-const fake = useFake ? getFakeStream() : null
+const provider = devProvider()
 
 // The frontend example routes are public, so this app lets anyone read videos. That's this app's
 // choice: the plugin leaves access to you (default: logged-in users only). Private videos stay
-// protected by signed URLs (`requireSignedURLs`) and `access.playback`.
+// protected by signed playback (`signedPlayback`) and `access.playback`.
 const publicVideos = { access: { read: () => true } }
+
+// Lets the E2E suite force resumable (tus) uploads with small files.
+const directUploadMaxBytes = process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES
+  ? Number(process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES)
+  : undefined
+const cloudflareOverrides = directUploadMaxBytes !== undefined ? { upload: { directUploadMaxBytes } } : {}
+// Lets the E2E suite send Mux uploads in several Content-Range chunks with small files.
+const muxChunkSize = process.env.MUX_UPLOAD_CHUNK_SIZE ? Number(process.env.MUX_UPLOAD_CHUNK_SIZE) : undefined
+const muxOverrides = muxChunkSize ? { upload: { chunkSize: muxChunkSize } } : {}
+const providerOverrides = provider === 'cloudflare' ? cloudflareOverrides : provider === 'mux' ? muxOverrides : {}
+
+const fromEnv =
+  process.env.VIDEO_FAKE === '1'
+    ? null
+    : videoOptionsFromEnv({ cloudflare: cloudflareOverrides, collection: publicVideos, mux: muxOverrides, videoBlock: true })
 
 export default buildConfig({
   admin: {
@@ -39,7 +53,7 @@ export default buildConfig({
     {
       slug: 'posts',
       admin: { useAsTitle: 'title' },
-      fields: [{ name: 'title', type: 'text' }, cfStreamVideoField({ name: 'video' })],
+      fields: [{ name: 'title', type: 'text' }, videoField({ name: 'video' })],
     },
     {
       // Video blocks in a layout builder and in rich text; rendered by the routes in app/(frontend).
@@ -48,13 +62,13 @@ export default buildConfig({
       admin: { useAsTitle: 'title' },
       fields: [
         { name: 'title', type: 'text', required: true },
-        cfStreamVideoField({ name: 'heroVideo', label: 'Hero video' }),
-        { name: 'layout', type: 'blocks', ...cfStreamBlockReferences('cfStreamVideo') },
+        videoField({ name: 'heroVideo', label: 'Hero video' }),
+        { name: 'layout', type: 'blocks', ...videoBlockReferences('video') },
         {
           name: 'content',
           type: 'richText',
           editor: lexicalEditor({
-            features: ({ defaultFeatures }) => [...defaultFeatures, BlocksFeature({ blocks: ['cfStreamVideo'] as never })],
+            features: ({ defaultFeatures }) => [...defaultFeatures, BlocksFeature({ blocks: ['video'] as never })],
           }),
         },
       ],
@@ -74,28 +88,10 @@ export default buildConfig({
     }
   },
   plugins: [
-    cfStreamPlugin(
-      fake
-        ? {
-            accountId: fake.accountId,
-            apiBaseUrl: fake.apiBaseUrl,
-            apiToken: fake.apiToken,
-            collection: publicVideos,
-            deliveryBaseUrl: fake.deliveryBaseUrl,
-            videoBlock: true,
-            upload: {
-              directUploadMaxBytes: Number(process.env.CF_STREAM_DIRECT_UPLOAD_MAX_BYTES ?? 200 * 1024 * 1024),
-            },
-          }
-        : cfStreamOptionsFromEnv({
-            collection: publicVideos,
-            videoBlock: true,
-            upload: {
-              directUploadMaxBytes: process.env.CF_STREAM_DIRECT_UPLOAD_MAX_BYTES
-                ? Number(process.env.CF_STREAM_DIRECT_UPLOAD_MAX_BYTES)
-                : undefined,
-            },
-          }),
+    videoPlugin(
+      fromEnv?.providers.length
+        ? fromEnv
+        : { collection: publicVideos, providers: [await fakeProvider(provider, providerOverrides)], videoBlock: true },
     ),
   ],
   secret: process.env.PAYLOAD_SECRET || 'dev-secret-change-me',

@@ -1,30 +1,30 @@
 import type { Config, Plugin, TaskConfig } from 'payload'
 
-import type { CFStreamPluginOptions, SyncPendingResult } from './types.js'
+import type { SyncPendingResult, VideoPluginOptions } from './types.js'
 
+import { videoBlock } from './blocks.js'
 import { buildVideosCollection } from './collection.js'
-import { cfStreamVideoBlock } from './blocks.js'
 import { resolveOptions } from './options.js'
-import { CFStreamService, SERVICE_KEY } from './service.js'
+import { SERVICE_KEY, VideoService } from './service.js'
 
 /**
- * Cloudflare Stream plugin for Payload CMS (v3 and v4).
+ * Video streaming for Payload CMS (v3 and v4).
  *
- * Adds a videos collection whose documents are backed by Cloudflare Stream videos, with
+ * Adds a videos collection whose documents are backed by a video provider (Cloudflare Stream, …), with
  * browser-direct (and resumable) uploads, playback URLs, signed tokens, webhooks, captions and downloads.
  */
-export const cfStreamPlugin =
-  (pluginOptions: CFStreamPluginOptions): Plugin =>
+export const videoPlugin =
+  (pluginOptions: VideoPluginOptions): Plugin =>
   (incomingConfig: Config): Config => {
     const options = resolveOptions(pluginOptions)
     const enabled = !pluginOptions.disabled
-    const service = new CFStreamService(options)
+    const service = new VideoService(options)
 
     const config: Config = { ...incomingConfig }
     const collections = [...(config.collections ?? [])]
     if (collections.some((c) => c.slug === options.collectionSlug)) {
       throw new Error(
-        `[payload-cf-stream] a collection with slug "${options.collectionSlug}" already exists. Set \`collection.slug\` to use a different slug.`,
+        `[payload-video-streaming] a collection with slug "${options.collectionSlug}" already exists. Set \`collection.slug\` to use a different slug.`,
       )
     }
 
@@ -39,13 +39,13 @@ export const cfStreamPlugin =
     config.collections = collections
 
     if (pluginOptions.videoBlock) {
-      const block = cfStreamVideoBlock({
+      const block = videoBlock({
         ...(pluginOptions.videoBlock === true ? {} : pluginOptions.videoBlock),
         collectionSlug: options.collectionSlug,
       })
       if ((config.blocks ?? []).some((b) => b.slug === block.slug)) {
         throw new Error(
-          `[payload-cf-stream] a block with slug "${block.slug}" already exists in \`config.blocks\`. Set \`videoBlock.slug\` to use a different slug.`,
+          `[payload-video-streaming] a block with slug "${block.slug}" already exists in \`config.blocks\`. Set \`videoBlock.slug\` to use a different slug.`,
         )
       }
       config.blocks = [...(config.blocks ?? []), block]
@@ -60,7 +60,7 @@ export const cfStreamPlugin =
       const syncTask: TaskConfig<{ input: object; output: SyncPendingResult }> = {
         slug: task.slug,
         handler: async ({ req }) => ({ output: await service.syncPending({ limit: task.batchSize, req }) }),
-        label: 'Cloudflare Stream: sync pending videos',
+        label: 'Videos: sync pending videos',
         retries: 0,
         ...(task.schedule ? { schedule: task.schedule } : {}),
       }

@@ -1,8 +1,8 @@
 /**
- * Deletes every Cloudflare Stream video created by the live test suite (creator=payload-cf-stream-test).
+ * Deletes every Cloudflare Stream video created by the live test suite (creator=payload-video-streaming-test).
  * Usage: npm run cleanup:live
  */
-import { StreamClient } from '../src/cloudflare/client.js'
+import { StreamClient } from '../src/providers/cloudflare/client.js'
 import '../test/helpers/env.js'
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
@@ -12,7 +12,7 @@ if (!accountId || !apiToken) {
   process.exit(1)
 }
 const client = new StreamClient({ accountId, apiToken })
-const videos = await client.listVideos({ creator: 'payload-cf-stream-test', limit: 1000 })
+const videos = await client.listVideos({ creator: 'payload-video-streaming-test', limit: 1000 })
 for (const video of videos) {
   await client.deleteVideo(video.uid)
   console.log(`deleted ${video.uid} (${String(video.meta?.name ?? '')})`)

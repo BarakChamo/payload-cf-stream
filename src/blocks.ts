@@ -1,13 +1,13 @@
 import type { Block, Field } from 'payload'
 
-import { cfStreamVideoField } from './fields.js'
+import { videoField } from './fields.js'
 import { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS } from './frontend/constants.js'
 import { DEFAULT_COLLECTION_SLUG } from './options.js'
 import { payloadMajorVersion } from './utils/version.js'
 
 export { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS }
 
-export type CFStreamVideoBlockArgs = {
+export type VideoBlockArgs = {
   /** Slug of the videos collection if you changed it. */
   collectionSlug?: string
   /** Default values for the player settings editors see. */
@@ -20,29 +20,29 @@ export type CFStreamVideoBlockArgs = {
   }
   /** Adjust the block's fields, e.g. `(fields) => [...fields, { name: 'theme', type: 'select', … }]`. */
   fields?: (fields: Field[]) => Field[]
-  /** TypeScript interface name for generated types. Default `CFStreamVideoBlock`. */
+  /** TypeScript interface name for generated types. Default `VideoBlock`. */
   interfaceName?: string
   labels?: Block['labels']
-  /** Block slug. Default `cfStreamVideo`. */
+  /** Block slug. Default `video`. */
   slug?: string
 }
 
 /**
  * A video block for Payload `blocks` fields (layout builders) and the Lexical editor
- * (`BlocksFeature({ blocks: [cfStreamVideoBlock()] })`). Stores the video relationship, an optional
- * caption and player settings. Render it with `VideoBlock` or `cfStreamJSXConverters` from
- * `payload-cf-stream/react`, with Cloudflare's player or any player you like.
+ * (`BlocksFeature({ blocks: [videoBlock()] })`). Stores the video relationship, an optional
+ * caption and player settings. Render it with `VideoBlock` or `videoJSXConverters` from
+ * `payload-video-streaming/react`, with the provider's player or any player you like.
  */
-export const cfStreamVideoBlock = ({
+export const videoBlock = ({
   slug = DEFAULT_VIDEO_BLOCK_SLUG,
   collectionSlug = DEFAULT_COLLECTION_SLUG,
   defaults = {},
   fields: adjustFields,
-  interfaceName = 'CFStreamVideoBlock',
+  interfaceName = 'VideoBlock',
   labels = { plural: 'Videos', singular: 'Video' },
-}: CFStreamVideoBlockArgs = {}): Block => {
+}: VideoBlockArgs = {}): Block => {
   const fields: Field[] = [
-    cfStreamVideoField({ name: 'video', collectionSlug, label: 'Video', required: true }),
+    videoField({ name: 'video', collectionSlug, label: 'Video', required: true }),
     { name: 'caption', type: 'text', label: 'Caption' },
     {
       type: 'collapsible',
@@ -101,7 +101,7 @@ export const cfStreamVideoBlock = ({
     slug,
     admin: {
       components: {
-        Label: { clientProps: { collectionSlug }, path: 'payload-cf-stream/client#VideoBlockLabel' },
+        Label: { clientProps: { collectionSlug }, path: 'payload-video-streaming/client#VideoBlockLabel' },
       },
     },
     fields: adjustFields ? adjustFields(fields) : fields,
@@ -115,12 +115,12 @@ export const cfStreamVideoBlock = ({
  * Payload version expects (`blockReferences` on Payload 3, `blocks` on Payload 4):
  *
  * ```ts
- * { name: 'layout', type: 'blocks', ...cfStreamBlockReferences('cfStreamVideo', 'hero') }
+ * { name: 'layout', type: 'blocks', ...videoBlockReferences('video', 'hero') }
  * ```
  *
- * Lexical's `BlocksFeature({ blocks: ['cfStreamVideo'] })` accepts slugs directly on both versions.
+ * Lexical's `BlocksFeature({ blocks: ['video'] })` accepts slugs directly on both versions.
  */
-export const cfStreamBlockReferences = (...slugs: string[]): { blocks: Block[] } =>
+export const videoBlockReferences = (...slugs: string[]): { blocks: Block[] } =>
   // Typed as `Block[]` so the result spreads into any blocks field, whether or not the slugs are in
   // your generated types yet; Payload resolves the references at runtime.
   (payloadMajorVersion() === 3 ? { blockReferences: slugs, blocks: [] } : { blocks: slugs }) as unknown as { blocks: Block[] }

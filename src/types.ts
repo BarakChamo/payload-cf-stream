@@ -1,13 +1,16 @@
-import type { CFStreamVideoBlockArgs } from './blocks.js'
+import type { VideoBlockArgs } from './blocks.js'
 import type { CollectionConfig, PayloadRequest, TaskConfig } from 'payload'
 
-import type { StreamClient } from './cloudflare/client.js'
-import type { StreamAccessRule, StreamVideoState } from './cloudflare/types.js'
-import type { IframeOptions, PlaybackUrls, ThumbnailOptions } from './cloudflare/urls.js'
+import type { DirectUpload, PlaybackUrls, VideoProvider } from './core/provider.js'
+import type { VideoStatus } from './core/status.js'
 
 /** The shape of a video document stored by the plugin. */
-export type CFStreamVideoDoc = {
+export type VideoDoc = {
   allowedOrigins?: null | string[]
+  /** Provider id and asset id joined (`cloudflare:abc…`); unique, maintained by the plugin. */
+  assetKey?: null | string
+  /** The provider's asset id (Cloudflare uid, Mux asset id, Bunny guid). */
+  assetId?: null | string
   captions?: null | {
     generated?: boolean | null
     id?: null | string
@@ -15,7 +18,6 @@ export type CFStreamVideoDoc = {
     language: string
     status?: null | string
   }[]
-  cloudflare?: null | Record<string, unknown>
   createdAt?: string
   creator?: null | string
   downloads?: null | {
@@ -25,73 +27,70 @@ export type CFStreamVideoDoc = {
     mp4Percent?: null | number
   }
   duration?: null | number
-  encodingProgress?: null | number
   error?: null | { code?: null | string; message?: null | string }
   height?: null | number
   id: number | string
   lastSyncedAt?: null | string
   meta?: null | Record<string, unknown>
+  /** Virtual: playback URLs, populated on read. */
+  playback?: null | VideoPlayback
+  /** Playback id, for providers that separate it from the asset id (Mux). */
+  playbackId?: null | string
+  /** Encoding progress 0–100, when the provider reports it. */
+  progress?: null | number
+  /** Id of the provider that stores the video, e.g. `cloudflare`. */
+  provider?: null | string
+  /** The provider's raw payload from the last sync (hidden). */
+  providerData?: null | Record<string, unknown>
   readyAt?: null | string
   readyToStream?: boolean | null
-  /** Previous video kept until a replacement upload is ready. */
-  replacedStreamUID?: null | string
-  requireSignedURLs?: boolean | null
+  /** Previous asset, kept until a replacement upload is ready. */
+  replacedAssetId?: null | string
+  /** Playback requires a signed token. */
+  signedPlayback?: boolean | null
   size?: null | number
-  status?: null | StreamVideoState
-  streamUID?: null | string
-  thumbnailTimestampPct?: null | number
+  status?: null | VideoStatus
+  /** Poster frame position in seconds. */
+  thumbnailTime?: null | number
   title?: null | string
   updatedAt?: string
   uploadedAt?: null | string
+  /** Pending upload id, for providers that create the asset in a second step (Mux). */
+  uploadId?: null | string
   width?: null | number
 }
 
-export type CFStreamAccessArgs = {
+export type VideoAccessArgs = {
   /** The video document, when the operation targets an existing video. */
-  doc?: CFStreamVideoDoc
+  doc?: VideoDoc
   req: PayloadRequest
 }
 
 /** Extra access check layered on top of the collection's own access control. */
-export type CFStreamAccess = (args: CFStreamAccessArgs) => boolean | Promise<boolean>
+export type VideoAccess = (args: VideoAccessArgs) => boolean | Promise<boolean>
 
-export type CFStreamSigningKey = {
-  /** JWK (object, JSON or base64 JSON as returned by Cloudflare). */
-  jwk?: object | string
-  /** Key id returned by `POST /stream/keys`. */
-  keyId: string
-  /** PEM (raw or base64 as returned by Cloudflare). */
-  pem?: string
-}
-
-export type CFStreamPluginOptions = {
+export type VideoPluginOptions = {
   /**
    * Extra access checks. Collection access (read/create/update/delete) is always enforced first;
    * these let you restrict plugin-specific actions further.
    */
   access?: {
     /** Manage captions / downloads / sync. Default: collection `update` access. */
-    manage?: CFStreamAccess
+    manage?: VideoAccess
     /**
      * Who may receive playback URLs (including signed tokens) via the playback endpoint.
      * Default: anyone with collection `read` access to the video.
      */
-    playback?: CFStreamAccess
+    playback?: VideoAccess
     /** Create uploads / imports. Default: collection `create` access (or `update` when replacing). */
-    upload?: CFStreamAccess
+    upload?: VideoAccess
   }
-  /** Cloudflare account id. */
-  accountId: string
-  /** Defaults to https://api.cloudflare.com/client/v4 – override for tests or proxies. */
-  apiBaseUrl?: string
-  /** API token with Account > Stream > Edit permission. */
-  apiToken: string
   /** Collection customisation. */
   collection?: {
     /**
      * Access control for the videos collection, passed straight to Payload. Unset operations use
      * Payload's defaults (logged-in users only). For example, to show videos to visitors of a public
-     * site: `{ read: () => true }`. Private videos stay protected by `requireSignedURLs` and
+     * site: `{ read: () => true }`. Private videos stay protected by `signedPlayback` and
      * `access.playback`.
      */
     access?: CollectionConfig['access']
@@ -99,90 +98,43 @@ export type CFStreamPluginOptions = {
     adminGroup?: string
     /** Last chance to modify the generated collection config. */
     override?: (collection: CollectionConfig) => CollectionConfig
-    /** Default: `cf-stream-videos` */
+    /** Default: `videos` */
     slug?: string
   }
-  /**
-   * The `XXXX` in `customer-XXXX.cloudflarestream.com`. If omitted it is discovered automatically
-   * from Cloudflare API responses and cached. Ignored when `deliveryBaseUrl` is set.
-   */
-  customerCode?: string
-  /**
-   * Base URL for playback/delivery URLs, e.g. a custom or regional hostname
-   * (`https://video.example.com`). Defaults to `https://customer-<customerCode>.cloudflarestream.com`.
-   */
-  deliveryBaseUrl?: string
-  /** Delete the Cloudflare video when its document is deleted. Default: true. */
-  deleteFromCloudflare?: boolean
+  /** Provider for new uploads when several are configured. Default: the first one. */
+  defaultProvider?: string
+  /** Delete the provider's asset when its document is deleted. Default: true. */
+  deleteFromProvider?: boolean
   /**
    * Keeps the collection (so your schema/migrations stay stable) but disables endpoints, hooks
-   * and admin components.
+   * and admin components. `providers` may be empty.
    */
   disabled?: boolean
-  /** Custom fetch (mainly for tests). */
-  fetch?: typeof fetch
   /** Playback URL generation. */
   playback?: {
-    /** Default access rules embedded in signed tokens. */
-    accessRules?: StreamAccessRule[]
-    /** Default signed token lifetime in seconds. Default 3600 (max 86400). */
-    expiresIn?: number
     /**
      * Extend signed tokens so they outlast the video: a video of `duration` seconds gets at least
-     * `duration × factor + marginSeconds` (still capped at 24 hours), so a token never expires while
-     * someone is watching. An explicit `expiresIn` passed to `getPlayback()` or the playback endpoint
-     * takes precedence. Default `{ factor: 2, marginSeconds: 600 }`; `false` always uses `expiresIn`.
+     * `duration × factor + marginSeconds` (still capped at the provider's maximum), so a token never
+     * expires while someone is watching. An explicit `expiresIn` passed to `getPlayback()` or the
+     * playback endpoint takes precedence. Default `{ factor: 2, marginSeconds: 600 }`; `false` always
+     * uses `expiresIn`.
      */
     coverDuration?: { factor?: number; marginSeconds?: number } | boolean
-    /** Default iframe player options. */
-    iframe?: IframeOptions
+    /** Default signed token lifetime in seconds. Default 3600 (Cloudflare's maximum is 86400). */
+    expiresIn?: number
     /**
      * Populate a virtual `playback` field on every read (REST, GraphQL, Local API).
      * Signed videos get a fresh token when the reader passes `access.playback`.
      * Default: true.
      */
     populateOnRead?: boolean
-    /** Default thumbnail options. */
-    thumbnail?: ThumbnailOptions
   }
-  /**
-   * Register the video block in `config.blocks`, so blocks fields and Lexical can reference it by
-   * slug (`cfStreamBlockReferences('cfStreamVideo')`, `BlocksFeature({ blocks: ['cfStreamVideo'] })`).
-   * Not needed when you use `cfStreamVideoBlock()` inline. Default false.
-   */
-  videoBlock?: boolean | Omit<CFStreamVideoBlockArgs, 'collectionSlug'>
-  /** Self-signing key for signed URLs. Without it, tokens are minted via Cloudflare's /token API. */
-  signingKey?: CFStreamSigningKey
-  /** Upload defaults. */
-  upload?: {
-    /** Restrict playback to these hostnames by default. */
-    allowedOrigins?: string[]
-    /** `creator` value stored on the video. Default: the uploading user's id. */
-    creator?: (req: PayloadRequest) => string | undefined
-    /** Files above this size use tus resumable uploads. Default 200MB (Cloudflare's basic upload limit). */
-    directUploadMaxBytes?: number
-    /** Upload URL validity in minutes. Default 360 (6h). */
-    expiryMinutes?: number
-    /** Max video duration Cloudflare will accept. Default 3600 (1h). Max 36000. */
-    maxDurationSeconds?: number
-    /** New videos require signed URLs by default. Default false. */
-    requireSignedURLs?: boolean
-    /**
-     * Automatically delete new videos after this many days (Cloudflare `scheduledDeletion`, min 30 days
-     * per Cloudflare's limits). Default: never.
-     */
-    scheduledDeletionDays?: number
-    /** Default poster frame position (0–1). */
-    thumbnailTimestampPct?: number
-    /** tus chunk size in bytes. Default 50MiB (normalised to Cloudflare's constraints). */
-    tusChunkSize?: number
-    /** Watermark profile uid applied to new uploads. */
-    watermarkUID?: string
-  }
+  /** The video providers, e.g. `[cloudflareStream({ … })]`. Required unless `disabled`. */
+  providers: VideoProvider[]
   /**
    * Registers a Payload jobs task that refreshes videos that are still processing. Use it when webhooks
    * aren't configured (or as a safety net), so documents reach `ready`/`error` even if nobody has the
-   * admin open. Queue it yourself, or pass `schedule` and enable `jobs.autoRun` in your Payload config.
+   * admin open. Queue it yourself, or pass `cron` (or `schedule`) to run it automatically.
    */
   syncPendingTask?:
     | boolean
@@ -197,37 +149,47 @@ export type CFStreamPluginOptions = {
         batchSize?: number
         /**
          * How often to sync, as a cron expression: 5 fields, or 6 with seconds. For example
-         * `'* * * * *'` (every minute) or `'*\/5 * * * *'` (every 5 minutes). Env: `CLOUDFLARE_STREAM_SYNC_CRON`.
+         * `'* * * * *'` (every minute) or `'*\/5 * * * *'` (every 5 minutes). Env: `VIDEO_SYNC_CRON`.
          */
         cron?: string
-        /** Jobs queue the task is scheduled on. Default `cf-stream`. */
+        /** Jobs queue the task is scheduled on. Default `videos`. */
         queue?: string
         /** Full Payload jobs schedule. Takes precedence over `cron`/`queue`. */
         schedule?: TaskConfig['schedule']
-        /** Task slug. Default `cfStreamSyncPending`. */
+        /** Task slug. Default `videoSyncPending`. */
         slug?: string
       }
-  /** Webhook verification. Without a secret the webhook endpoint is disabled. */
-  webhook?: {
-    secret?: string
-    /** Max clock skew in seconds. Default 300. */
-    toleranceSeconds?: number
+  /** Defaults for new videos, for every provider. */
+  upload?: {
+    /** `creator` value stored on the video. Default: the uploading user's id. */
+    creator?: (req: PayloadRequest) => string | undefined
+    /** New videos require signed playback URLs. Default false. */
+    signedPlayback?: boolean
+    /** Default poster frame position, in seconds. */
+    thumbnailTime?: number
   }
+  /**
+   * Register the video block in `config.blocks`, so blocks fields and Lexical can reference it by
+   * slug (`videoBlockReferences('video')`, `BlocksFeature({ blocks: ['video'] })`).
+   * Not needed when you use `videoBlock()` inline. Default false.
+   */
+  videoBlock?: boolean | Omit<VideoBlockArgs, 'collectionSlug'>
 }
 
-export type ResolvedCFStreamOptions = {
-  access: NonNullable<CFStreamPluginOptions['access']>
+export type ResolvedVideoOptions = {
+  access: NonNullable<VideoPluginOptions['access']>
+  collection: VideoPluginOptions['collection']
   collectionSlug: string
-  deleteFromCloudflare: boolean
+  defaultProvider?: string
+  deleteFromProvider: boolean
   playback: {
-    accessRules?: StreamAccessRule[]
     coverDuration: { factor: number; marginSeconds: number } | false
     expiresIn: number
-    iframe?: IframeOptions
+    /** Longest token lifetime every configured provider accepts. */
+    maxTokenTtlSeconds: number
     populateOnRead: boolean
-    thumbnail?: ThumbnailOptions
   }
-  signingKey?: CFStreamSigningKey
+  providers: VideoProvider[]
   syncPendingTask?: {
     autoRun: boolean
     batchSize: number
@@ -237,66 +199,55 @@ export type ResolvedCFStreamOptions = {
     slug: string
   }
   upload: {
-    allowedOrigins: string[]
     creator?: (req: PayloadRequest) => string | undefined
-    directUploadMaxBytes: number
-    expiryMinutes: number
-    maxDurationSeconds: number
-    requireSignedURLs: boolean
-    scheduledDeletionDays?: number
-    thumbnailTimestampPct?: number
-    tusChunkSize: number
-    watermarkUID?: string
+    signedPlayback: boolean
+    thumbnailTime?: number
   }
-  webhook: { secret?: string; toleranceSeconds: number }
-} & Pick<
-  CFStreamPluginOptions,
-  'accountId' | 'apiBaseUrl' | 'apiToken' | 'collection' | 'customerCode' | 'deliveryBaseUrl' | 'fetch'
->
+}
 
-/** Result of the playback endpoint / server API. */
-export type CFStreamPlayback = {
+/** Result of the playback endpoint / server API, and the virtual `playback` field. */
+export type VideoPlayback = {
+  assetId: string
   /** ISO timestamp when the signed token expires. */
   expiresAt?: string
+  playbackId?: string
+  provider: string
   readyToStream: boolean
-  /** True when `requireSignedURLs` is on for the video. */
-  requiresSignedURLs: boolean
   /** True when the URLs below contain a signed token. */
   signed: boolean
-  status: null | StreamVideoState
+  /** True when the video requires signed playback URLs. */
+  signedPlayback: boolean
+  status: null | VideoStatus
   token?: string
-  uid: string
   /** null when the video requires signed URLs but the reader may not receive a token. */
-  urls: ({ downloadMp4?: string } & PlaybackUrls) | null
+  urls: null | PlaybackUrls
 }
 
 /** Result of `syncPending()` / `POST /sync-pending`. */
 export type SyncPendingResult = {
-  /** Documents that were checked against Cloudflare. */
+  /** Documents that were checked against their provider. */
   checked: number
   /** Documents whose refresh failed (logged; retried on the next run). */
   failed: number
-  /** Documents whose video no longer exists on Cloudflare (marked as `error`). */
+  /** Documents whose asset no longer exists at the provider (marked as `error`). */
   missing: number
 }
 
 /** Result of `adoptExisting()`. */
 export type AdoptExistingResult = {
-  /** Documents created for videos that weren't tracked yet. */
+  /** Documents created for assets that weren't tracked yet. */
   created: number
-  /** Videos that already had a document. */
+  /** Assets that already had a document. */
   skipped: number
 }
 
+/** Result of `createUpload()` / `POST /upload`. */
 export type CreateUploadResult = {
+  /** The provider's asset id, when it exists already (not for Mux until the upload completes). */
+  assetId?: string
   /** Payload document id. */
   id: number | string
-  /** `post` → multipart POST the file to uploadURL. `tus` → resumable upload to uploadURL. */
-  method: 'post' | 'tus'
-  /** Recommended tus chunk size. */
-  tusChunkSize?: number
-  uid: string
-  uploadURL: string
+  provider: string
+  /** Where and how the browser sends the file. */
+  upload: DirectUpload
 }
-
-export type { StreamClient }

@@ -1,0 +1,136 @@
+/**
+ * Several providers at once: per-provider uploads and webhooks, capability gating (501), provider
+ * endpoints and the two-step upload → asset flow, using an in-memory stub next to the test provider.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { getVideo } from '../../src/index.js'
+import { getDoc, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { StubProvider } from '../helpers/stubProvider.js'
+
+const STUB_SECRET = 'stub-secret'
+let ctx: TestContext
+let stub: StubProvider
+
+beforeAll(async () => {
+  stub = new StubProvider({ webhookSecret: STUB_SECRET })
+  ctx = await setupTestPayload({ extraProviders: [stub] })
+})
+afterAll(async () => {
+  await ctx?.cleanup()
+})
+
+const uploadTo = async (provider?: string) => {
+  const res = await ctx.api('POST', `/${SLUG}/upload`, { as: 'editor', body: { provider, size: 10, title: `on ${provider}` } })
+  expect(res.status).toBe(201)
+  return (await res.json()) as { assetId?: string; id: number | string; provider: string; upload: { protocol: string; ref: { uploadId?: string } } }
+}
+
+const errorMessage = async (res: Response) => ((await res.json()) as { errors: { message: string }[] }).errors[0]!.message
+
+describe('several providers', () => {
+  it('uploads to the default provider unless another is chosen', async () => {
+    expect((await uploadTo()).provider).toBe(ctx.providerId)
+    const onStub = await uploadTo('stub')
+    expect(onStub).toMatchObject({ provider: 'stub', upload: { protocol: 'put-chunked' } })
+    expect(onStub.assetId).toBeUndefined()
+    expect(await getDoc(ctx, onStub.id)).toMatchObject({ assetId: null, provider: 'stub', status: 'waiting', uploadId: onStub.upload.ref.uploadId })
+  })
+
+  it('resolves a pending upload to its asset when syncing (two-step providers)', async () => {
+    const onStub = await uploadTo('stub')
+    const uploadId = onStub.upload.ref.uploadId!
+    // Nothing uploaded yet: the document stays waiting.
+    expect(await getVideo(ctx.payload).syncPending()).toMatchObject({ failed: 0, missing: 0 })
+    expect((await getDoc(ctx, onStub.id)).status).toBe('waiting')
+
+    const assetId = stub.completeUpload(uploadId)
+    stub.setStatus(assetId, 'ready')
+    await getVideo(ctx.payload).syncPending()
+    expect(await getDoc(ctx, onStub.id)).toMatchObject({ assetId, provider: 'stub', readyToStream: true, status: 'ready', uploadId })
+
+    const playback = (await (await ctx.api('GET', `/${SLUG}/${onStub.id}/playback`)).json()) as Record<string, any>
+    expect(playback).toMatchObject({ assetId, provider: 'stub', signed: false, urls: { hls: `https://stub.invalid/stub/${assetId}.m3u8` } })
+    expect(playback.urls.dash).toBeUndefined()
+  })
+
+  it('marks uploads the provider no longer knows as missing', async () => {
+    const onStub = await uploadTo('stub')
+    stub.uploads.delete(onStub.upload.ref.uploadId!)
+    const result = await getVideo(ctx.payload).syncPending()
+    expect(result.missing).toBeGreaterThanOrEqual(1)
+    expect(await getDoc(ctx, onStub.id)).toMatchObject({ error: { code: 'notFound' }, status: 'error' })
+  })
+
+  it('answers 501 for features the document’s provider lacks', async () => {
+    const onStub = await uploadTo('stub')
+    const assetId = stub.completeUpload(onStub.upload.ref.uploadId!)
+    stub.setStatus(assetId, 'ready')
+    await ctx.api('POST', `/${SLUG}/${onStub.id}/sync`, { as: 'editor' })
+
+    for (const [method, path, body] of [
+      ['GET', `/${SLUG}/${onStub.id}/captions`],
+      ['POST', `/${SLUG}/${onStub.id}/captions/en/generate`],
+      ['GET', `/${SLUG}/${onStub.id}/downloads`],
+      ['POST', `/${SLUG}/${onStub.id}/downloads`, { type: 'default' }],
+      ['POST', `/${SLUG}/import`, { provider: 'stub', url: 'https://example.com/a.mp4' }],
+    ] as [string, string, object?][]) {
+      const res = await ctx.api(method, path, { as: 'editor', body })
+      expect(res.status, `${method} ${path}`).toBe(501)
+      expect(await errorMessage(res)).toMatch(/"Stub \(stub\)" provider does not support/)
+    }
+    await expect(getVideo(ctx.payload).adoptExisting({ provider: 'stub' })).rejects.toThrow(/does not support listing/)
+  })
+
+  it('pushes edits to the document’s own provider, skipping settings it cannot store', async () => {
+    const onStub = await uploadTo('stub')
+    const assetId = stub.completeUpload(onStub.upload.ref.uploadId!)
+    stub.setStatus(assetId, 'ready')
+    await ctx.api('POST', `/${SLUG}/${onStub.id}/sync`, { as: 'editor' })
+    const res = await ctx.api('PATCH', `/${SLUG}/${onStub.id}`, {
+      as: 'editor',
+      body: { allowedOrigins: ['example.com'], signedPlayback: true, title: 'Renamed on stub' },
+    })
+    expect(res.status).toBe(200)
+    expect(stub.assets.get(assetId)).toMatchObject({ signedPlayback: true, title: 'Renamed on stub' })
+  })
+
+  it('keeps a replacement on the same provider', async () => {
+    const onStub = await uploadTo('stub')
+    const res = await ctx.api('POST', `/${SLUG}/upload`, { as: 'editor', body: { id: onStub.id, provider: ctx.providerId, size: 10 } })
+    expect(res.status).toBe(400)
+    expect(await errorMessage(res)).toMatch(/same provider/)
+  })
+
+  it('routes webhooks to the provider named in the path', async () => {
+    const onStub = await uploadTo('stub')
+    const uploadId = onStub.upload.ref.uploadId!
+    const assetId = stub.completeUpload(uploadId)
+    stub.setStatus(assetId, 'ready')
+    const body = JSON.stringify({ assetId, eventId: 'evt-1', uploadId })
+    const post = (provider: string, secret = STUB_SECRET) =>
+      ctx.api('POST', `/${SLUG}/webhook/${provider}`, { body, headers: { 'content-type': 'application/json', 'x-stub-signature': secret } })
+
+    // The stub's notification, sent to the stub: verified, matched by upload id, and the asset fetched.
+    const res = await post('stub')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ matched: true, ok: true })
+    expect(await getDoc(ctx, onStub.id)).toMatchObject({ assetId, status: 'ready' })
+
+    // A duplicate delivery is acknowledged without being applied again.
+    const fetches = stub.calls.filter((c) => c === 'getAsset').length
+    expect(await (await post('stub')).json()).toEqual({ matched: false, ok: true })
+    expect(stub.calls.filter((c) => c === 'getAsset').length).toBe(fetches)
+
+    expect((await post('stub', 'wrong')).status).toBe(401)
+    // The test provider has no webhook secret configured, so its route is off.
+    expect((await post(ctx.providerId)).status).toBe(404)
+    expect((await post('unknown')).status).toBe(404)
+  })
+
+  it('mounts endpoints contributed by providers', async () => {
+    const res = await ctx.api('GET', `/${SLUG}/providers/stub/ping`)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ pong: 'stub' })
+  })
+})

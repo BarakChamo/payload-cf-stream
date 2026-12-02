@@ -1,0 +1,133 @@
+import type { CaptionTrack, Downloads, DownloadState, DownloadType, NeutralAsset } from '../../core/provider.js'
+import type { VideoStatus } from '../../core/status.js'
+import type { MuxAsset, MuxAssetStatus, MuxPlaybackId, MuxStaticRendition, MuxTrack, MuxUpload, MuxUploadStatus } from './types.js'
+
+/** Mux asset states → neutral statuses. Mux has no separate "queued" state. */
+export const MUX_ASSET_STATUS_MAP: Record<MuxAssetStatus, VideoStatus> = {
+  errored: 'error',
+  preparing: 'processing',
+  ready: 'ready',
+}
+
+/** Mux direct-upload states → neutral statuses (`asset_created` hands over to the asset's own status). */
+export const MUX_UPLOAD_STATUS_MAP: Record<MuxUploadStatus, VideoStatus> = {
+  asset_created: 'processing',
+  cancelled: 'error',
+  errored: 'error',
+  timed_out: 'error',
+  waiting: 'waiting',
+}
+
+export const muxAssetStatus = (status: null | string | undefined): VideoStatus =>
+  (status && MUX_ASSET_STATUS_MAP[status as MuxAssetStatus]) || 'processing'
+
+/** The error to record for an upload that will never become an asset, or null while it still can. */
+export const muxUploadError = (upload: Pick<MuxUpload, 'error' | 'status'>): null | { code: string; message: string } => {
+  switch (upload.status) {
+    case 'cancelled':
+      return { code: 'upload_cancelled', message: 'The upload was cancelled' }
+    case 'errored':
+      return { code: upload.error?.type || 'upload_errored', message: upload.error?.message || 'The upload failed' }
+    case 'timed_out':
+      return { code: 'upload_timed_out', message: 'The upload URL expired before a file was received' }
+    default:
+      return null
+  }
+}
+
+const positive = (value: unknown): null | number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
+
+const byPolicy = (ids: MuxPlaybackId[] | undefined, policy: 'public' | 'signed') => (ids ?? []).filter((p) => p.policy === policy)
+
+/** True when the asset can only be played with a token: it has a signed playback id and no public one. */
+export const isSignedAsset = (asset: Pick<MuxAsset, 'playback_ids'>): boolean =>
+  byPolicy(asset.playback_ids, 'public').length === 0 && byPolicy(asset.playback_ids, 'signed').length > 0
+
+/** The playback id matching the asset's current policy. */
+export const currentPlaybackId = (asset: Pick<MuxAsset, 'playback_ids'>): null | string =>
+  byPolicy(asset.playback_ids, isSignedAsset(asset) ? 'signed' : 'public')[0]?.id ?? null
+
+/** `created_at` is unix seconds as a string. */
+const unixToIso = (value: unknown): null | string => {
+  const n = typeof value === 'string' ? Number(value) : typeof value === 'number' ? value : Number.NaN
+  return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : null
+}
+
+/** Maps a Mux asset to the neutral asset shape. */
+export const muxAssetToNeutral = (asset: MuxAsset): NeutralAsset => {
+  const status = muxAssetStatus(asset.status)
+  const video = asset.tracks?.find((t) => t.type === 'video')
+  const progressState = asset.progress?.state
+  // Mux reports a percentage while transcoding non-standard input and while optimizing; 0 while ingesting.
+  const progress =
+    status === 'ready'
+      ? 100
+      : (progressState === 'transcoding' || progressState === 'optimizing') && typeof asset.progress?.progress === 'number' && asset.progress.progress >= 0
+        ? asset.progress.progress
+        : null
+  const messages = asset.errors?.messages?.filter(Boolean) ?? []
+  return {
+    assetId: asset.id,
+    createdAt: unixToIso(asset.created_at),
+    creator: asset.meta?.creator_id ?? null,
+    duration: positive(asset.duration),
+    error:
+      status === 'error'
+        ? { code: asset.errors?.type ?? 'errored', message: messages.length ? messages.join('; ') : 'Mux could not process the video' }
+        : { code: null, message: null },
+    height: positive(video?.max_height),
+    playbackId: currentPlaybackId(asset),
+    progress,
+    providerData: asset as unknown as Record<string, unknown>,
+    readyToStream: status === 'ready',
+    signedPlayback: isSignedAsset(asset),
+    status,
+    thumbnailTime: typeof asset.thumbnail_time === 'number' ? asset.thumbnail_time : null,
+    title: asset.meta?.title ?? null,
+    width: positive(video?.max_width),
+  }
+}
+
+/** Text tracks → neutral caption tracks. Deleted and skipped tracks are left out. */
+export const muxTracksToCaptions = (tracks: MuxTrack[] | undefined): CaptionTrack[] =>
+  (tracks ?? [])
+    .filter((t) => t.type === 'text' && t.text_type !== 'chapters' && t.status !== 'deleted' && t.status !== 'skipped' && t.language_code)
+    .map((t) => ({
+      generated: t.text_source === 'generated_vod' || t.text_source === 'generated_live' || t.text_source === 'generated_live_final',
+      label: t.name ?? null,
+      language: t.language_code!,
+      status: t.status === 'ready' ? 'ready' : t.status === 'errored' ? 'error' : 'processing',
+    }))
+
+/** The static rendition resolution behind each neutral download type. */
+export const MUX_DOWNLOAD_RESOLUTIONS = { audio: 'audio-only', default: 'highest' } as const satisfies Record<DownloadType, string>
+
+/** The file name Mux serves a static rendition under, e.g. `highest.mp4`. */
+export const MUX_DOWNLOAD_FILES = { audio: 'audio.m4a', default: 'highest.mp4' } as const satisfies Record<DownloadType, string>
+
+/** Finds the static rendition for a download type. */
+export const findStaticRendition = (asset: Pick<MuxAsset, 'static_renditions'>, type: DownloadType): MuxStaticRendition | undefined =>
+  asset.static_renditions?.files?.find(
+    (f) => f.resolution === MUX_DOWNLOAD_RESOLUTIONS[type] || f.name === MUX_DOWNLOAD_FILES[type],
+  )
+
+const renditionState = (file: MuxStaticRendition, url: null | string): DownloadState => ({
+  percent: file.status === 'ready' ? 100 : null,
+  status: file.status === 'ready' ? 'ready' : file.status === 'errored' || file.status === 'skipped' ? 'error' : 'processing',
+  url: file.status === 'ready' ? url : null,
+})
+
+/**
+ * Static renditions → neutral downloads. `urlFor` builds the file URL (null for signed assets, whose
+ * URLs need a token: use the playback endpoint's `downloadMp4`).
+ */
+export const muxDownloadsToNeutral = (asset: MuxAsset, urlFor: (file: string) => null | string = () => null): Downloads => {
+  const out: Downloads = {}
+  for (const type of ['default', 'audio'] as const) {
+    const file = findStaticRendition(asset, type)
+    if (file) {
+      out[type] = renditionState(file, urlFor(file.name ?? MUX_DOWNLOAD_FILES[type]))
+    }
+  }
+  return out
+}

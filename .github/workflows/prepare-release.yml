@@ -69,7 +69,7 @@ jobs:
           git push --force origin "$BRANCH"
 
           {
-            echo "Merging this pull request publishes **payload-cf-stream@$VERSION** to npm, tags \`v$VERSION\` and creates the GitHub release."
+            echo "Merging this pull request publishes **payload-video-streaming@$VERSION** to npm, tags \`v$VERSION\` and creates the GitHub release."
             echo
             echo "Edit \`CHANGELOG.md\` on this branch to adjust the release notes before merging."
             echo

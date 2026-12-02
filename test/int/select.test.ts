@@ -1,19 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
-
-const SLUG = 'cf-stream-videos'
-
-const createDoc = async (ctx: TestContext) => {
-  const video = ctx.fake.addVideo()
-  const doc = await ctx.payload.create({
-    collection: SLUG,
-    context: { cfStreamSkipSync: true },
-    data: { readyToStream: true, status: 'ready', streamUID: video.uid, title: 'v' },
-    overrideAccess: true,
-  })
-  return { doc, video }
-}
+import { createVideoDoc, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
 
 describe('select', () => {
   let ctx: TestContext
@@ -25,7 +12,7 @@ describe('select', () => {
   })
 
   it('still populates playback when the caller selects only a few fields (admin list view)', async () => {
-    const { doc } = await createDoc(ctx)
+    const { doc } = await createVideoDoc(ctx)
     const res = await ctx.payload.find({
       collection: SLUG,
       overrideAccess: true,
@@ -34,18 +21,19 @@ describe('select', () => {
     })
     const found = res.docs[0] as Record<string, any>
     expect(found.title).toBe('v')
-    expect(found.playback?.urls?.thumbnail).toContain('/thumbnails/thumbnail.jpg')
+    expect(found.playback?.urls?.thumbnail).toBeTruthy()
+    expect(found.playback?.provider).toBe(ctx.providerId)
   })
 
   it('leaves exclusion selects alone', async () => {
-    const { doc } = await createDoc(ctx)
+    const { doc } = await createVideoDoc(ctx)
     const found = (await ctx.payload.findByID({
       id: doc.id,
       collection: SLUG,
       overrideAccess: true,
-      select: { cloudflare: false },
+      select: { providerData: false },
     })) as Record<string, any>
-    expect(found.cloudflare).toBeUndefined()
+    expect(found.providerData).toBeUndefined()
     expect(found.title).toBe('v')
   })
 })

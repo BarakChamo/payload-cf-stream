@@ -1,89 +1,117 @@
 import type { Payload, PayloadRequest, Where } from 'payload'
 
-import type { StreamAccessRule, StreamCaption, StreamDownloads, StreamDownloadType, StreamVideo } from './cloudflare/types.js'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+
 import type {
-  CFStreamAccess,
-  CFStreamPlayback,
+  CaptionTrack,
+  Downloads,
+  DownloadType,
+  NeutralAsset,
+  ProviderRef,
+  StoredAsset,
+  VideoProvider,
+} from './core/provider.js'
+import type {
   AdoptExistingResult,
-  CFStreamVideoDoc,
   CreateUploadResult,
-  ResolvedCFStreamOptions,
+  ResolvedVideoOptions,
   SyncPendingResult,
+  VideoAccess,
+  VideoDoc,
+  VideoPlayback,
 } from './types.js'
 
-import { CloudflareStreamError, StreamClient } from './cloudflare/client.js'
-import { MAX_TOKEN_TTL_SECONDS, signStreamToken } from './cloudflare/signing.js'
-import { buildPlaybackUrls, downloadUrl, extractCustomerCode } from './cloudflare/urls.js'
-import { normalizeVideoError } from './cloudflare/webhook.js'
+import { ProviderRegistry } from './core/registry.js'
+import { SETTLED_STATUSES } from './core/status.js'
 import { createLocalRequest } from './utils/localReq.js'
 
-/** `req.context` flag that stops the plugin's afterChange hook from pushing changes back to Cloudflare. */
-export const SKIP_SYNC_CONTEXT_KEY = 'cfStreamSkipSync'
+const PKG = 'payload-video-streaming'
+
+/** `req.context` flag that stops the plugin's beforeChange hook from pushing changes back to the provider. */
+export const SKIP_SYNC_CONTEXT_KEY = 'videoSkipSync'
 /** Key used to store the service on `config.custom`. */
-export const SERVICE_KEY = 'payloadCFStream'
+export const SERVICE_KEY = 'payloadVideoStreaming'
 
-type DocData = Partial<Omit<CFStreamVideoDoc, 'id'>>
+type DocData = Partial<Omit<VideoDoc, 'id'>>
 
-const toNumberOrNull = (value: unknown, { positive = false } = {}): null | number => {
-  const n = typeof value === 'string' ? Number.parseFloat(value) : typeof value === 'number' ? value : Number.NaN
-  if (!Number.isFinite(n)) {
-    return null
-  }
-  if (positive ? n <= 0 : n < 0) {
-    return null
-  }
-  return n
-}
+/** How many webhook delivery ids are remembered (per provider) to drop duplicate deliveries. */
+const WEBHOOK_DEDUPE_SIZE = 1000
 
-/** Maps a Cloudflare video object onto the plugin's document fields. */
-export const videoToDocData = (video: StreamVideo): DocData => {
-  const error = normalizeVideoError(video)
-  const state = video.status?.state ?? null
-  const pct = toNumberOrNull(video.status?.pctComplete)
-  return {
-    allowedOrigins: video.allowedOrigins ?? [],
-    cloudflare: video as unknown as Record<string, unknown>,
-    creator: video.creator ?? null,
-    duration: toNumberOrNull(video.duration),
-    encodingProgress: state === 'ready' ? 100 : pct,
-    error: { code: error.code ?? null, message: error.text ?? null },
-    height: toNumberOrNull(video.input?.height, { positive: true }),
+const httpError = (status: number, message: string): Error => Object.assign(new Error(message), { status })
+
+/** KV key prefix and lifetime of caption files published for providers that fetch them by URL. */
+const CAPTION_SOURCE_KV_PREFIX = `${PKG}:caption-source:`
+export const CAPTION_SOURCE_TTL_SECONDS = 3600
+
+type CaptionSourceEntry = { expires: number; language: string; text: string }
+
+const captionSourceSignature = (secret: string, id: string, expires: number): string =>
+  createHmac('sha256', secret).update(`caption-source:${id}:${expires}`).digest('base64url')
+
+/** Maps a neutral asset onto document fields. Fields the provider doesn't report are left untouched. */
+export const assetToDocData = (providerId: string, asset: NeutralAsset): DocData => {
+  const data: DocData = {
+    assetId: asset.assetId,
+    error: { code: asset.error?.code ?? null, message: asset.error?.message ?? null },
     lastSyncedAt: new Date().toISOString(),
-    readyAt: video.readyToStreamAt ?? null,
-    readyToStream: Boolean(video.readyToStream),
-    requireSignedURLs: Boolean(video.requireSignedURLs),
-    size: toNumberOrNull(video.size, { positive: true }),
-    status: state,
-    streamUID: video.uid,
-    thumbnailTimestampPct: toNumberOrNull(video.thumbnailTimestampPct),
-    uploadedAt: video.uploaded ?? null,
-    width: toNumberOrNull(video.input?.width, { positive: true }),
+    provider: providerId,
+    readyToStream: Boolean(asset.readyToStream),
+    status: asset.status,
   }
+  const optional = [
+    'allowedOrigins',
+    'creator',
+    'duration',
+    'height',
+    'playbackId',
+    'progress',
+    'providerData',
+    'readyAt',
+    'signedPlayback',
+    'size',
+    'thumbnailTime',
+    'uploadedAt',
+    'width',
+  ] as const
+  for (const key of optional) {
+    if (asset[key] !== undefined) {
+      ;(data as Record<string, unknown>)[key] = asset[key]
+    }
+  }
+  return data
 }
 
-const docTitle = (doc: Pick<CFStreamVideoDoc, 'title'> | undefined, fallback?: string) =>
+const refOf = (doc: Pick<VideoDoc, 'assetId' | 'playbackId' | 'uploadId'>): ProviderRef => ({
+  assetId: doc.assetId ?? null,
+  playbackId: doc.playbackId ?? null,
+  uploadId: doc.uploadId ?? null,
+})
+
+const storedAsset = (doc: VideoDoc): StoredAsset => ({
+  assetId: doc.assetId!,
+  downloads: doc.downloads ?? null,
+  duration: doc.duration ?? null,
+  playbackId: doc.playbackId ?? null,
+  providerData: doc.providerData ?? null,
+  signedPlayback: Boolean(doc.signedPlayback),
+})
+
+const docTitle = (doc: Pick<VideoDoc, 'title'> | undefined, fallback?: string) =>
   (doc?.title && String(doc.title)) || fallback || undefined
 
 /**
- * Server-side API for the plugin. Retrieve it with `getCFStream(payload)`.
+ * Server-side API for the plugin. Retrieve it with `getVideo(payload)`.
  */
-export class CFStreamService {
-  readonly client: StreamClient
-  readonly options: ResolvedCFStreamOptions
-  private customerCode?: string
-
-  constructor(options: ResolvedCFStreamOptions) {
-    this.options = options
-    this.client = new StreamClient({
-      accountId: options.accountId || 'disabled',
-      apiBaseUrl: options.apiBaseUrl,
-      apiToken: options.apiToken || 'disabled',
-      fetch: options.fetch,
-    })
-    this.customerCode = options.customerCode
-  }
-
+export class VideoService {
+  readonly options: ResolvedVideoOptions
+  readonly providers: ProviderRegistry
   private payload?: Payload
+  private readonly seenWebhookEvents = new Map<string, Set<string>>()
+
+  constructor(options: ResolvedVideoOptions) {
+    this.options = options
+    this.providers = new ProviderRegistry(options.providers, options.defaultProvider)
+  }
 
   get collectionSlug(): string {
     return this.options.collectionSlug
@@ -94,75 +122,52 @@ export class CFStreamService {
     this.payload = payload
   }
 
+  /** A configured provider by id (default: `defaultProvider`). */
+  provider<T extends VideoProvider = VideoProvider>(id?: null | string): T {
+    return this.providers.get(id) as T
+  }
+
+  /** The provider that stores a document's video. */
+  providerFor(doc: Pick<VideoDoc, 'provider'>): VideoProvider {
+    return this.providers.get(doc.provider)
+  }
+
   private async resolveReq(req?: PayloadRequest): Promise<PayloadRequest> {
     if (req) {
       return req
     }
     if (!this.payload) {
-      throw new Error('[payload-cf-stream] Payload is not initialised yet – pass `req` explicitly')
+      throw new Error(`[${PKG}] Payload is not initialised yet – pass \`req\` explicitly`)
     }
     return createLocalRequest(this.payload)
-  }
-
-  // ---------------------------------------------------------------------------
-  // Customer code
-  // ---------------------------------------------------------------------------
-
-  /** Remembers the customer code from any Cloudflare video payload. */
-  learnCustomerCode(video: null | Partial<StreamVideo> | Record<string, unknown> | undefined): void {
-    if (this.customerCode || !video) {
-      return
-    }
-    const v = video as Partial<StreamVideo>
-    const code =
-      extractCustomerCode(v.playback?.hls) ?? extractCustomerCode(v.preview) ?? extractCustomerCode(v.thumbnail)
-    if (code) {
-      this.customerCode = code
-    }
-  }
-
-  /** Resolves the customer code: options → cache → stored doc payload → Cloudflare API lookup. */
-  async getCustomerCode(hint?: CFStreamVideoDoc | null): Promise<string> {
-    if (this.options.deliveryBaseUrl) {
-      return this.options.deliveryBaseUrl
-    }
-    if (this.customerCode) {
-      return this.customerCode
-    }
-    this.learnCustomerCode(hint?.cloudflare)
-    if (this.customerCode) {
-      return this.customerCode
-    }
-    if (hint?.streamUID) {
-      this.learnCustomerCode(await this.client.getVideo(hint.streamUID))
-    }
-    if (!this.customerCode) {
-      const [first] = await this.client.listVideos({ limit: 1 })
-      this.learnCustomerCode(first)
-    }
-    if (!this.customerCode) {
-      throw new Error(
-        '[payload-cf-stream] Could not determine your Cloudflare Stream customer code. Set the `customerCode` option.',
-      )
-    }
-    return this.customerCode
   }
 
   // ---------------------------------------------------------------------------
   // Documents
   // ---------------------------------------------------------------------------
 
-  async findDoc(id: number | string, req: PayloadRequest, overrideAccess = true): Promise<CFStreamVideoDoc> {
+  async findDoc(id: number | string, req: PayloadRequest, overrideAccess = true): Promise<VideoDoc> {
     return (await req.payload.findByID({
       id,
       collection: this.collectionSlug as never,
       depth: 0,
       overrideAccess,
       req,
-    })) as unknown as CFStreamVideoDoc
+    })) as unknown as VideoDoc
   }
 
-  async findDocByUID(uid: string, req: PayloadRequest): Promise<CFStreamVideoDoc | null> {
+  /** Finds the document for a provider asset, by asset id or (for pending uploads) upload id. */
+  async findDocByAsset(providerId: string, ref: ProviderRef, req: PayloadRequest): Promise<null | VideoDoc> {
+    const match: Where[] = []
+    if (ref.assetId) {
+      match.push({ assetId: { equals: ref.assetId } })
+    }
+    if (ref.uploadId) {
+      match.push({ uploadId: { equals: ref.uploadId } })
+    }
+    if (!match.length) {
+      return null
+    }
     const { docs } = await req.payload.find({
       collection: this.collectionSlug as never,
       depth: 0,
@@ -170,13 +175,13 @@ export class CFStreamService {
       overrideAccess: true,
       pagination: false,
       req,
-      where: { streamUID: { equals: uid } },
+      where: { and: [{ provider: { equals: providerId } }, { or: match }] },
     })
-    return (docs[0] as unknown as CFStreamVideoDoc | undefined) ?? null
+    return (docs[0] as unknown as undefined | VideoDoc) ?? null
   }
 
-  /** Updates a doc without triggering a push back to Cloudflare. */
-  async updateDocSilently(id: number | string, data: DocData, req: PayloadRequest): Promise<CFStreamVideoDoc> {
+  /** Updates a doc without triggering a push back to the provider. */
+  async updateDocSilently(id: number | string, data: DocData, req: PayloadRequest): Promise<VideoDoc> {
     const previous = req.context[SKIP_SYNC_CONTEXT_KEY]
     req.context[SKIP_SYNC_CONTEXT_KEY] = true
     try {
@@ -188,7 +193,24 @@ export class CFStreamService {
         depth: 0,
         overrideAccess: true,
         req,
-      })) as unknown as CFStreamVideoDoc
+      })) as unknown as VideoDoc
+    } finally {
+      req.context[SKIP_SYNC_CONTEXT_KEY] = previous
+    }
+  }
+
+  private async createDocSilently(data: DocData, req: PayloadRequest): Promise<VideoDoc> {
+    const previous = req.context[SKIP_SYNC_CONTEXT_KEY]
+    req.context[SKIP_SYNC_CONTEXT_KEY] = true
+    try {
+      return (await req.payload.create({
+        collection: this.collectionSlug as never,
+        context: { [SKIP_SYNC_CONTEXT_KEY]: true },
+        data: data as never,
+        depth: 0,
+        overrideAccess: true,
+        req,
+      })) as unknown as VideoDoc
     } finally {
       req.context[SKIP_SYNC_CONTEXT_KEY] = previous
     }
@@ -204,186 +226,146 @@ export class CFStreamService {
     return value ? value.slice(0, 64) : undefined
   }
 
-  private scheduledDeletion(): string | undefined {
-    const days = this.options.upload.scheduledDeletionDays
-    return days ? new Date(Date.now() + days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z') : undefined
-  }
-
-  private uploadExpiry(): string {
-    return new Date(Date.now() + this.options.upload.expiryMinutes * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')
-  }
-
   /**
-   * Creates a Cloudflare upload URL for a browser (or any client) and a document to track it.
-   * Pass `id` to replace the video of an existing document.
+   * Creates an upload for a browser (or any client) and a document to track it. Pass `id` to replace the
+   * video of an existing document (it keeps its provider). The result says how to send the file.
    */
   async createUpload(args: {
     data?: DocData
     filename?: string
     id?: number | string
     maxDurationSeconds?: number
+    /** The browser's origin, for providers that lock upload URLs to it. */
+    origin?: string
+    /** Provider id for new documents. Default: `defaultProvider`. */
+    provider?: string
     /** The current request (pass it inside hooks/endpoints to share the transaction). */
     req?: PayloadRequest
-    requireSignedURLs?: boolean
+    signedPlayback?: boolean
     size: number
   }): Promise<CreateUploadResult> {
     const { id, size } = args
     const req = await this.resolveReq(args.req)
     if (!Number.isFinite(size) || size <= 0) {
-      throw new Error('size must be a positive number of bytes')
+      throw httpError(400, 'size must be a positive number of bytes')
     }
     const existing = id !== undefined ? await this.findDoc(id, req) : undefined
-    const title = args.data?.title || docTitle(existing) || args.filename?.replace(/\.[^.]+$/, '') || 'Untitled video'
-    const requireSignedURLs =
-      args.requireSignedURLs ?? existing?.requireSignedURLs ?? this.options.upload.requireSignedURLs
-    const allowedOrigins = args.data?.allowedOrigins ?? existing?.allowedOrigins ?? this.options.upload.allowedOrigins
-    const maxDurationSeconds = Math.min(
-      args.maxDurationSeconds ?? this.options.upload.maxDurationSeconds,
-      this.options.upload.maxDurationSeconds,
-    )
-    const creator = this.creatorFor(req)
-    const expiry = this.uploadExpiry()
-
-    let uid: string
-    let uploadURL: string
-    let method: CreateUploadResult['method']
-    if (size > this.options.upload.directUploadMaxBytes) {
-      const tus = await this.client.createTusUpload({
-        allowedOrigins: allowedOrigins?.length ? allowedOrigins : undefined,
-        creator,
-        expiry,
-        maxDurationSeconds,
-        name: title,
-        requireSignedURLs,
-        scheduledDeletion: this.scheduledDeletion(),
-        thumbnailTimestampPct: this.options.upload.thumbnailTimestampPct,
-        uploadLength: size,
-        watermarkUID: this.options.upload.watermarkUID,
-      })
-      uid = tus.uid
-      uploadURL = tus.location
-      method = 'tus'
-    } else {
-      const direct = await this.client.createDirectUpload({
-        allowedOrigins: allowedOrigins?.length ? allowedOrigins : undefined,
-        creator,
-        expiry,
-        maxDurationSeconds,
-        meta: { name: title },
-        requireSignedURLs,
-        scheduledDeletion: this.scheduledDeletion(),
-        thumbnailTimestampPct: this.options.upload.thumbnailTimestampPct,
-        ...(this.options.upload.watermarkUID ? { watermark: { uid: this.options.upload.watermarkUID } } : {}),
-      })
-      uid = direct.uid
-      uploadURL = direct.uploadURL
-      method = 'post'
+    const existingProvider = existing && (existing.assetId || existing.uploadId) ? existing.provider : undefined
+    if (existingProvider && args.provider && args.provider !== existingProvider) {
+      throw httpError(400, `This video is stored on "${existingProvider}"; a replacement must use the same provider`)
     }
+    const provider = this.provider(existingProvider || args.provider)
+    const title = args.data?.title || docTitle(existing) || args.filename?.replace(/\.[^.]+$/, '') || 'Untitled video'
+    const signedPlayback = args.signedPlayback ?? existing?.signedPlayback ?? this.options.upload.signedPlayback
+    const allowedOrigins = args.data?.allowedOrigins ?? existing?.allowedOrigins ?? undefined
+    const thumbnailTime = args.data?.thumbnailTime ?? existing?.thumbnailTime ?? this.options.upload.thumbnailTime
+    const creator = this.creatorFor(req)
+
+    const upload = await provider.createDirectUpload({
+      allowedOrigins: allowedOrigins ?? undefined,
+      creator,
+      docId: existing?.id,
+      filename: args.filename,
+      maxDurationSeconds: args.maxDurationSeconds,
+      meta: args.data?.meta ?? existing?.meta ?? undefined,
+      origin: args.origin,
+      signedPlayback,
+      size,
+      thumbnailTime: thumbnailTime ?? undefined,
+      title,
+    })
+    const { ref } = upload
 
     const docData: DocData = {
       ...args.data,
       allowedOrigins: allowedOrigins ?? [],
-      cloudflare: null,
+      assetId: ref.assetId ?? null,
       creator: creator ?? null,
       duration: null,
-      encodingProgress: null,
       error: { code: null, message: null },
       height: null,
+      playbackId: ref.playbackId ?? null,
+      progress: null,
+      provider: provider.id,
+      providerData: null,
       readyAt: null,
       readyToStream: false,
-      requireSignedURLs,
+      signedPlayback,
       size,
-      status: 'pendingupload',
-      streamUID: uid,
+      status: 'waiting',
+      thumbnailTime: thumbnailTime ?? null,
       title,
       uploadedAt: null,
+      uploadId: ref.uploadId ?? null,
       width: null,
     }
 
-    let doc: CFStreamVideoDoc
+    let doc: VideoDoc
     try {
       if (existing) {
-        // Keep the previous video until the replacement is ready (deleted in applyVideo), so a
-        // cancelled/failed replacement upload never loses the original.
-        const replacedStreamUID =
-          existing.streamUID && existing.streamUID !== uid && existing.status === 'ready'
-            ? existing.streamUID
-            : (existing.replacedStreamUID ?? null)
-        if (existing.streamUID && existing.streamUID !== uid && existing.streamUID !== replacedStreamUID) {
+        // Keep the previous asset until the replacement is ready (deleted in applyAsset), so a
+        // cancelled or failed replacement upload never loses the original.
+        const previousId = existing.assetId
+        const changed = Boolean(previousId && previousId !== ref.assetId)
+        const replacedAssetId = changed && existing.status === 'ready' ? previousId! : (existing.replacedAssetId ?? null)
+        if (changed && previousId !== replacedAssetId) {
           // The previous upload never became ready – nothing worth keeping.
-          await this.client.deleteVideo(existing.streamUID).catch(() => undefined)
+          await provider.deleteAsset({ assetId: previousId }).catch(() => undefined)
+        } else if (!previousId && existing.uploadId && existing.uploadId !== ref.uploadId) {
+          // A previous upload that never produced an asset (two-step providers): cancel it.
+          await provider.deleteAsset({ uploadId: existing.uploadId }).catch(() => undefined)
         }
-        doc = await this.updateDocSilently(
-          existing.id,
-          { ...docData, captions: [], downloads: {}, replacedStreamUID },
-          req,
-        )
+        doc = await this.updateDocSilently(existing.id, { ...docData, captions: [], downloads: {}, replacedAssetId }, req)
       } else {
-        const previous = req.context[SKIP_SYNC_CONTEXT_KEY]
-        req.context[SKIP_SYNC_CONTEXT_KEY] = true
-        try {
-          doc = (await req.payload.create({
-            collection: this.collectionSlug as never,
-            context: { [SKIP_SYNC_CONTEXT_KEY]: true },
-            data: docData as never,
-            depth: 0,
-            overrideAccess: true,
-            req,
-          })) as unknown as CFStreamVideoDoc
-        } finally {
-          req.context[SKIP_SYNC_CONTEXT_KEY] = previous
-        }
+        doc = await this.createDocSilently(docData, req)
       }
     } catch (err) {
-      // Don't leave orphaned pending uploads around in Cloudflare
-      await this.client.deleteVideo(uid).catch(() => undefined)
+      // Don't leave orphaned pending uploads around at the provider.
+      if (ref.assetId || ref.uploadId) {
+        await provider.deleteAsset(ref).catch(() => undefined)
+      }
       throw err
     }
 
-    return {
-      id: doc.id,
-      method,
-      tusChunkSize: method === 'tus' ? this.options.upload.tusChunkSize : undefined,
-      uid,
-      uploadURL,
-    }
+    return { ...(ref.assetId ? { assetId: ref.assetId } : {}), id: doc.id, provider: provider.id, upload }
   }
 
-  /** Imports a video from a public URL (Cloudflare fetches it) and creates a document for it. */
+  /** Imports a video from a public URL (the provider fetches it) and creates a document for it. */
   async importFromUrl(args: {
     data?: DocData
+    provider?: string
     req?: PayloadRequest
-    requireSignedURLs?: boolean
+    signedPlayback?: boolean
     url: string
-  }): Promise<CFStreamVideoDoc> {
+  }): Promise<VideoDoc> {
     const req = await this.resolveReq(args.req)
     let parsed: URL
     try {
       parsed = new URL(args.url)
     } catch {
-      throw new Error('url must be a valid absolute URL')
+      throw httpError(400, 'url must be a valid absolute URL')
     }
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      throw new Error('url must use http or https')
+      throw httpError(400, 'url must use http or https')
     }
+    const provider = this.provider(args.provider)
+    this.providers.require(provider, 'importing videos from a URL', Boolean(provider.importFromUrl))
     const title =
       args.data?.title ||
       decodeURIComponent(parsed.pathname.split('/').pop() || '').replace(/\.[^.]+$/, '') ||
       'Imported video'
-    const requireSignedURLs = args.requireSignedURLs ?? this.options.upload.requireSignedURLs
-    const allowedOrigins = args.data?.allowedOrigins ?? this.options.upload.allowedOrigins
-    const video = await this.client.uploadFromUrl({
-      allowedOrigins: allowedOrigins.length ? allowedOrigins : undefined,
+    const signedPlayback = args.signedPlayback ?? this.options.upload.signedPlayback
+    const thumbnailTime = args.data?.thumbnailTime ?? this.options.upload.thumbnailTime
+    const asset = await provider.importFromUrl!({
+      allowedOrigins: args.data?.allowedOrigins ?? undefined,
       creator: this.creatorFor(req),
-      meta: { name: title },
-      requireSignedURLs,
-      scheduledDeletion: this.scheduledDeletion(),
-      thumbnailTimestampPct: this.options.upload.thumbnailTimestampPct,
+      meta: args.data?.meta ?? undefined,
+      signedPlayback,
+      thumbnailTime,
+      title,
       url: parsed.toString(),
-      ...(this.options.upload.watermarkUID ? { watermark: { uid: this.options.upload.watermarkUID } } : {}),
     })
-    this.learnCustomerCode(video)
-    return this.createDocForVideo(video, { ...args.data, title }, req)
+    return this.createDocForAsset(provider, asset, { ...args.data, thumbnailTime: thumbnailTime ?? null, title }, req)
   }
 
   /** Uploads a file from the server (Buffer/Uint8Array/Blob) and creates a document for it. */
@@ -391,51 +373,52 @@ export class CFStreamService {
     data?: DocData
     file: Blob | Uint8Array
     filename?: string
+    provider?: string
     req?: PayloadRequest
-    requireSignedURLs?: boolean
-  }): Promise<CFStreamVideoDoc> {
+    signedPlayback?: boolean
+  }): Promise<VideoDoc> {
     const req = await this.resolveReq(args.req)
+    const provider = this.provider(args.provider)
+    this.providers.require(provider, 'server-side uploads', Boolean(provider.uploadFile))
     const title = args.data?.title || args.filename?.replace(/\.[^.]+$/, '') || 'Untitled video'
-    const allowedOrigins = args.data?.allowedOrigins ?? this.options.upload.allowedOrigins
-    const video = await this.client.uploadFile(args.file, {
-      allowedOrigins: allowedOrigins.length ? allowedOrigins : undefined,
-      chunkSize: this.options.upload.tusChunkSize,
+    const thumbnailTime = args.data?.thumbnailTime ?? this.options.upload.thumbnailTime
+    const asset = await provider.uploadFile!({
+      allowedOrigins: args.data?.allowedOrigins ?? undefined,
       creator: this.creatorFor(req),
+      file: args.file,
       filename: args.filename,
-      maxDurationSeconds: this.options.upload.maxDurationSeconds,
-      meta: { name: title },
-      requireSignedURLs: args.requireSignedURLs ?? this.options.upload.requireSignedURLs,
-      scheduledDeletion: this.scheduledDeletion(),
-      thumbnailTimestampPct: this.options.upload.thumbnailTimestampPct,
+      meta: args.data?.meta ?? undefined,
+      signedPlayback: args.signedPlayback ?? this.options.upload.signedPlayback,
+      thumbnailTime,
+      title,
     })
-    this.learnCustomerCode(video)
-    return this.createDocForVideo(video, { ...args.data, title }, req)
+    return this.createDocForAsset(provider, asset, { ...args.data, thumbnailTime: thumbnailTime ?? null, title }, req)
   }
 
-  private async createDocForVideo(
-    video: StreamVideo,
+  private async createDocForAsset(
+    provider: VideoProvider,
+    asset: NeutralAsset,
     data: DocData,
     req: PayloadRequest,
-    { deleteVideoOnFailure = true } = {},
-  ): Promise<CFStreamVideoDoc> {
-    const previous = req.context[SKIP_SYNC_CONTEXT_KEY]
-    req.context[SKIP_SYNC_CONTEXT_KEY] = true
+    { deleteAssetOnFailure = true } = {},
+  ): Promise<VideoDoc> {
     try {
-      return (await req.payload.create({
-        collection: this.collectionSlug as never,
-        context: { [SKIP_SYNC_CONTEXT_KEY]: true },
-        data: { ...data, ...videoToDocData(video), title: data.title } as never,
-        depth: 0,
-        overrideAccess: true,
+      const fromAsset = assetToDocData(provider.id, asset)
+      return await this.createDocSilently(
+        {
+          ...data,
+          ...fromAsset,
+          // A requested poster position wins until it has been applied (see applyAsset).
+          thumbnailTime: data.thumbnailTime ?? fromAsset.thumbnailTime ?? null,
+          title: data.title,
+        },
         req,
-      })) as unknown as CFStreamVideoDoc
+      )
     } catch (err) {
-      if (deleteVideoOnFailure) {
-        await this.client.deleteVideo(video.uid).catch(() => undefined)
+      if (deleteAssetOnFailure) {
+        await provider.deleteAsset({ assetId: asset.assetId }).catch(() => undefined)
       }
       throw err
-    } finally {
-      req.context[SKIP_SYNC_CONTEXT_KEY] = previous
     }
   }
 
@@ -443,40 +426,110 @@ export class CFStreamService {
   // Sync
   // ---------------------------------------------------------------------------
 
-  /** Applies a Cloudflare video payload (from the API or a webhook) to its document. */
-  async applyVideo(video: StreamVideo, req: PayloadRequest, doc?: CFStreamVideoDoc | null): Promise<CFStreamVideoDoc | null> {
-    this.learnCustomerCode(video)
-    const target = doc ?? (await this.findDocByUID(video.uid, req))
+  /** Applies a provider asset (from the API or a webhook) to its document. */
+  async applyAsset(
+    providerOrId: string | VideoProvider,
+    assetArg: NeutralAsset,
+    req: PayloadRequest,
+    doc?: null | VideoDoc,
+    ref: ProviderRef = {},
+  ): Promise<null | VideoDoc> {
+    const provider = typeof providerOrId === 'string' ? this.provider(providerOrId) : providerOrId
+    let asset = assetArg
+    const target = doc ?? (await this.findDocByAsset(provider.id, { ...ref, assetId: asset.assetId }, req))
     if (!target) {
       return null
     }
-    const data = videoToDocData(video)
-    if (video.readyToStream && target.replacedStreamUID && target.replacedStreamUID !== video.uid) {
-      if (this.options.deleteFromCloudflare) {
-        await this.client.deleteVideo(target.replacedStreamUID).catch((err: unknown) => {
-          req.payload.logger.warn({ err, msg: `[payload-cf-stream] failed to delete replaced video ${target.replacedStreamUID}` })
+
+    // Providers that need the duration to place the poster (Cloudflare) get it once the video is ready.
+    const wanted = target.thumbnailTime
+    if (
+      asset.status === 'ready' &&
+      target.status !== 'ready' &&
+      provider.capabilities.thumbnailTime &&
+      typeof wanted === 'number' &&
+      (typeof asset.thumbnailTime !== 'number' || Math.abs(asset.thumbnailTime - wanted) > 0.05)
+    ) {
+      try {
+        asset = (await provider.updateAsset({ ...refOf(target), assetId: asset.assetId }, { thumbnailTime: wanted }, { duration: asset.duration })) ?? asset
+      } catch (err) {
+        req.payload.logger.warn({ err, msg: `[${PKG}] could not set the poster frame of ${asset.assetId}` })
+      }
+    }
+
+    const data = assetToDocData(provider.id, asset)
+    if (data.thumbnailTime === null && typeof wanted === 'number' && asset.status !== 'ready') {
+      // Not known until the video is ready: keep the requested position so it can be applied then.
+      delete data.thumbnailTime
+    }
+    if (target.uploadId && !target.assetId) {
+      data.uploadId = target.uploadId
+    }
+    if (asset.readyToStream && target.replacedAssetId && target.replacedAssetId !== asset.assetId) {
+      if (this.options.deleteFromProvider) {
+        await provider.deleteAsset({ assetId: target.replacedAssetId }).catch((err: unknown) => {
+          req.payload.logger.warn({ err, msg: `[${PKG}] failed to delete replaced video ${target.replacedAssetId}` })
         })
       }
-      data.replacedStreamUID = null
+      data.replacedAssetId = null
     }
     return this.updateDocSilently(target.id, data, req)
   }
 
-  /** Re-fetches a video from Cloudflare and updates its document. */
-  async sync(id: number | string, reqArg?: PayloadRequest): Promise<CFStreamVideoDoc> {
+  /**
+   * Fetches a document's asset, resolving a pending upload first (Mux). Resolves `undefined` while
+   * the upload has no asset yet and `null` when the asset (or upload) no longer exists.
+   */
+  private async fetchAsset(provider: VideoProvider, doc: VideoDoc, req: PayloadRequest): Promise<NeutralAsset | null | undefined> {
+    let ref = refOf(doc)
+    if (!ref.assetId && ref.uploadId && provider.resolveUpload) {
+      const resolved = await provider.resolveUpload(ref.uploadId)
+      if (!resolved) {
+        return null
+      }
+      const { error, ...resolvedRef } = resolved
+      ref = { ...ref, ...resolvedRef }
+      if (!ref.assetId) {
+        await this.updateDocSilently(
+          doc.id,
+          {
+            lastSyncedAt: new Date().toISOString(),
+            // The upload will never become a video (cancelled, expired, failed).
+            ...(error ? { error: { code: error.code, message: error.message }, readyToStream: false, status: 'error' as const } : {}),
+          },
+          req,
+        )
+        return undefined
+      }
+    }
+    if (!ref.assetId) {
+      return undefined
+    }
+    return provider.getAsset(ref)
+  }
+
+  /** Re-fetches a video from its provider and updates its document. */
+  async sync(id: number | string, reqArg?: PayloadRequest): Promise<VideoDoc> {
     const req = await this.resolveReq(reqArg)
     const doc = await this.findDoc(id, req)
-    if (!doc.streamUID) {
+    if (!doc.assetId && !doc.uploadId) {
       return doc
     }
-    const video = await this.client.getVideo(doc.streamUID)
-    return (await this.applyVideo(video, req, doc)) ?? doc
+    const provider = this.providerFor(doc)
+    const asset = await this.fetchAsset(provider, doc, req)
+    if (asset === null) {
+      throw httpError(404, `The video no longer exists on ${provider.label}`)
+    }
+    if (!asset) {
+      return this.findDoc(id, req)
+    }
+    return (await this.applyAsset(provider, asset, req, doc)) ?? doc
   }
 
   /**
    * Refreshes documents whose video is still processing (not `ready`/`error`), oldest update first.
-   * Lets documents settle without webhooks. Videos that no longer exist on Cloudflare (e.g. an upload
-   * URL that expired unused) are marked as `error` with code `notFound`.
+   * Lets documents settle without webhooks. Videos that no longer exist at their provider (e.g. an
+   * upload URL that expired unused) are marked as `error` with code `notFound`.
    */
   async syncPending({
     limit = 50,
@@ -499,102 +552,147 @@ export class CFStreamService {
       sort: 'updatedAt',
       where: {
         and: [
-          { streamUID: { exists: true } },
-          { or: [{ status: { not_in: ['ready', 'error'] } }, { status: { exists: false } }] },
+          { or: [{ assetId: { exists: true } }, { uploadId: { exists: true } }] },
+          { or: [{ status: { not_in: [...SETTLED_STATUSES] } }, { status: { exists: false } }] },
           ...(where ? [where] : []),
         ],
       },
     })
     const result: SyncPendingResult = { checked: 0, failed: 0, missing: 0 }
-    for (const doc of docs as unknown as CFStreamVideoDoc[]) {
-      if (!doc.streamUID) {
+    for (const doc of docs as unknown as VideoDoc[]) {
+      if (!doc.assetId && !doc.uploadId) {
         continue
       }
       result.checked++
       try {
-        const video = await this.client.getVideo(doc.streamUID)
-        await this.applyVideo(video, req, doc)
-      } catch (err) {
-        if (err instanceof CloudflareStreamError && err.isNotFound) {
+        const provider = this.providerFor(doc)
+        const asset = await this.fetchAsset(provider, doc, req)
+        if (asset === null) {
           result.missing++
           await this.updateDocSilently(
             doc.id,
             {
-              error: { code: 'notFound', message: 'The video no longer exists on Cloudflare Stream' },
+              error: { code: 'notFound', message: `The video no longer exists on ${provider.label}` },
               lastSyncedAt: new Date().toISOString(),
               readyToStream: false,
               status: 'error',
             },
             req,
           )
-        } else {
-          result.failed++
-          req.payload.logger.warn({ err, msg: `[payload-cf-stream] failed to sync video ${doc.streamUID}` })
+        } else if (asset) {
+          await this.applyAsset(provider, asset, req, doc)
         }
+      } catch (err) {
+        result.failed++
+        req.payload.logger.warn({ err, msg: `[${PKG}] failed to sync video ${doc.assetId ?? doc.uploadId}` })
       }
     }
     return result
   }
 
   /**
-   * Creates documents for videos that already exist in the Cloudflare account but aren't tracked yet
-   * (e.g. when adopting an existing account). Existing documents are left untouched.
+   * Creates documents for assets that already exist at a provider but aren't tracked yet (e.g. when
+   * adopting an existing account). Existing documents are left untouched.
    */
   async adoptExisting({
     creator,
+    provider: providerId,
     req: reqArg,
-  }: { creator?: string; req?: PayloadRequest } = {}): Promise<AdoptExistingResult> {
+  }: { creator?: string; provider?: string; req?: PayloadRequest } = {}): Promise<AdoptExistingResult> {
     const req = await this.resolveReq(reqArg)
+    const provider = this.provider(providerId)
+    this.providers.require(provider, 'listing existing videos', Boolean(provider.listAssets))
     const result: AdoptExistingResult = { created: 0, skipped: 0 }
-    const pageSize = 1000
-    let before: string | undefined
+    let cursor: string | undefined
     for (;;) {
-      const page = await this.client.listVideos({ before, creator, limit: pageSize })
-      for (const video of page) {
-        if (await this.findDocByUID(video.uid, req)) {
+      const page = await provider.listAssets!({ creator, cursor })
+      for (const asset of page.assets) {
+        if (await this.findDocByAsset(provider.id, { assetId: asset.assetId }, req)) {
           result.skipped++
           continue
         }
-        this.learnCustomerCode(video)
-        const name = typeof video.meta?.name === 'string' ? video.meta.name : undefined
-        await this.createDocForVideo(video, { title: name || video.uid }, req, { deleteVideoOnFailure: false })
+        await this.createDocForAsset(provider, asset, { title: asset.title || asset.assetId }, req, { deleteAssetOnFailure: false })
         result.created++
       }
-      const last = page.at(-1)?.created
-      if (page.length < pageSize || !last || last === before) {
+      if (!page.next || page.next === cursor) {
         return result
       }
-      before = last
+      cursor = page.next
     }
   }
 
-  /** Pushes editable settings from a document to Cloudflare. */
-  async pushSettings(doc: CFStreamVideoDoc, previousDoc?: CFStreamVideoDoc): Promise<StreamVideo | null> {
-    if (!doc.streamUID) {
+  /** Pushes editable settings from a document to its provider. */
+  async pushSettings(doc: VideoDoc, previousDoc?: VideoDoc): Promise<NeutralAsset | null> {
+    if (!doc.assetId) {
       return null
     }
-    const settings: Record<string, unknown> = {}
-    const changed = <K extends keyof CFStreamVideoDoc>(key: K) =>
+    const provider = this.providerFor(doc)
+    const caps = provider.capabilities
+    const changed = <K extends keyof VideoDoc>(key: K) =>
       JSON.stringify(doc[key] ?? null) !== JSON.stringify(previousDoc?.[key] ?? null)
-
-    if (changed('requireSignedURLs')) {
-      settings.requireSignedURLs = Boolean(doc.requireSignedURLs)
+    const patch: Parameters<VideoProvider['updateAsset']>[1] = {}
+    if (caps.signedPlayback === 'video' && changed('signedPlayback')) {
+      patch.signedPlayback = Boolean(doc.signedPlayback)
     }
-    if (changed('allowedOrigins')) {
-      settings.allowedOrigins = doc.allowedOrigins ?? []
+    if (caps.allowedOrigins && changed('allowedOrigins')) {
+      patch.allowedOrigins = doc.allowedOrigins ?? []
     }
-    if (changed('thumbnailTimestampPct') && typeof doc.thumbnailTimestampPct === 'number') {
-      settings.thumbnailTimestampPct = doc.thumbnailTimestampPct
+    if (caps.thumbnailTime && changed('thumbnailTime') && typeof doc.thumbnailTime === 'number') {
+      patch.thumbnailTime = doc.thumbnailTime
     }
     if (changed('title') || changed('meta')) {
-      settings.meta = { ...(doc.meta ?? {}), name: doc.title ?? undefined }
+      patch.meta = doc.meta ?? {}
+      patch.title = doc.title ?? undefined
     }
-    if (!Object.keys(settings).length) {
+    if (!Object.keys(patch).length) {
       return null
     }
-    const video = await this.client.updateVideo(doc.streamUID, settings)
-    this.learnCustomerCode(video)
-    return video
+    return provider.updateAsset(refOf(doc), patch, { duration: doc.duration })
+  }
+
+  /** Handles a provider webhook: verifies it and applies its events. */
+  async handleWebhook(
+    providerId: string,
+    input: { headers: Headers; rawBody: string },
+    req: PayloadRequest,
+  ): Promise<{ matched: boolean }> {
+    if (!this.providers.has(providerId)) {
+      throw httpError(404, `Unknown video provider "${providerId}"`)
+    }
+    const provider = this.provider(providerId)
+    this.providers.require(provider, 'webhooks', provider.capabilities.webhooks)
+    if (!provider.webhook) {
+      throw httpError(404, 'Webhook endpoint is not configured')
+    }
+    const result = await provider.webhook.handle(input)
+    if (!result.ok) {
+      req.payload.logger.warn(`[${PKG}] rejected ${provider.id} webhook: ${result.reason}`)
+      throw httpError(result.status, result.status === 401 ? 'Invalid webhook signature' : result.reason)
+    }
+    let matched = false
+    const seen = this.seenWebhookEvents.get(provider.id) ?? new Set<string>()
+    this.seenWebhookEvents.set(provider.id, seen)
+    for (const event of result.events) {
+      if (event.eventId) {
+        if (seen.has(event.eventId)) {
+          continue
+        }
+        seen.add(event.eventId)
+        if (seen.size > WEBHOOK_DEDUPE_SIZE) {
+          seen.delete(seen.values().next().value!)
+        }
+      }
+      const doc = await this.findDocByAsset(provider.id, event.ref, req)
+      if (!doc) {
+        continue
+      }
+      matched = true
+      const asset = event.asset ?? (await this.fetchAsset(provider, { ...doc, ...refOf({ ...doc, ...event.ref }) }, req))
+      if (asset) {
+        await this.applyAsset(provider, asset, req, doc, event.ref)
+      }
+    }
+    return { matched }
   }
 
   // ---------------------------------------------------------------------------
@@ -603,43 +701,13 @@ export class CFStreamService {
 
   /**
    * Default lifetime of a playback token for a video, in seconds: `playback.expiresIn`, extended to
-   * outlast the video when `playback.coverDuration` is on (capped at Cloudflare's 24-hour maximum).
+   * outlast the video when `playback.coverDuration` is on (capped at the providers' maximum).
    */
-  tokenLifetime(doc: Pick<CFStreamVideoDoc, 'duration'>): number {
-    const { coverDuration, expiresIn } = this.options.playback
+  tokenLifetime(doc: Pick<VideoDoc, 'duration'>): number {
+    const { coverDuration, expiresIn, maxTokenTtlSeconds } = this.options.playback
     const duration = typeof doc.duration === 'number' && doc.duration > 0 ? doc.duration : 0
     const covering = coverDuration && duration ? Math.ceil(duration * coverDuration.factor + coverDuration.marginSeconds) : 0
-    return Math.min(Math.max(expiresIn, covering), MAX_TOKEN_TTL_SECONDS)
-  }
-
-  /** Creates a signed playback token (self-signed when a signing key is configured). */
-  async signToken(
-    uid: string,
-    opts: { accessRules?: StreamAccessRule[]; downloadable?: boolean; expiresIn?: number } = {},
-  ): Promise<{ expiresAt: string; token: string }> {
-    const expiresIn = Math.min(opts.expiresIn ?? this.options.playback.expiresIn, MAX_TOKEN_TTL_SECONDS)
-    const accessRules = opts.accessRules ?? this.options.playback.accessRules
-    const now = Math.floor(Date.now() / 1000)
-    const expiresAt = new Date((now + expiresIn) * 1000).toISOString()
-    if (this.options.signingKey) {
-      const { jwk, keyId, pem } = this.options.signingKey
-      const token = signStreamToken({
-        accessRules,
-        downloadable: opts.downloadable,
-        expiresIn,
-        keyId,
-        now,
-        videoUID: uid,
-        ...(pem ? { pem } : { jwk: jwk! }),
-      })
-      return { expiresAt, token }
-    }
-    const token = await this.client.createToken(uid, {
-      accessRules,
-      downloadable: opts.downloadable,
-      exp: now + expiresIn,
-    })
-    return { expiresAt, token }
+    return Math.min(Math.max(expiresIn, covering), maxTokenTtlSeconds)
   }
 
   /**
@@ -647,55 +715,37 @@ export class CFStreamService {
    * (the default), otherwise `urls` is null.
    */
   async getPlayback(
-    doc: CFStreamVideoDoc,
+    doc: VideoDoc,
     opts: {
-      accessRules?: StreamAccessRule[]
       downloadable?: boolean
       expiresIn?: number
-      /** Only self-sign (never call Cloudflare's rate-limited /token endpoint). */
+      /** Only sign locally (never call a provider's signing API, e.g. Cloudflare's rate-limited /token). */
       localSigningOnly?: boolean
+      /** Provider-specific signing options, e.g. Cloudflare `accessRules`. */
+      providerOptions?: Record<string, unknown>
       sign?: boolean
     } = {},
-  ): Promise<CFStreamPlayback> {
-    if (!doc.streamUID) {
-      throw new Error('This video has not been uploaded yet')
+  ): Promise<VideoPlayback> {
+    if (!doc.assetId) {
+      throw httpError(409, 'This video has not been uploaded yet')
     }
-    const base: Omit<CFStreamPlayback, 'signed' | 'urls'> = {
-      readyToStream: Boolean(doc.readyToStream),
-      requiresSignedURLs: Boolean(doc.requireSignedURLs),
-      status: doc.status ?? null,
-      uid: doc.streamUID,
-    }
-    const code = await this.getCustomerCode(doc)
-    const mp4Ready = doc.downloads?.mp4 === 'ready'
-
-    if (!doc.requireSignedURLs) {
-      const urls = buildPlaybackUrls(code, doc.streamUID, {
-        iframe: this.options.playback.iframe,
-        thumbnail: this.options.playback.thumbnail,
-      })
-      return { ...base, signed: false, urls: { ...urls, ...(mp4Ready ? { downloadMp4: downloadUrl(code, doc.streamUID) } : {}) } }
-    }
-
-    const canSign = opts.sign !== false && (!opts.localSigningOnly || Boolean(this.options.signingKey))
-    if (!canSign) {
-      return { ...base, signed: false, urls: null }
-    }
-    const { expiresAt, token } = await this.signToken(doc.streamUID, {
-      accessRules: opts.accessRules,
-      downloadable: opts.downloadable ?? mp4Ready,
-      expiresIn: opts.expiresIn ?? this.tokenLifetime(doc),
-    })
-    const urls = buildPlaybackUrls(code, token, {
-      iframe: this.options.playback.iframe,
-      thumbnail: this.options.playback.thumbnail,
+    const provider = this.providerFor(doc)
+    const maxTtl = provider.maxTokenTtlSeconds ?? this.options.playback.maxTokenTtlSeconds
+    const result = await provider.playback(storedAsset(doc), {
+      allowNetwork: !opts.localSigningOnly,
+      downloadable: opts.downloadable,
+      expiresIn: Math.min(opts.expiresIn ?? this.tokenLifetime(doc), maxTtl),
+      providerOptions: opts.providerOptions,
+      sign: opts.sign !== false,
     })
     return {
-      ...base,
-      expiresAt,
-      signed: true,
-      token,
-      urls: { ...urls, ...(mp4Ready ? { downloadMp4: downloadUrl(code, token) } : {}) },
+      assetId: doc.assetId,
+      ...(doc.playbackId ? { playbackId: doc.playbackId } : {}),
+      provider: provider.id,
+      readyToStream: Boolean(doc.readyToStream),
+      signedPlayback: Boolean(doc.signedPlayback),
+      status: doc.status ?? null,
+      ...result,
     }
   }
 
@@ -703,8 +753,13 @@ export class CFStreamService {
   // Captions & downloads
   // ---------------------------------------------------------------------------
 
-  async syncCaptions(doc: CFStreamVideoDoc, req: PayloadRequest): Promise<StreamCaption[]> {
-    const captions = await this.client.listCaptions(doc.streamUID!)
+  private captionsOf(doc: VideoDoc): NonNullable<VideoProvider['captions']> {
+    const provider = this.providerFor(doc)
+    this.providers.require(provider, 'captions', Boolean(provider.captions))
+    return provider.captions!
+  }
+
+  private async storeCaptions(doc: VideoDoc, captions: CaptionTrack[], req: PayloadRequest): Promise<CaptionTrack[]> {
     await this.updateDocSilently(
       doc.id,
       {
@@ -720,34 +775,118 @@ export class CFStreamService {
     return captions
   }
 
-  async syncDownloads(doc: CFStreamVideoDoc, req: PayloadRequest, downloads?: StreamDownloads): Promise<StreamDownloads> {
-    let current = downloads ?? (await this.client.getDownloads(doc.streamUID!))
-    if (downloads) {
-      // POST responses only include the created type – merge with the full state.
-      current = { ...(await this.client.getDownloads(doc.streamUID!).catch(() => ({}))), ...downloads }
+  /** Lists a video's caption tracks and mirrors them onto its document. */
+  async syncCaptions(doc: VideoDoc, req: PayloadRequest): Promise<CaptionTrack[]> {
+    return this.storeCaptions(doc, await this.captionsOf(doc).list(refOf(doc)), req)
+  }
+
+  /** Uploads a WebVTT track. Resolves the new track and the video's full list. */
+  async uploadCaption(
+    doc: VideoDoc,
+    language: string,
+    vtt: Blob | string,
+    req: PayloadRequest,
+  ): Promise<{ caption: CaptionTrack; captions: CaptionTrack[] }> {
+    const captions = this.captionsOf(doc)
+    this.providers.require(this.providerFor(doc), 'uploading caption files', Boolean(captions.upload))
+    const caption = await captions.upload!(refOf(doc), language, vtt, {
+      publicUrl: () => this.publishCaptionSource(language, vtt, req),
+    })
+    return { caption, captions: await this.syncCaptions(doc, req) }
+  }
+
+  /**
+   * Stores a caption file in Payload's KV store and returns a signed URL that serves it without a
+   * session until it expires (`GET /api/<collection>/caption-source/<id>.vtt`). For providers that
+   * import captions from a URL (Mux).
+   */
+  async publishCaptionSource(language: string, vtt: Blob | string, req: PayloadRequest): Promise<string> {
+    const base = req.payload.config.serverURL || (req.url ? new URL(req.url).origin : '')
+    if (!/^https?:\/\//.test(base)) {
+      throw httpError(500, `[${PKG}] set \`serverURL\` in your Payload config: the provider fetches caption files from it`)
     }
+    const kv = req.payload.kv
+    const now = Math.floor(Date.now() / 1000)
+    // Drop expired files first, so the store doesn't grow.
+    for (const key of (await kv.keys()).filter((k) => k.startsWith(CAPTION_SOURCE_KV_PREFIX))) {
+      const entry = await kv.get<CaptionSourceEntry>(key).catch(() => null)
+      if (!entry || entry.expires < now) {
+        await kv.delete(key).catch(() => undefined)
+      }
+    }
+    const id = randomBytes(16).toString('hex')
+    const expires = now + CAPTION_SOURCE_TTL_SECONDS
+    const text = typeof vtt === 'string' ? vtt : await vtt.text()
+    await kv.set(CAPTION_SOURCE_KV_PREFIX + id, { expires, language, text } satisfies CaptionSourceEntry)
+    const sig = captionSourceSignature(req.payload.secret, id, expires)
+    const api = req.payload.config.routes?.api ?? '/api'
+    return `${base.replace(/\/+$/, '')}${api}/${this.collectionSlug}/caption-source/${id}.vtt?expires=${expires}&sig=${sig}`
+  }
+
+  /** The caption file behind a signed caption-source URL, or null when the signature or expiry is wrong. */
+  async readCaptionSource(
+    args: { expires: string | undefined; id: string; sig: string | undefined },
+    req: PayloadRequest,
+  ): Promise<null | string> {
+    const expires = Number(args.expires)
+    if (!/^[a-f0-9]{32}$/.test(args.id) || !Number.isInteger(expires) || expires < Math.floor(Date.now() / 1000) || !args.sig) {
+      return null
+    }
+    const expected = Buffer.from(captionSourceSignature(req.payload.secret, args.id, expires))
+    const given = Buffer.from(args.sig)
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return null
+    }
+    const entry = await req.payload.kv.get<CaptionSourceEntry>(CAPTION_SOURCE_KV_PREFIX + args.id)
+    return entry && entry.expires === expires ? entry.text : null
+  }
+
+  /** Starts automatic caption generation. Resolves the new track and the video's full list. */
+  async generateCaption(doc: VideoDoc, language: string, req: PayloadRequest): Promise<{ caption: CaptionTrack; captions: CaptionTrack[] }> {
+    const captions = this.captionsOf(doc)
+    this.providers.require(this.providerFor(doc), 'generating captions', Boolean(captions.generate))
+    const caption = await captions.generate!(refOf(doc), language)
+    return { caption, captions: await this.syncCaptions(doc, req) }
+  }
+
+  async deleteCaption(doc: VideoDoc, language: string, req: PayloadRequest): Promise<CaptionTrack[]> {
+    await this.captionsOf(doc).remove(refOf(doc), language)
+    return this.syncCaptions(doc, req)
+  }
+
+  private downloadsOf(doc: VideoDoc): NonNullable<VideoProvider['downloads']> {
+    const provider = this.providerFor(doc)
+    this.providers.require(provider, 'managing downloads', Boolean(provider.downloads))
+    return provider.downloads!
+  }
+
+  private async storeDownloads(doc: VideoDoc, downloads: Downloads, req: PayloadRequest): Promise<Downloads> {
     await this.updateDocSilently(
       doc.id,
       {
         downloads: {
-          audio: current.audio?.status ?? null,
-          audioPercent: current.audio?.percentComplete ?? null,
-          mp4: current.default?.status ?? null,
-          mp4Percent: current.default?.percentComplete ?? null,
+          audio: downloads.audio?.status ?? null,
+          audioPercent: downloads.audio?.percent ?? null,
+          mp4: downloads.default?.status ?? null,
+          mp4Percent: downloads.default?.percent ?? null,
         },
       },
       req,
     )
-    return current
+    return downloads
   }
 
-  async createDownload(doc: CFStreamVideoDoc, type: StreamDownloadType, req: PayloadRequest): Promise<StreamDownloads> {
-    const created = await this.client.createDownload(doc.streamUID!, type)
-    return this.syncDownloads(doc, req, created)
+  /** Reads a video's downloads and mirrors their state onto its document. */
+  async syncDownloads(doc: VideoDoc, req: PayloadRequest): Promise<Downloads> {
+    return this.storeDownloads(doc, await this.downloadsOf(doc).list(refOf(doc)), req)
   }
 
-  async deleteDownload(doc: CFStreamVideoDoc, type: StreamDownloadType, req: PayloadRequest): Promise<StreamDownloads> {
-    await this.client.deleteDownload(doc.streamUID!, type)
+  async createDownload(doc: VideoDoc, type: DownloadType, req: PayloadRequest): Promise<Downloads> {
+    return this.storeDownloads(doc, await this.downloadsOf(doc).create(refOf(doc), type), req)
+  }
+
+  async deleteDownload(doc: VideoDoc, type: DownloadType, req: PayloadRequest): Promise<Downloads> {
+    await this.downloadsOf(doc).remove(refOf(doc), type)
     return this.syncDownloads(doc, req)
   }
 
@@ -755,7 +894,7 @@ export class CFStreamService {
   // Access helpers
   // ---------------------------------------------------------------------------
 
-  async checkExtraAccess(fn: CFStreamAccess | undefined, req: PayloadRequest, doc?: CFStreamVideoDoc): Promise<boolean> {
+  async checkExtraAccess(fn: undefined | VideoAccess, req: PayloadRequest, doc?: VideoDoc): Promise<boolean> {
     if (!fn) {
       return true
     }
@@ -764,14 +903,13 @@ export class CFStreamService {
 }
 
 /** Returns the plugin's server-side API for a Payload instance. */
-export const getCFStream = (payload: Payload): CFStreamService => {
-  // (attach lazily so `req` can be omitted even if onInit ordering differs)
+export const getVideo = (payload: Payload): VideoService => {
   const service = (payload.config.custom as Record<string, unknown> | undefined)?.[SERVICE_KEY]
   // Duck-typed (not instanceof) so it survives duplicated module instances in bundlers.
-  if (!service || typeof service !== 'object' || typeof (service as CFStreamService).getPlayback !== 'function') {
-    throw new Error('[payload-cf-stream] plugin is not installed (or is disabled) on this Payload config')
+  if (!service || typeof service !== 'object' || typeof (service as VideoService).getPlayback !== 'function') {
+    throw new Error(`[${PKG}] plugin is not installed (or is disabled) on this Payload config`)
   }
-  const typed = service as CFStreamService
+  const typed = service as VideoService
   typed.attach(payload)
   return typed
 }

@@ -10,8 +10,13 @@ type Caption = { generated?: boolean | null; label?: null | string; language: st
 
 const LANGUAGE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
 
-/** Lists, uploads (.vtt), AI-generates and deletes caption tracks. */
-export const CaptionsManager: React.FC<{ api: PluginApi; id: number | string }> = ({ id, api }) => {
+/** Lists, uploads (.vtt), AI-generates and deletes caption tracks (as far as the provider supports). */
+export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; canUpload?: boolean; id: number | string }> = ({
+  id,
+  api,
+  canGenerate = true,
+  canUpload = true,
+}) => {
   const [captions, setCaptions] = useState<Caption[] | null>(null)
   const [language, setLanguage] = useState('en')
   const [busy, setBusy] = useState(false)
@@ -39,7 +44,7 @@ export const CaptionsManager: React.FC<{ api: PluginApi; id: number | string }> 
 
   // Poll while auto-generated captions are in progress.
   useEffect(() => {
-    if (!captions?.some((c) => c.status === 'inprogress')) {
+    if (!captions?.some((c) => c.status === 'processing')) {
       return
     }
     const t = setTimeout(() => void load(), 3000)
@@ -62,7 +67,7 @@ export const CaptionsManager: React.FC<{ api: PluginApi; id: number | string }> 
   const validLanguage = LANGUAGE_RE.test(language)
 
   return (
-    <div data-testid="cf-stream-captions" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div data-testid="video-captions" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <h4 style={styles.heading}>Captions</h4>
       {captions === null ? (
         <span style={styles.muted}>Loading…</span>
@@ -78,7 +83,7 @@ export const CaptionsManager: React.FC<{ api: PluginApi; id: number | string }> 
                   {c.generated ? ' (AI)' : ''}
                 </td>
                 <td style={styles.td}>
-                  <span style={styles.badge(statusTone(c.status === 'inprogress' ? 'queued' : c.status))}>{c.status ?? 'ready'}</span>
+                  <span style={styles.badge(statusTone(c.status === 'processing' ? 'queued' : c.status))}>{c.status ?? 'ready'}</span>
                 </td>
                 <td style={{ ...styles.td, textAlign: 'right' }}>
                   <button
@@ -98,32 +103,36 @@ export const CaptionsManager: React.FC<{ api: PluginApi; id: number | string }> 
       <div style={styles.actions}>
         <input
           aria-label="Caption language (BCP 47)"
-          data-testid="cf-stream-caption-language"
+          data-testid="video-caption-language"
           onChange={(e) => setLanguage(e.target.value.trim())}
           placeholder="en"
           style={{ ...styles.input, width: 90 }}
           value={language}
         />
-        <button
-          data-testid="cf-stream-caption-upload"
-          disabled={busy || !validLanguage}
-          onClick={() => fileRef.current?.click()}
-          style={styles.button}
-          type="button"
-        >
-          Upload .vtt
-        </button>
-        <button
-          disabled={busy || !validLanguage}
-          onClick={() => void run(() => api.generateCaption(id, language))}
-          style={styles.button}
-          type="button"
-        >
-          Generate with AI
-        </button>
+        {canUpload && (
+          <button
+            data-testid="video-caption-upload"
+            disabled={busy || !validLanguage}
+            onClick={() => fileRef.current?.click()}
+            style={styles.button}
+            type="button"
+          >
+            Upload .vtt
+          </button>
+        )}
+        {canGenerate && (
+          <button
+            disabled={busy || !validLanguage}
+            onClick={() => void run(() => api.generateCaption(id, language))}
+            style={styles.button}
+            type="button"
+          >
+            Generate with AI
+          </button>
+        )}
         <input
           accept=".vtt,text/vtt"
-          data-testid="cf-stream-caption-file"
+          data-testid="video-caption-file"
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0]

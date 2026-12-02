@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 
-import type { VideoBlockProps } from './StreamVideo.js'
+import type { VideoBlockProps } from './Video.js'
 
 import { DEFAULT_VIDEO_BLOCK_SLUG } from './constants.js'
-import { VideoBlock } from './StreamVideo.js'
+import { VideoBlock } from './Video.js'
 
-export type CFStreamJSXConvertersArgs = {
-  /** Block slug if you changed it in `cfStreamVideoBlock({ slug })`. Default `cfStreamVideo`. */
+export type VideoJSXConvertersArgs = {
+  /** Block slug if you changed it in `videoBlock({ slug })`. Default `video`. */
   slug?: string
 } & Omit<VideoBlockProps, 'block'>
 
@@ -16,16 +16,16 @@ export type CFStreamJSXConvertersArgs = {
  * ```tsx
  * <RichText data={post.content} converters={({ defaultConverters }) => ({
  *   ...defaultConverters,
- *   blocks: { ...defaultConverters.blocks, ...cfStreamJSXConverters({ player: MyPlayer }).blocks },
+ *   blocks: { ...defaultConverters.blocks, ...videoJSXConverters({ player: MyPlayer }).blocks },
  * })} />
  * ```
  *
  * Typed loosely so it works with the converter types of every Payload version.
  */
-export const cfStreamJSXConverters = ({
+export const videoJSXConverters = ({
   slug = DEFAULT_VIDEO_BLOCK_SLUG,
   ...props
-}: CFStreamJSXConvertersArgs = {}): { blocks: Record<string, (args: { node: { fields?: unknown } }) => ReactNode> } => ({
+}: VideoJSXConvertersArgs = {}): { blocks: Record<string, (args: { node: { fields?: unknown } }) => ReactNode> } => ({
   blocks: {
     [slug]: ({ node }) => <VideoBlock {...props} block={node.fields} />,
   },

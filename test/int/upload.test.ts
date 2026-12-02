@@ -1,19 +1,16 @@
-import * as tus from 'tus-js-client'
+/**
+ * Uploads, imports, replacement and manual sync through the REST API, for any provider.
+ * Protocol details (upload URLs, tus) are covered per provider, e.g. in cloudflare/upload.test.ts.
+ */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { setupTestPayload, type TestContext, USERS, waitFor } from '../helpers/payload.js'
+import { assetOf, CAPABILITIES, getDoc, pendingId, setupTestPayload, SLUG, type TestContext, USERS, waitFor } from '../helpers/payload.js'
 
-const SLUG = 'cf-stream-videos'
 let ctx: TestContext
 let allowUpload = true
 
 beforeAll(async () => {
-  ctx = await setupTestPayload({
-    pluginOptions: {
-      access: { upload: () => allowUpload },
-      upload: { directUploadMaxBytes: 1024 * 1024, maxDurationSeconds: 600, tusChunkSize: 5 * 1024 * 1024 },
-    },
-  })
+  ctx = await setupTestPayload({ pluginOptions: { access: { upload: () => allowUpload } } })
 })
 afterAll(async () => {
   await ctx?.cleanup()
@@ -22,32 +19,39 @@ beforeEach(() => {
   allowUpload = true
 })
 
+type UploadBody = { assetId?: string; id: number | string; provider: string; upload: { protocol: string; ref: { assetId?: string; uploadId?: string } } }
+
 const uploadJson = async (body: object, as: 'admin' | 'editor' | 'viewer' | undefined = 'editor') => {
   const res = await ctx.api('POST', `/${SLUG}/upload`, { as, body })
-  return { body: (await res.json()) as Record<string, any>, res }
+  return { body: (await res.json()) as Record<string, any> & UploadBody, res }
+}
+
+/** Finishes an upload, marks its asset ready at the provider and syncs its document. */
+const settle = async (body: UploadBody) => {
+  const { assetId } = ctx.fake.simulateUpload(body.upload.ref)
+  ctx.fake.setStatus(assetId, 'ready')
+  const res = await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })
+  return ((await res.json()) as { doc: Record<string, any> }).doc
 }
 
 describe('POST /upload (direct creator uploads)', () => {
-  it('creates a basic upload + pending document for small files', async () => {
+  it('creates an upload and a waiting document', async () => {
     const { body, res } = await uploadJson({ filename: 'Holiday clip.mp4', size: 1000 })
     expect(res.status).toBe(201)
-    expect(body).toMatchObject({ method: 'post' })
-    expect(body.uploadURL).toBe(`${ctx.fake.url}/upload/${body.uid}`)
+    expect(body.provider).toBe(ctx.providerId)
+    expect(CAPABILITIES.uploadProtocols).toContain(body.upload.protocol)
+    expect(body.upload.ref.assetId ?? null).toBe(body.assetId ?? null)
 
-    const doc = await ctx.payload.findByID({ id: body.id, collection: SLUG, overrideAccess: true })
+    const doc = await getDoc(ctx, body.id)
     expect(doc).toMatchObject({
+      provider: ctx.providerId,
       readyToStream: false,
-      requireSignedURLs: false,
+      signedPlayback: false,
       size: 1000,
-      status: 'pendingupload',
-      streamUID: body.uid,
+      status: 'waiting',
       title: 'Holiday clip',
     })
-
-    const video = ctx.fake.videos.get(body.uid)!
-    expect(video.maxDurationSeconds).toBe(600)
-    expect(video.meta).toEqual({ name: 'Holiday clip' })
-    expect(video.uploadExpiry).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+    expect(doc.assetId ?? doc.uploadId).toBeTruthy()
   })
 
   it('stores the uploading user as creator', async () => {
@@ -57,106 +61,61 @@ describe('POST /upload (direct creator uploads)', () => {
       where: { email: { equals: USERS.editor.email } },
     })
     const { body } = await uploadJson({ size: 10, title: 'Explicit title' })
-    const doc = await ctx.payload.findByID({ id: body.id, collection: SLUG, overrideAccess: true })
+    const doc = await getDoc(ctx, body.id)
     expect(doc.creator).toBe(String(editor.docs[0]!.id))
     expect(doc.title).toBe('Explicit title')
   })
 
-  it('uses tus for files above directUploadMaxBytes', async () => {
-    const { body, res } = await uploadJson({ filename: 'big.mov', requireSignedURLs: true, size: 6 * 1024 * 1024 })
-    expect(res.status).toBe(201)
-    expect(body).toMatchObject({ method: 'tus', tusChunkSize: 5 * 1024 * 1024 })
-    expect(body.uploadURL).toBe(`${ctx.fake.url}/tus/${body.uid}`)
-    const video = ctx.fake.videos.get(body.uid)!
-    expect(video.requireSignedURLs).toBe(true)
-    expect(video.meta).toEqual({ name: 'big' })
+  it('honours signedPlayback', async () => {
+    const { body } = await uploadJson({ signedPlayback: true, size: 10 })
+    expect((await getDoc(ctx, body.id)).signedPlayback).toBe(true)
   })
 
-  it('end-to-end: browser POST upload → processing → sync to ready', async () => {
+  it('syncs the document to ready once the provider has processed the video', async () => {
     const { body } = await uploadJson({ filename: 'small.mp4', size: 3 })
-    const form = new FormData()
-    form.append('file', new Blob([new Uint8Array([1, 2, 3])], { type: 'video/mp4' }), 'small.mp4')
-    const uploadRes = await fetch(body.uploadURL, { body: form, method: 'POST' })
-    expect(uploadRes.status).toBe(200)
-
-    const doc = await waitFor(async () => {
-      const res = await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })
-      const json = (await res.json()) as { doc: Record<string, any> }
-      return json.doc.readyToStream ? json.doc : null
-    })
-    expect(doc).toMatchObject({
-      duration: 5,
-      encodingProgress: 100,
-      height: 720,
-      readyToStream: true,
-      status: 'ready',
-      width: 1280,
-    })
-    expect(doc!.uploadedAt).toBeTruthy()
-    expect(doc!.readyAt).toBeTruthy()
-    expect(doc!.lastSyncedAt).toBeTruthy()
-  })
-
-  it('end-to-end: resumable tus upload with tus-js-client in chunks', async () => {
-    const size = 6 * 1024 * 1024 + 123
-    const { body } = await uploadJson({ filename: 'resumable.mp4', size })
-    expect(body.method).toBe('tus')
-    const data = Buffer.alloc(size, 7)
-    await new Promise<void>((resolve, reject) => {
-      const upload = new tus.Upload(data, {
-        chunkSize: body.tusChunkSize,
-        onError: reject,
-        onSuccess: () => resolve(),
-        retryDelays: [],
-        uploadSize: size,
-        uploadUrl: body.uploadURL,
-      })
-      upload.start()
-    })
-    const patches = ctx.fake.requests.filter((r) => r.method === 'PATCH' && r.path === `/tus/${body.uid}`)
-    expect(patches).toHaveLength(2)
-    await waitFor(() => ctx.fake.videos.get(body.uid)?.readyToStream)
-    const res = await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'admin' })
-    expect(((await res.json()) as any).doc).toMatchObject({ readyToStream: true, size })
+    const doc = await settle(body)
+    expect(doc).toMatchObject({ provider: ctx.providerId, readyToStream: true, status: 'ready' })
+    expect(doc.duration).toBeGreaterThan(0)
+    expect(doc.lastSyncedAt).toBeTruthy()
   })
 
   it('replaces a ready video, keeping the old one until the replacement is ready', async () => {
     const first = await uploadJson({ size: 10, title: 'Keep my title' })
-    ctx.fake.setState(first.body.uid, 'ready')
-    await ctx.api('POST', `/${SLUG}/${first.body.id}/sync`, { as: 'editor' })
+    const firstAssetId = (await settle(first.body)).assetId as string
 
     const second = await uploadJson({ id: first.body.id, size: 20 })
     expect(second.res.status).toBe(201)
     expect(second.body.id).toBe(first.body.id)
-    expect(second.body.uid).not.toBe(first.body.uid)
-    // Old video survives while the replacement is pending (e.g. if the upload is cancelled)
-    expect(ctx.fake.videos.has(first.body.uid)).toBe(true)
-    const pending = await ctx.payload.findByID({ id: first.body.id, collection: SLUG, overrideAccess: true })
-    expect(pending).toMatchObject({
-      replacedStreamUID: first.body.uid,
+    expect(pendingId(second.body)).toBeTruthy()
+    expect(pendingId(second.body)).not.toBe(firstAssetId)
+    // The old asset survives while the replacement is pending (e.g. if the upload is cancelled).
+    expect(ctx.fake.hasAsset(firstAssetId)).toBe(true)
+    expect(await getDoc(ctx, first.body.id)).toMatchObject({
+      assetId: second.body.assetId ?? null,
+      replacedAssetId: firstAssetId,
       size: 20,
-      status: 'pendingupload',
-      streamUID: second.body.uid,
+      status: 'waiting',
       title: 'Keep my title',
     })
 
-    ctx.fake.setState(second.body.uid, 'ready')
-    const res = await ctx.api('POST', `/${SLUG}/${first.body.id}/sync`, { as: 'editor' })
-    expect(((await res.json()) as any).doc).toMatchObject({ readyToStream: true, replacedStreamUID: null })
-    expect(ctx.fake.videos.has(first.body.uid)).toBe(false)
+    const replaced = await settle(second.body)
+    expect(replaced).toMatchObject({ readyToStream: true, replacedAssetId: null })
+    expect(replaced.assetId).not.toBe(firstAssetId)
+    expect(ctx.fake.hasAsset(firstAssetId)).toBe(false)
   })
 
   it('discards a never-finished upload immediately when replaced again', async () => {
     const first = await uploadJson({ size: 10 })
     const second = await uploadJson({ id: first.body.id, size: 20 })
-    expect(ctx.fake.videos.has(first.body.uid)).toBe(false)
-    const doc = await ctx.payload.findByID({ id: first.body.id, collection: SLUG, overrideAccess: true })
-    expect(doc).toMatchObject({ replacedStreamUID: null, streamUID: second.body.uid })
+    // Deleted, or (two-step providers) the pending upload cancelled.
+    expect(ctx.fake.hasAsset(pendingId(first.body))).toBe(false)
+    expect(await getDoc(ctx, first.body.id)).toMatchObject({ assetId: second.body.assetId ?? null, replacedAssetId: null })
   })
 
   it('validates input', async () => {
     expect((await uploadJson({})).res.status).toBe(400)
     expect((await uploadJson({ size: -1 })).res.status).toBe(400)
+    expect((await uploadJson({ provider: 'nope', size: 10 })).res.status).toBe(400)
     const res = await ctx.api('POST', `/${SLUG}/upload`, {
       as: 'editor',
       body: '{not json',
@@ -177,21 +136,9 @@ describe('POST /upload (direct creator uploads)', () => {
     const { res } = await uploadJson({ size: 10 }, 'admin')
     expect(res.status).toBe(403)
   })
-
-  it('surfaces Cloudflare errors as 502 with details', async () => {
-    const original = ctx.fake.apiToken
-    ;(ctx.fake as unknown as { apiToken: string }).apiToken = 'rotated'
-    try {
-      const { body, res } = await uploadJson({ size: 10 })
-      expect(res.status).toBe(502)
-      expect(body.cloudflareErrors).toEqual([{ code: 10002, message: 'Authorization Failure' }])
-    } finally {
-      ;(ctx.fake as unknown as { apiToken: string }).apiToken = original
-    }
-  })
 })
 
-describe('POST /import (copy from URL)', () => {
+describe.skipIf(!CAPABILITIES.importFromUrl)('POST /import (copy from URL)', () => {
   it('imports a video by URL and tracks it to ready', async () => {
     const res = await ctx.api('POST', `/${SLUG}/import`, {
       as: 'editor',
@@ -199,11 +146,13 @@ describe('POST /import (copy from URL)', () => {
     })
     expect(res.status).toBe(201)
     const { doc } = (await res.json()) as { doc: Record<string, any> }
-    expect(doc).toMatchObject({ status: 'downloading', title: 'My Trailer' })
-    expect(ctx.fake.videos.get(doc.streamUID)!.meta).toEqual({ name: 'My Trailer' })
-    await waitFor(() => ctx.fake.videos.get(doc.streamUID)?.readyToStream)
-    const synced = await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })
-    expect(((await synced.json()) as any).doc.status).toBe('ready')
+    expect(doc).toMatchObject({ provider: ctx.providerId, title: 'My Trailer' })
+    // Cloudflare queues the download; Mux reports the asset as preparing straight away.
+    expect(['queued', 'processing']).toContain(doc.status)
+    await waitFor(async () => {
+      const synced = await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })
+      return ((await synced.json()) as any).doc.status === 'ready'
+    })
   })
 
   it('validates the URL and access', async () => {
@@ -215,9 +164,9 @@ describe('POST /import (copy from URL)', () => {
 })
 
 describe('POST /:id/sync', () => {
-  it('records Cloudflare processing errors', async () => {
+  it('records provider processing errors', async () => {
     const { body } = await uploadJson({ size: 10 })
-    ctx.fake.setState(body.uid, 'error', { code: 'ERR_NON_VIDEO', text: 'The upload is not a video' })
+    ctx.fake.setStatus(assetOf(ctx, body), 'error', { code: 'ERR_NON_VIDEO', message: 'The upload is not a video' })
     const res = await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })
     expect(((await res.json()) as any).doc).toMatchObject({
       error: { code: 'ERR_NON_VIDEO', message: 'The upload is not a video' },
@@ -233,8 +182,14 @@ describe('POST /:id/sync', () => {
     expect((await ctx.api('POST', `/${SLUG}/${missing}/sync`, { as: 'admin' })).status).toBe(404)
   })
 
+  it('returns 404 when the asset vanished at the provider', async () => {
+    const { body } = await uploadJson({ size: 10 })
+    ctx.fake.removeAsset(pendingId(body))
+    expect((await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })).status).toBe(404)
+  })
+
   it('is a no-op for documents without a video', async () => {
-    const doc = await ctx.payload.create({ collection: SLUG, data: { title: 'empty' }, overrideAccess: true })
+    const doc = await ctx.payload.create({ collection: SLUG, data: { title: 'empty' } as never, overrideAccess: true })
     const res = await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
     expect(res.status).toBe(200)
   })

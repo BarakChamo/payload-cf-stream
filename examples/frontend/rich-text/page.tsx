@@ -1,18 +1,18 @@
 /**
- * Renders Lexical rich text with embedded video blocks (`BlocksFeature({ blocks: ['cfStreamVideo'] })`).
- * `cfStreamJSXConverters()` maps the block to `VideoBlock`; pass `player` to use your own player.
+ * Renders Lexical rich text with embedded video blocks (`BlocksFeature({ blocks: ['video'] })`).
+ * `videoJSXConverters()` maps the block to `VideoBlock`; pass `player` to use your own player.
  */
 import config from '@payload-config'
 import { type JSXConvertersFunction, RichText } from '@payloadcms/richtext-lexical/react'
 import { notFound } from 'next/navigation.js'
 import { getPayload } from 'payload'
-import { cfStreamJSXConverters } from 'payload-cf-stream/react'
+import { videoJSXConverters } from 'payload-video-streaming/react'
 
 const converters: JSXConvertersFunction = ({ defaultConverters }) => ({
   ...defaultConverters,
   blocks: {
     ...defaultConverters.blocks,
-    ...cfStreamJSXConverters().blocks,
+    ...videoJSXConverters().blocks,
   },
 })
 

@@ -33,12 +33,12 @@ case "$WHAT" in
   unit) run npx vitest run --project unit ;;
   int) run npx vitest run --project int ;;
   e2e)
-    CF_STREAM_FAKE=1 npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null
+    VIDEO_FAKE=1 npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null
     run npx playwright test ;;
   all)
     run npx tsc --noEmit -p tsconfig.json
     run npx vitest run --project unit
     for db in sqlite mongodb postgres; do TEST_DB=$db run npx vitest run --project int; done
-    CF_STREAM_FAKE=1 npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null
+    VIDEO_FAKE=1 npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null
     run npx playwright test ;;
 esac

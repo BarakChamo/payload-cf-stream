@@ -3,45 +3,47 @@
 The plugin doesn't wrap or abstract players. It gives you a **source** with plain URLs, and any player that accepts an HLS or DASH URL works:
 
 ```ts
-type StreamSource = {
-  hls: string      // …/manifest/video.m3u8 – hls.js, Video.js, Vidstack, native Safari/iOS, ExoPlayer, AVPlayer
-  dash: string     // …/manifest/video.mpd  – Shaka Player, dash.js
-  iframe: string   // Cloudflare's own player
+type VideoSource = {
+  provider: string // e.g. 'cloudflare'
+  assetId: string
+  hls: string      // HLS manifest – hls.js, Video.js, Vidstack, native Safari/iOS, ExoPlayer, AVPlayer
+  dash?: string    // DASH manifest, Cloudflare only – Shaka Player, dash.js
+  iframe: string   // the provider's own player
   poster: string
   captions: { language: string; label: string }[]
   ready: boolean
-  // title, duration, width, height, signed, expiresAt …
+  // title, duration, width, height, signed, expiresAt, watch? …
 }
 ```
 
-A player is a component that receives `{ source, options, title }`. `options` holds the player settings editors chose on a video block (`autoplay`, `muted`, `loop`, `controls`, `startTime`, `aspectRatio`, `defaultTextTrack`, `preload`). Pass it as `player` to `StreamVideo`, `VideoBlock` or `cfStreamJSXConverters`:
+A player is a component that receives `{ source, options, title }`. `options` holds the player settings editors chose on a video block (`autoplay`, `muted`, `loop`, `controls`, `startTime`, `aspectRatio`, `defaultTextTrack`, `preload`). Pass it as `player` to `Video`, `VideoBlock` or `videoJSXConverters`:
 
 ```tsx
-import { StreamVideo, VideoBlock, cfStreamJSXConverters } from 'payload-cf-stream/react'
+import { Video, VideoBlock, videoJSXConverters } from 'payload-video-streaming/react'
 
-<StreamVideo video={post.heroVideo} player={MyPlayer} />
+<Video video={post.heroVideo} player={MyPlayer} />
 <VideoBlock block={block} player={MyPlayer} />
-cfStreamJSXConverters({ player: MyPlayer })
+videoJSXConverters({ player: MyPlayer })
 ```
 
-Leave `player` out to use Cloudflare's iframe player, which needs no JavaScript on your page.
+Leave `player` out to use the provider's iframe player, which needs no JavaScript on your page.
 
-When a video might be resolved in the browser and you render from a Server Component, make your player a Client Component (`'use client'`). That happens with unpopulated relationships, and with private videos when you have no `signingKey`.
+When a video might be resolved in the browser and you render from a Server Component, make your player a Client Component (`'use client'`). That happens with unpopulated relationships, and with private videos the server can't sign (on Cloudflare, without a `signingKey`).
 
 Private videos need no special handling. The signed token sits inside every URL, and tokens are signed to outlast the video (`playback.coverDuration`), so they never expire mid-playback.
 
 ## Players
 
-The players below are the ones in [Cloudflare's examples](https://developers.cloudflare.com/stream/examples/). Install each with its own package manager command, and check its docs for current APIs.
+The players below are the ones in [Cloudflare's examples](https://developers.cloudflare.com/stream/examples/); they only need the HLS (or DASH) URL, so they work with any provider. Install each with its own package manager command, and check its docs for current APIs.
 
 ### hls.js
 
-See [`HlsJsPlayer.tsx`](./HlsJsPlayer.tsx). It's type-checked with the plugin, and the E2E suite plays it against the fake Stream server.
+See [`HlsJsPlayer.tsx`](./HlsJsPlayer.tsx). It's type-checked with the plugin, and the E2E suite plays it against the fake provider.
 
 ### Native `<video>` (Safari, iOS)
 
 ```tsx
-export const NativePlayer = ({ source, options, title }: StreamPlayerProps) => (
+export const NativePlayer = ({ source, options, title }: VideoPlayerProps) => (
   <video src={source.hls} poster={source.poster} controls autoPlay={options.autoplay} muted={options.muted} playsInline aria-label={title} />
 )
 ```
@@ -55,7 +57,7 @@ Chrome and Firefox don't play HLS natively. Use hls.js there.
 import videojs from 'video.js'
 import 'video.js/dist/video-js.css'
 
-export const VideoJsPlayer = ({ source, options }: StreamPlayerProps) => {
+export const VideoJsPlayer = ({ source, options }: VideoPlayerProps) => {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = document.createElement('video-js')
@@ -76,7 +78,7 @@ export const VideoJsPlayer = ({ source, options }: StreamPlayerProps) => {
 'use client'
 import { MediaPlayer, MediaProvider } from '@vidstack/react'
 
-export const VidstackPlayer = ({ source, options, title }: StreamPlayerProps) => (
+export const VidstackPlayer = ({ source, options, title }: VideoPlayerProps) => (
   <MediaPlayer src={source.hls} title={title} poster={source.poster} autoPlay={options.autoplay} muted={options.muted} playsInline>
     <MediaProvider />
   </MediaPlayer>
@@ -85,11 +87,11 @@ export const VidstackPlayer = ({ source, options, title }: StreamPlayerProps) =>
 
 Vidstack is now in maintenance mode, and its authors point to Video.js 10.
 
-### Shaka Player (DASH)
+### Shaka Player (DASH, Cloudflare)
 
 ```tsx
 'use client'
-export const ShakaPlayer = ({ source, options }: StreamPlayerProps) => {
+export const ShakaPlayer = ({ source, options }: VideoPlayerProps) => {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     let player: any
@@ -104,11 +106,11 @@ export const ShakaPlayer = ({ source, options }: StreamPlayerProps) => {
 }
 ```
 
-### dash.js
+### dash.js (Cloudflare)
 
 ```tsx
 'use client'
-export const DashJsPlayer = ({ source, options }: StreamPlayerProps) => {
+export const DashJsPlayer = ({ source, options }: VideoPlayerProps) => {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     let player: any
@@ -127,8 +129,8 @@ export const DashJsPlayer = ({ source, options }: StreamPlayerProps) => {
 Native apps don't need React. Fetch the playback endpoint with the user's session, and pass the HLS URL to the platform player:
 
 ```http
-GET /api/cf-stream-videos/:id/playback
-→ { "readyToStream": true, "signed": true, "urls": { "hls": "https://…/manifest/video.m3u8", … }, "expiresAt": "…" }
+GET /api/videos/:id/playback
+→ { "provider": "cloudflare", "readyToStream": true, "signed": true, "urls": { "hls": "https://…/manifest/video.m3u8", … }, "expiresAt": "…" }
 ```
 
 - Android: `MediaItem.fromUri(urls.hls)` with `media3-exoplayer-hls`.
@@ -136,4 +138,84 @@ GET /api/cf-stream-videos/:id/playback
 
 ### Live playback (RTMPS, SRT, WebRTC)
 
-Live playback isn't supported yet. It needs Stream Live support, which is on the [roadmap](../../ROADMAP.md).
+Live playback isn't supported yet. It needs live video support, which is on the [roadmap](../../ROADMAP.md).
+
+## Mux players
+
+Any HLS player above plays Mux videos from `source.hls`. For signed videos the URLs already carry
+their tokens, one per audience (`?token=` on the stream, the poster and the animated preview), so
+nothing else is needed. Mux also maintains two players of its own.
+
+### Video.js with `@videojs/mux-video`
+
+Mux now recommends Video.js for new web players (`npm install @videojs/react @videojs/mux-video`).
+Pass the signed (or public) stream URL as is. The component names follow
+[Mux's guide](https://www.mux.com/docs/guides/playback-videojs-with-mux); check the
+[Video.js docs](https://videojs.org/docs/framework/react/reference/components/mux-video) for the current props.
+
+```tsx
+'use client'
+import '@videojs/react/video/skin.css'
+import { MuxVideo } from '@videojs/react/media/mux-video'
+import { VideoPlayer, VideoSkin } from '@videojs/react/video'
+
+export const MuxVideoJsPlayer = ({ source, options, title }: VideoPlayerProps) => (
+  <VideoPlayer>
+    <VideoSkin style={{ aspectRatio: '16 / 9', width: '100%' }}>
+      <MuxVideo
+        autoPlay={options.autoplay}
+        crossOrigin="anonymous"
+        loop={options.loop}
+        muted={options.muted || options.autoplay}
+        playsInline
+        poster={source.poster}
+        src={source.hls}
+        title={title}
+      />
+    </VideoSkin>
+  </VideoPlayer>
+)
+```
+
+### Mux Player (`@mux/mux-player-react`)
+
+Mux Player is in maintenance mode, but existing sites still use it. It takes a playback id and one
+token per audience, which you can read back from the source's URLs:
+
+```tsx
+'use client'
+import MuxPlayer from '@mux/mux-player-react'
+
+/** `https://stream.mux.com/{playbackId}.m3u8?token=…` → playback id and token. */
+const muxIds = (source: VideoSource) => {
+  const hls = new URL(source.hls)
+  const poster = new URL(source.poster)
+  const player = new URL(source.iframe)
+  return {
+    playbackId: hls.pathname.slice(1).replace(/\.m3u8$/, ''),
+    tokens: {
+      playback: hls.searchParams.get('token') ?? undefined,
+      storyboard: player.searchParams.get('storyboard-token') ?? undefined,
+      thumbnail: poster.searchParams.get('token') ?? undefined,
+    },
+  }
+}
+
+export const MuxPlayerComponent = ({ source, options, title }: VideoPlayerProps) => {
+  const { playbackId, tokens } = muxIds(source)
+  return (
+    <MuxPlayer
+      autoPlay={options.autoplay ? 'muted' : false}
+      loop={options.loop}
+      metadata={{ video_title: title }}
+      muted={options.muted}
+      playbackId={playbackId}
+      startTime={options.startTime}
+      tokens={tokens}
+    />
+  )
+}
+```
+
+Or leave `player` out: the plugin then uses Mux's hosted iframe player (`player.mux.com`), with the
+tokens and player options already in its URL.

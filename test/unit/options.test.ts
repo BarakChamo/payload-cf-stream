@@ -1,51 +1,55 @@
-import { describe, expect, it, vi } from 'vitest'
-
 import type { Config } from 'payload'
 
-import { cfStreamOptionsFromEnv, DEFAULT_COLLECTION_SLUG, resolveOptions } from '../../src/options.js'
-import { cfStreamPlugin } from '../../src/plugin.js'
-import { CFStreamService, videoToDocData } from '../../src/service.js'
+import { describe, expect, it } from 'vitest'
 
-const base = { accountId: 'acc', apiToken: 'tok' }
+import { DEFAULT_COLLECTION_SLUG, resolveOptions } from '../../src/options.js'
+import { videoPlugin } from '../../src/plugin.js'
+import { StubProvider } from '../helpers/stubProvider.js'
+
+const base = { providers: [new StubProvider()] }
 
 describe('resolveOptions', () => {
   it('fills sensible defaults', () => {
     const o = resolveOptions(base)
     expect(o).toMatchObject({
       collectionSlug: DEFAULT_COLLECTION_SLUG,
-      deleteFromCloudflare: true,
-      playback: { expiresIn: 3600, populateOnRead: true },
-      upload: {
-        allowedOrigins: [],
-        directUploadMaxBytes: 200 * 1024 * 1024,
-        expiryMinutes: 360,
-        maxDurationSeconds: 3600,
-        requireSignedURLs: false,
-        tusChunkSize: 50 * 1024 * 1024,
-      },
-      webhook: { toleranceSeconds: 300 },
+      deleteFromProvider: true,
+      playback: { coverDuration: { factor: 2, marginSeconds: 600 }, expiresIn: 3600, maxTokenTtlSeconds: 86_400, populateOnRead: true },
+      upload: { signedPlayback: false },
     })
+    expect(DEFAULT_COLLECTION_SLUG).toBe('videos')
   })
 
-  it('requires credentials unless disabled', () => {
-    expect(() => resolveOptions({ ...base, accountId: '' })).toThrow(/accountId/)
-    expect(() => resolveOptions({ ...base, apiToken: '' })).toThrow(/apiToken/)
-    expect(() => resolveOptions({ accountId: '', apiToken: '', disabled: true })).not.toThrow()
+  it('requires providers unless disabled', () => {
+    expect(() => resolveOptions({ providers: [] })).toThrow(/`providers` is required.*cloudflareStream/)
+    expect(() => resolveOptions({} as never)).toThrow(/`providers` is required/)
+    expect(() => resolveOptions({ disabled: true, providers: [] })).not.toThrow()
+    expect(() => resolveOptions({ providers: 'cloudflare' as never })).toThrow(/must be an array/)
+  })
+
+  it('validates providers, their ids and defaultProvider', () => {
+    expect(() => resolveOptions({ providers: [new StubProvider(), new StubProvider()] })).toThrow(/two providers use the id "stub"/)
+    expect(() => resolveOptions({ defaultProvider: 'mux', providers: [new StubProvider()] })).toThrow(
+      /`defaultProvider` is "mux", but no provider with that id is configured \("stub"\)/,
+    )
+    expect(() => resolveOptions({ defaultProvider: 'b', providers: [new StubProvider({ id: 'a' }), new StubProvider({ id: 'b' })] })).not.toThrow()
+    expect(() => resolveOptions({ providers: [null as never] })).toThrow(/must be a provider/)
+  })
+
+  it('caps the token lifetime at the strictest provider', () => {
+    const strict = Object.assign(new StubProvider({ id: 'strict' }), { maxTokenTtlSeconds: 600 })
+    const o = resolveOptions({ providers: [new StubProvider(), strict] })
+    expect(o.playback).toMatchObject({ expiresIn: 600, maxTokenTtlSeconds: 600 })
+    expect(() => resolveOptions({ playback: { expiresIn: 601 }, providers: [strict] })).toThrow(/between 1 and 600 seconds/)
   })
 
   it.each([
     [{ collection: { slug: 'bad slug!' } }, /slug/],
-    [{ upload: { maxDurationSeconds: 0 } }, /maxDurationSeconds/],
-    [{ upload: { maxDurationSeconds: 36001 } }, /maxDurationSeconds/],
-    [{ upload: { directUploadMaxBytes: 300 * 1024 * 1024 } }, /directUploadMaxBytes/],
     [{ playback: { expiresIn: 90000 } }, /expiresIn/],
-    [{ signingKey: { keyId: '' } }, /keyId/],
-    [{ signingKey: { keyId: 'k' } }, /pem.*jwk/],
-    [{ upload: { thumbnailTimestampPct: 2 } }, /thumbnailTimestampPct/],
-    [{ upload: { scheduledDeletionDays: 0 } }, /scheduledDeletionDays/],
-    [{ apiBaseUrl: 'not a url' }, /apiBaseUrl/],
-    [{ deliveryBaseUrl: '/relative' }, /deliveryBaseUrl/],
-    [{ playback: { accessRules: Array.from({ length: 6 }, () => ({ action: 'allow', type: 'any' })) } }, /5 rules/],
+    [{ playback: { expiresIn: 0 } }, /expiresIn/],
+    [{ upload: { thumbnailTime: -1 } }, /thumbnailTime/],
+    [{ playback: { coverDuration: { factor: 0.5 } } }, /coverDuration/],
+    [{ playback: { coverDuration: { marginSeconds: -1 } } }, /coverDuration/],
     [{ syncPendingTask: { batchSize: 0 } }, /batchSize/],
     [{ syncPendingTask: { batchSize: 1.5 } }, /batchSize/],
     [{ syncPendingTask: { cron: 'every minute' } }, /cron/],
@@ -61,16 +65,16 @@ describe('resolveOptions', () => {
       autoRun: false,
       batchSize: 50,
       cron: undefined,
-      queue: 'cf-stream',
+      queue: 'videos',
       schedule: undefined,
-      slug: 'cfStreamSyncPending',
+      slug: 'videoSyncPending',
     })
     // Cron shorthand → schedule + autoRun on the plugin's queue
     expect(resolveOptions({ ...base, syncPendingTask: { cron: ' */5 * * * * ' } }).syncPendingTask).toMatchObject({
       autoRun: true,
       cron: '*/5 * * * *',
-      queue: 'cf-stream',
-      schedule: [{ cron: '*/5 * * * *', queue: 'cf-stream' }],
+      queue: 'videos',
+      schedule: [{ cron: '*/5 * * * *', queue: 'videos' }],
     })
     expect(
       resolveOptions({ ...base, syncPendingTask: { autoRun: false, cron: '0 * * * * *', queue: 'video' } }).syncPendingTask,
@@ -78,159 +82,49 @@ describe('resolveOptions', () => {
     // Full schedule wins
     const schedule = [{ cron: '*/5 * * * *', queue: 'default' }]
     expect(
-      resolveOptions({ ...base, syncPendingTask: { batchSize: 5, cron: '* * * * *', schedule, slug: 'cfSync' } }).syncPendingTask,
-    ).toMatchObject({ batchSize: 5, schedule, slug: 'cfSync' })
-  })
-
-  it('normalises tus chunk size and delivery URL', () => {
-    const o = resolveOptions({ ...base, deliveryBaseUrl: 'https://video.example.com/', upload: { tusChunkSize: 7 * 1024 * 1024 + 1 } })
-    expect(o.upload.tusChunkSize % (256 * 1024)).toBe(0)
-    expect(o.deliveryBaseUrl).toBe('https://video.example.com')
+      resolveOptions({ ...base, syncPendingTask: { batchSize: 5, cron: '* * * * *', schedule, slug: 'mySync' } }).syncPendingTask,
+    ).toMatchObject({ batchSize: 5, schedule, slug: 'mySync' })
   })
 })
 
-describe('cfStreamPlugin jobs wiring', () => {
-  const apply = (options: Parameters<typeof cfStreamPlugin>[0], config: Partial<Config> = {}): Config =>
-    cfStreamPlugin(options)({ collections: [], ...config } as Config) as Config
+describe('videoPlugin jobs wiring', () => {
+  const apply = (options: Partial<Parameters<typeof videoPlugin>[0]>, config: Partial<Config> = {}): Config =>
+    videoPlugin({ ...base, ...options })({ collections: [], ...config } as Config) as Config
   const tasksOf = (c: Config) => (c.jobs?.tasks ?? []).map((t) => t.slug)
 
   it('adds no task by default', () => {
-    expect(tasksOf(apply(base))).toEqual([])
+    expect(tasksOf(apply({}))).toEqual([])
   })
 
   it('registers the task, schedule and an autoRun entry from `cron`, keeping existing jobs config', () => {
     const existingTask = { handler: () => ({ output: {} }), slug: 'mine' }
     const config = apply(
-      { ...base, syncPendingTask: { cron: '*/2 * * * *' } },
+      { syncPendingTask: { cron: '*/2 * * * *' } },
       { jobs: { autoRun: [{ cron: '0 * * * *', queue: 'default' }], tasks: [existingTask as never] } },
     )
-    expect(tasksOf(config)).toEqual(['mine', 'cfStreamSyncPending'])
-    const task = config.jobs!.tasks!.find((t) => t.slug === 'cfStreamSyncPending')!
-    expect(task.schedule).toEqual([{ cron: '*/2 * * * *', queue: 'cf-stream' }])
+    expect(tasksOf(config)).toEqual(['mine', 'videoSyncPending'])
+    const task = config.jobs!.tasks!.find((t) => t.slug === 'videoSyncPending')!
+    expect(task.schedule).toEqual([{ cron: '*/2 * * * *', queue: 'videos' }])
     expect(config.jobs!.autoRun).toEqual([
       { cron: '0 * * * *', queue: 'default' },
-      { cron: '*/2 * * * *', queue: 'cf-stream' },
+      { cron: '*/2 * * * *', queue: 'videos' },
     ])
   })
 
   it('extends an autoRun function and respects autoRun: false', async () => {
-    const fnConfig = apply(
-      { ...base, syncPendingTask: { cron: '* * * * *' } },
-      { jobs: { autoRun: async () => [{ cron: '0 0 * * *', queue: 'nightly' }] } },
-    )
+    const fnConfig = apply({ syncPendingTask: { cron: '* * * * *' } }, { jobs: { autoRun: async () => [{ cron: '0 0 * * *', queue: 'nightly' }] } })
     const autoRun = fnConfig.jobs!.autoRun as (p: unknown) => Promise<unknown[]>
     expect(await autoRun({})).toEqual([
       { cron: '0 0 * * *', queue: 'nightly' },
-      { cron: '* * * * *', queue: 'cf-stream' },
+      { cron: '* * * * *', queue: 'videos' },
     ])
-    const manual = apply({ ...base, syncPendingTask: { autoRun: false, cron: '* * * * *' } })
+    const manual = apply({ syncPendingTask: { autoRun: false, cron: '* * * * *' } })
     expect(manual.jobs!.autoRun).toBeUndefined()
-    expect(tasksOf(manual)).toEqual(['cfStreamSyncPending'])
+    expect(tasksOf(manual)).toEqual(['videoSyncPending'])
   })
 
   it('does not register the task when disabled', () => {
-    const config = apply({ accountId: '', apiToken: '', disabled: true, syncPendingTask: { cron: '* * * * *' } })
+    const config = apply({ disabled: true, providers: [], syncPendingTask: { cron: '* * * * *' } })
     expect(config.jobs).toBeUndefined()
-  })
-})
-
-describe('cfStreamOptionsFromEnv', () => {
-  it('maps environment variables to options', () => {
-    const o = cfStreamOptionsFromEnv(
-      {},
-      {
-        CLOUDFLARE_ACCOUNT_ID: 'a',
-        CLOUDFLARE_STREAM_ALLOWED_ORIGINS: 'example.com, *.example.com',
-        CLOUDFLARE_STREAM_API_BASE_URL: 'https://proxy.example.com/client/v4',
-        CLOUDFLARE_STREAM_API_TOKEN: 't',
-        CLOUDFLARE_STREAM_CUSTOMER_CODE: 'abc',
-        CLOUDFLARE_STREAM_DELIVERY_BASE_URL: 'https://video.example.com',
-        CLOUDFLARE_STREAM_MAX_DURATION_SECONDS: '120',
-        CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS: 'true',
-        CLOUDFLARE_STREAM_SIGNING_KEY_ID: 'kid',
-        CLOUDFLARE_STREAM_SIGNING_KEY_PEM: 'pem',
-        CLOUDFLARE_STREAM_SYNC_CRON: '*/5 * * * *',
-        CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS: '600',
-        CLOUDFLARE_STREAM_WATERMARK_UID: 'wm',
-        CLOUDFLARE_STREAM_WEBHOOK_SECRET: 'sec',
-      },
-    )
-    expect(o).toMatchObject({
-      accountId: 'a',
-      apiBaseUrl: 'https://proxy.example.com/client/v4',
-      apiToken: 't',
-      customerCode: 'abc',
-      deliveryBaseUrl: 'https://video.example.com',
-      playback: { expiresIn: 600 },
-      signingKey: { keyId: 'kid', pem: 'pem' },
-      syncPendingTask: { cron: '*/5 * * * *' },
-      upload: {
-        allowedOrigins: ['example.com', '*.example.com'],
-        maxDurationSeconds: 120,
-        requireSignedURLs: true,
-        watermarkUID: 'wm',
-      },
-      webhook: { secret: 'sec' },
-    })
-    expect(() => resolveOptions(o)).not.toThrow()
-  })
-
-  it('lets overrides win and falls back to CLOUDFLARE_API_TOKEN', () => {
-    const o = cfStreamOptionsFromEnv(
-      { upload: { requireSignedURLs: false } },
-      { CLOUDFLARE_ACCOUNT_ID: 'a', CLOUDFLARE_API_TOKEN: 'generic', CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS: '1' },
-    )
-    expect(o.apiToken).toBe('generic')
-    expect(o.upload?.requireSignedURLs).toBe(false)
-    expect(o.signingKey).toBeUndefined()
-    expect(o.webhook).toBeUndefined()
-  })
-})
-
-describe('videoToDocData', () => {
-  it('maps a Cloudflare video, ignoring -1 placeholders', () => {
-    const data = videoToDocData({
-      duration: -1,
-      input: { height: -1, width: -1 },
-      readyToStream: false,
-      status: { pctComplete: '42.5', state: 'inprogress' },
-      uid: 'u',
-    })
-    expect(data).toMatchObject({ duration: null, encodingProgress: 42.5, height: null, status: 'inprogress', width: null })
-  })
-})
-
-describe('customer code discovery', () => {
-  const service = (fetchImpl: typeof fetch, extra = {}) =>
-    new CFStreamService(resolveOptions({ ...base, fetch: fetchImpl, ...extra }))
-
-  const ok = (result: unknown) => new Response(JSON.stringify({ errors: [], result, success: true }))
-
-  it('prefers deliveryBaseUrl, then customerCode', async () => {
-    const f = vi.fn()
-    expect(await service(f as never, { customerCode: 'cc', deliveryBaseUrl: 'https://v.example.com' }).getCustomerCode()).toBe(
-      'https://v.example.com',
-    )
-    expect(await service(f as never, { customerCode: 'cc' }).getCustomerCode()).toBe('cc')
-    expect(f).not.toHaveBeenCalled()
-  })
-
-  it('learns it from stored payloads, then the API, and caches it', async () => {
-    const f = vi.fn(async () => ok([{ preview: 'https://customer-zzz9.cloudflarestream.com/u/watch', uid: 'u' }]))
-    const s = service(f as never)
-    expect(
-      await s.getCustomerCode({ cloudflare: { playback: { hls: 'https://customer-abc1.cloudflarestream.com/x/manifest/video.m3u8' } }, id: 1 }),
-    ).toBe('abc1')
-    expect(f).not.toHaveBeenCalled()
-
-    const s2 = service(f as never)
-    expect(await s2.getCustomerCode()).toBe('zzz9')
-    expect(await s2.getCustomerCode()).toBe('zzz9')
-    expect(f).toHaveBeenCalledTimes(1)
-  })
-
-  it('throws a helpful error when it cannot be discovered', async () => {
-    const s = service((async () => ok([])) as never)
-    await expect(s.getCustomerCode()).rejects.toThrow(/customerCode/)
   })
 })

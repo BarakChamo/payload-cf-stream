@@ -2,17 +2,19 @@
 
 import React, { useCallback, useEffect, useState } from 'react'
 
+import type { Downloads, DownloadType } from '../core/provider.js'
 import type { PluginApi } from './api.js'
 
 import { statusTone, styles } from './styles.js'
 
-type DownloadState = { percentComplete?: number; status: string; url?: string }
-type Downloads = { audio?: DownloadState; default?: DownloadState }
-
 const LABELS = { audio: 'Audio (M4A)', default: 'Video (MP4)' } as const
 
 /** Enables / removes MP4 and audio-only downloads and shows their progress. */
-export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string }> = ({ id, api }) => {
+export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string; types?: readonly DownloadType[] }> = ({
+  id,
+  api,
+  types = ['default', 'audio'],
+}) => {
   const [downloads, setDownloads] = useState<Downloads | null>(null)
   const [busy, setBusy] = useState(false)
   // Separate so a background refresh can't hide the error of an action the user just took.
@@ -35,7 +37,7 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string }> =
   }, [load])
 
   useEffect(() => {
-    if (!downloads || !Object.values(downloads).some((d) => d?.status === 'inprogress')) {
+    if (!downloads || !Object.values(downloads).some((d) => d?.status === 'processing')) {
       return
     }
     const t = setTimeout(() => void load(), 3000)
@@ -56,23 +58,23 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string }> =
   }
 
   return (
-    <div data-testid="cf-stream-downloads" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div data-testid="video-downloads" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <h4 style={styles.heading}>Downloads</h4>
       {downloads === null ? (
         <span style={styles.muted}>Loading…</span>
       ) : (
         <table style={styles.table}>
           <tbody>
-            {(['default', 'audio'] as const).map((type) => {
+            {types.map((type) => {
               const d = downloads[type]
               return (
                 <tr key={type}>
                   <td style={styles.td}>{LABELS[type]}</td>
                   <td style={styles.td}>
                     {d ? (
-                      <span data-testid={`cf-stream-download-${type}`} style={styles.badge(statusTone(d.status === 'inprogress' ? 'queued' : d.status))}>
+                      <span data-testid={`video-download-${type}`} style={styles.badge(statusTone(d.status === 'processing' ? 'queued' : d.status))}>
                         {d.status}
-                        {d.status === 'inprogress' && typeof d.percentComplete === 'number' ? ` ${Math.round(d.percentComplete)}%` : ''}
+                        {d.status === 'processing' && typeof d.percent === 'number' ? ` ${Math.round(d.percent)}%` : ''}
                       </span>
                     ) : (
                       <span style={styles.muted}>Off</span>
@@ -90,7 +92,7 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string }> =
                       </button>
                     ) : (
                       <button
-                        data-testid={`cf-stream-enable-${type}`}
+                        data-testid={`video-enable-${type}`}
                         disabled={busy}
                         onClick={() => void run(() => api.createDownload(id, type))}
                         style={styles.button}

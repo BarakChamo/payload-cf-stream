@@ -6,47 +6,62 @@ import type {
   FieldHook,
 } from 'payload'
 
-import type { CFStreamService } from './service.js'
-import type { CFStreamVideoDoc } from './types.js'
+import type { VideoService } from './service.js'
+import type { VideoDoc } from './types.js'
 
-import { STREAM_VIDEO_STATES } from './cloudflare/types.js'
+import type { ProviderCapabilities } from './core/provider.js'
+
+import { clientProviderInfo } from './core/provider.js'
+import { VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
 import { buildEndpoints } from './endpoints/index.js'
 import { SKIP_SYNC_CONTEXT_KEY } from './service.js'
 import { payloadMajorVersion } from './utils/version.js'
 
-const PKG = 'payload-cf-stream'
-
-const STATUS_LABELS: Record<string, string> = {
-  downloading: 'Downloading',
-  error: 'Error',
-  inprogress: 'Encoding',
-  'live-inprogress': 'Live',
-  pendingupload: 'Waiting for upload',
-  queued: 'Queued',
-  ready: 'Ready',
-}
+const PKG = 'payload-video-streaming'
 
 const readOnly = { readOnly: true } as const
 
-/** Fields managed by Cloudflare (kept in sync by the plugin). */
-const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
-  const slug = service.collectionSlug
-  const clientProps = {
-    collectionSlug: slug,
-    directUploadMaxBytes: service.options.upload.directUploadMaxBytes,
-    tusChunkSize: service.options.upload.tusChunkSize,
+/** Props the admin components need: the collection and what each configured provider supports. */
+export const adminClientProps = (service: VideoService) => ({
+  collectionSlug: service.collectionSlug,
+  defaultProvider: service.providers.defaultId,
+  providers: service.providers.all.map(clientProviderInfo),
+})
+
+/** `provider:assetId`, unique, so the same asset can't be tracked twice (works on every database adapter). */
+const assetKeyHook: FieldHook = ({ data, originalDoc, value }) => {
+  const doc = { ...(originalDoc as Partial<VideoDoc> | undefined), ...(data as Partial<VideoDoc> | undefined) }
+  return doc.provider && doc.assetId ? `${doc.provider}:${doc.assetId}` : value
+}
+
+/**
+ * What the provider of a document supports, for fields that only some providers can edit. Unknown or
+ * unconfigured providers (and calls without a document) count as supporting everything.
+ */
+const supports =
+  (service: VideoService, check: (caps: ProviderCapabilities) => boolean) =>
+  (doc: unknown): boolean => {
+    const id = (doc as null | Partial<VideoDoc> | undefined)?.provider ?? service.providers.defaultId
+    return !id || !service.providers.has(id) || check(service.providers.get(id).capabilities)
   }
 
+/** Fields managed by the providers (kept in sync by the plugin). */
+const buildFields = (service: VideoService, enabled: boolean): Field[] => {
+  const clientProps = adminClientProps(service)
+  const perVideoSigning = supports(service, (caps) => caps.signedPlayback === 'video')
+  const perVideoOrigins = supports(service, (caps) => caps.allowedOrigins)
+  const editablePoster = supports(service, (caps) => caps.thumbnailTime)
+
   const playbackHook: FieldHook = async ({ data, req, siblingData }) => {
-    const doc = (siblingData ?? data) as CFStreamVideoDoc | undefined
-    if (!doc?.streamUID) {
+    const doc = (siblingData ?? data) as undefined | VideoDoc
+    if (!doc?.assetId) {
       return null
     }
     try {
       const allowed = await service.checkExtraAccess(service.options.access.playback, req, doc)
       return await service.getPlayback(doc, { localSigningOnly: true, sign: allowed })
     } catch (err) {
-      req.payload.logger.warn({ err, msg: `[${PKG}] could not build playback URLs for ${doc.streamUID}` })
+      req.payload.logger.warn({ err, msg: `[${PKG}] could not build playback URLs for ${doc.assetId}` })
       return null
     }
   }
@@ -64,12 +79,8 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
             },
             label: 'Preview',
           },
-        ] as Field[])
-      : []),
-    ...(enabled
-      ? ([
           {
-            name: 'cfStreamVideo',
+            name: 'videoField',
             type: 'ui',
             admin: {
               components: { Field: { clientProps, path: `${PKG}/client#VideoField` } },
@@ -78,11 +89,24 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
         ] as Field[])
       : []),
     {
-      name: 'streamUID',
+      name: 'provider',
       type: 'text',
-      admin: { ...readOnly, description: 'Cloudflare Stream video id', position: 'sidebar' },
+      admin: { ...readOnly, description: 'Where the video is stored', position: 'sidebar' },
+      ...(service.providers.defaultId ? { defaultValue: service.providers.defaultId } : {}),
       index: true,
-      label: 'Stream UID',
+    },
+    {
+      name: 'assetId',
+      type: 'text',
+      admin: { ...readOnly, description: "The provider's video id", position: 'sidebar' },
+      index: true,
+      label: 'Asset ID',
+    },
+    {
+      name: 'assetKey',
+      type: 'text',
+      admin: { hidden: true },
+      hooks: { beforeChange: [assetKeyHook] },
       unique: true,
     },
     {
@@ -90,7 +114,7 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
       type: 'select',
       admin: { ...readOnly, position: 'sidebar' },
       index: true,
-      options: STREAM_VIDEO_STATES.map((value) => ({ label: STATUS_LABELS[value] ?? value, value })),
+      options: VIDEO_STATUSES.map((value) => ({ label: VIDEO_STATUS_LABELS[value], value })),
     },
     {
       name: 'readyToStream',
@@ -99,29 +123,32 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
       defaultValue: false,
     },
     {
-      name: 'requireSignedURLs',
+      name: 'signedPlayback',
       type: 'checkbox',
+      // Read-only for providers where signing is a library-wide setting (it mirrors that setting).
+      access: { update: ({ doc }) => perVideoSigning(doc) },
       admin: {
         description: 'Only allow playback with a signed token.',
         position: 'sidebar',
       },
-      defaultValue: service.options.upload.requireSignedURLs,
-      label: 'Require signed URLs',
+      defaultValue: service.options.upload.signedPlayback,
+      label: 'Signed playback',
     },
     {
       name: 'allowedOrigins',
       type: 'text',
       admin: {
+        condition: (data) => perVideoOrigins(data),
         description: 'Hostnames allowed to embed this video (empty = any). e.g. example.com, *.example.com',
         position: 'sidebar',
       },
       hasMany: true,
     },
     {
-      name: 'thumbnailTimestampPct',
+      name: 'thumbnailTime',
       type: 'number',
-      admin: { description: 'Poster frame position, 0–1 of the duration.', position: 'sidebar', step: 0.01 },
-      max: 1,
+      admin: { condition: (data) => editablePoster(data), description: 'Poster frame position, in seconds.', position: 'sidebar', step: 0.1 },
+      label: 'Poster time',
       min: 0,
     },
     {
@@ -137,7 +164,9 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
           ],
         },
         { name: 'size', type: 'number', admin: { ...readOnly, description: 'Bytes' } },
-        { name: 'encodingProgress', type: 'number', admin: readOnly, max: 100, min: 0 },
+        { name: 'progress', type: 'number', admin: { ...readOnly, description: 'Encoding progress (%)' }, max: 100, min: 0 },
+        { name: 'playbackId', type: 'text', admin: readOnly, index: true },
+        { name: 'uploadId', type: 'text', admin: readOnly, index: true },
         { name: 'creator', type: 'text', admin: readOnly },
         { name: 'uploadedAt', type: 'date', admin: { ...readOnly, date: { pickerAppearance: 'dayAndTime' } } },
         { name: 'readyAt', type: 'date', admin: { ...readOnly, date: { pickerAppearance: 'dayAndTime' } } },
@@ -157,7 +186,7 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
     {
       name: 'meta',
       type: 'json',
-      admin: { description: 'Custom metadata stored on the Cloudflare video.', position: 'sidebar' },
+      admin: { description: 'Custom metadata stored on the provider asset.', position: 'sidebar' },
     },
     {
       name: 'captions',
@@ -182,16 +211,16 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
       ],
     },
     {
-      name: 'replacedStreamUID',
+      name: 'replacedAssetId',
       type: 'text',
       admin: { hidden: true },
-      // Previous Cloudflare video, deleted once its replacement is ready.
+      // Previous asset, deleted once its replacement is ready.
     },
     {
-      name: 'cloudflare',
+      name: 'providerData',
       type: 'json',
       admin: { hidden: true },
-      // Raw Cloudflare payload from the last sync, for debugging & customer-code discovery.
+      // Raw provider payload from the last sync, for debugging (and Cloudflare's customer-code discovery).
     },
   ]
 
@@ -209,9 +238,9 @@ const buildFields = (service: CFStreamService, enabled: boolean): Field[] => {
 }
 
 /** Builds the videos collection. */
-export const buildVideosCollection = (service: CFStreamService, enabled: boolean): CollectionConfig => {
+export const buildVideosCollection = (service: VideoService, enabled: boolean): CollectionConfig => {
   /**
-   * Pushes edited settings to Cloudflare *before* the database write, so a Cloudflare failure aborts
+   * Pushes edited settings to the provider *before* the database write, so a provider failure aborts
    * the update on every database adapter (with or without transaction support).
    * Only runs for real updates – Payload 4's `validate` operation and plugin-internal writes are skipped.
    */
@@ -219,34 +248,47 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
     if (operation !== 'update' || !originalDoc || context?.[SKIP_SYNC_CONTEXT_KEY] || req.context?.[SKIP_SYNC_CONTEXT_KEY]) {
       return data
     }
-    const next = { ...originalDoc, ...data } as CFStreamVideoDoc
-    await service.pushSettings(next, originalDoc as CFStreamVideoDoc)
+    const next = { ...originalDoc, ...data } as VideoDoc
+    const asset = await service.pushSettings(next, originalDoc as VideoDoc)
+    // Some providers answer a change with a new playback id (Mux swaps it to switch signed playback).
+    if (asset?.playbackId && asset.playbackId !== next.playbackId) {
+      return { ...data, playbackId: asset.playbackId }
+    }
     return data
   }
 
   const afterDelete: CollectionAfterDeleteHook = async ({ doc, req }) => {
-    const uid = (doc as CFStreamVideoDoc).streamUID
-    if (!uid || !service.options.deleteFromCloudflare) {
+    const video = doc as VideoDoc
+    if (!service.options.deleteFromProvider || !video.provider || !service.providers.has(video.provider)) {
       return doc
     }
-    const replaced = (doc as CFStreamVideoDoc).replacedStreamUID
-    if (replaced) {
-      await service.client.deleteVideo(replaced).catch(() => undefined)
+    const provider = service.providerFor(video)
+    if (video.replacedAssetId) {
+      await provider.deleteAsset({ assetId: video.replacedAssetId }).catch(() => undefined)
     }
-    // Another document may still reference the same Cloudflare video (e.g. after a manual copy).
+    if (!video.assetId) {
+      // An upload that never became an asset (two-step providers such as Mux): cancel it.
+      if (video.uploadId) {
+        await provider.deleteAsset({ uploadId: video.uploadId }).catch((err: unknown) => {
+          req.payload.logger.warn({ err, msg: `[${PKG}] failed to cancel ${provider.label} upload ${video.uploadId}` })
+        })
+      }
+      return doc
+    }
+    // Another document may still reference the same asset (e.g. after a manual copy).
     const others = await req.payload.count({
       collection: service.collectionSlug as never,
       overrideAccess: true,
       req,
-      where: { streamUID: { equals: uid } },
+      where: { and: [{ provider: { equals: video.provider } }, { assetId: { equals: video.assetId } }] },
     })
     if (others.totalDocs > 0) {
       return doc
     }
     try {
-      await service.client.deleteVideo(uid)
+      await provider.deleteAsset({ assetId: video.assetId, playbackId: video.playbackId, uploadId: video.uploadId })
     } catch (err) {
-      req.payload.logger.error({ err, msg: `[${PKG}] failed to delete Cloudflare video ${uid}` })
+      req.payload.logger.error({ err, msg: `[${PKG}] failed to delete ${provider.label} video ${video.assetId}` })
     }
     return doc
   }
@@ -260,16 +302,7 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
       ...(enabled
         ? {
             components: {
-              beforeListTable: [
-                {
-                  clientProps: {
-                    collectionSlug: service.collectionSlug,
-                    directUploadMaxBytes: service.options.upload.directUploadMaxBytes,
-                    tusChunkSize: service.options.upload.tusChunkSize,
-                  },
-                  path: `${PKG}/client#ListUploader`,
-                },
-              ],
+              beforeListTable: [{ clientProps: adminClientProps(service), path: `${PKG}/client#ListUploader` }],
             },
           }
         : {}),
@@ -285,13 +318,15 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
   // The virtual `playback` field needs these sibling values even when a query uses `select`
   // (e.g. the admin list view only selects visible columns).
   const forced: Record<string, true> = {
-    cloudflare: true,
+    assetId: true,
     downloads: true,
     duration: true,
+    playbackId: true,
+    provider: true,
+    providerData: true,
     readyToStream: true,
-    requireSignedURLs: true,
+    signedPlayback: true,
     status: true,
-    streamUID: true,
     ...(enabled && service.options.playback.populateOnRead ? { playback: true } : {}),
   }
   const compat = collection as Record<string, unknown>

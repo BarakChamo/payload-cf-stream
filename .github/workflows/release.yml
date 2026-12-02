@@ -9,8 +9,8 @@ name: Release
 #   2. git tag v<version>
 #   3. GitHub release with the changelog section as notes and the package tarball attached
 #
-# npm side (one-time): npmjs.com → payload-cf-stream → Settings → Trusted publishing → GitHub Actions,
-# repository BarakChamo/payload-cf-stream, workflow "release.yml", environment "npm".
+# npm side (one-time): npmjs.com → payload-video-streaming → Settings → Trusted publishing → GitHub Actions,
+# repository BarakChamo/payload-video-streaming, workflow "release.yml", environment "npm".
 on:
   push:
     branches: [main]

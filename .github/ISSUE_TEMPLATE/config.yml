@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/BarakChamo/payload-cf-stream/security/advisories/new
+    url: https://github.com/BarakChamo/payload-video-streaming/security/advisories/new
     about: Please report security problems privately, not as public issues.
   - name: Question or help with setup
-    url: https://github.com/BarakChamo/payload-cf-stream/discussions
+    url: https://github.com/BarakChamo/payload-video-streaming/discussions
     about: Ask in Discussions.

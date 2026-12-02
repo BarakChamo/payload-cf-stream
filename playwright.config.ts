@@ -3,10 +3,11 @@ import { rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 
 /**
- * E2E tests run the dev app against the built-in fake Cloudflare Stream server (no account needed).
- * Set E2E_REAL_CLOUDFLARE=1 to run against the Cloudflare account in .env instead.
+ * E2E tests run the dev app against the fake of `VIDEO_PROVIDER` (default `cloudflare`; no account
+ * needed). Set E2E_REAL_PROVIDER=1 to run against the provider account in .env instead.
  */
-const real = process.env.E2E_REAL_CLOUDFLARE === '1'
+const real = process.env.E2E_REAL_PROVIDER === '1'
+const provider = process.env.VIDEO_PROVIDER || 'cloudflare'
 
 /** A currently free TCP port, so runs never collide with other dev servers on this machine. */
 const freePort = () =>
@@ -49,10 +50,12 @@ export default defineConfig({
   webServer: {
     command: `npx tsx scripts/dev.ts --port ${port}`,
     env: {
-      CF_STREAM_DIRECT_UPLOAD_MAX_BYTES: '1048576', // force tus for files > 1MB
-      CF_STREAM_FAKE: real ? '0' : '1',
-      CF_STREAM_FAKE_DELAY_MS: '1500',
-      CF_STREAM_FAKE_PORT: process.env.E2E_FAKE_PORT,
+      CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES: '1048576', // force tus for files > 1MB
+      MUX_UPLOAD_CHUNK_SIZE: '524288', // Mux: files > 512KiB go in several Content-Range PUTs
+      VIDEO_FAKE: real ? '0' : '1',
+      VIDEO_FAKE_DELAY_MS: '1500',
+      VIDEO_FAKE_PORT: process.env.E2E_FAKE_PORT,
+      VIDEO_PROVIDER: provider,
       DEV_DB_FILE: real ? 'e2e-real.db' : 'e2e.db',
       NEXT_DIST_DIR: real ? '.next-e2e-real' : '.next-e2e',
     },

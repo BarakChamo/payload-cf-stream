@@ -17,7 +17,7 @@ export const resolveCollectionAccess = async ({
 }): Promise<boolean | Where> => {
   const collection = req.payload.collections[collectionSlug as keyof typeof req.payload.collections]
   if (!collection) {
-    throw new Error(`[payload-cf-stream] collection "${collectionSlug}" not found`)
+    throw new Error(`[payload-video-streaming] collection "${collectionSlug}" not found`)
   }
   const accessFn = collection.config.access?.[operation] as
     | ((args: Record<string, unknown>) => boolean | Promise<boolean | Where> | Where)
@@ -51,7 +51,7 @@ export const hasCollectionAccess = async ({
 }): Promise<boolean> => {
   const collection = req.payload.collections[collectionSlug as keyof typeof req.payload.collections]
   if (!collection) {
-    throw new Error(`[payload-cf-stream] collection "${collectionSlug}" not found`)
+    throw new Error(`[payload-video-streaming] collection "${collectionSlug}" not found`)
   }
   const accessFn = collection.config.access?.[operation] as
     | ((args: Record<string, unknown>) => boolean | Promise<boolean | Where> | Where)

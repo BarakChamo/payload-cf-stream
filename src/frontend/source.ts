@@ -2,43 +2,45 @@
  * Player-agnostic playback sources. Pure functions with no Payload, React or Next.js imports, so
  * they run anywhere: React Server Components, route handlers, the browser, or plain Node.
  */
-import type { CFStreamPlayback } from '../types.js'
+import type { VideoPlayback } from '../types.js'
 
 import { VIDEO_BLOCK_ASPECT_RATIOS } from './constants.js'
 
-/** Everything a video player needs, as plain strings. Pass `hls` or `dash` to any compatible player. */
-export type StreamSource = {
-  /** Caption tracks published on Cloudflare (also embedded in the HLS/DASH manifests). */
+/** Everything a video player needs, as plain strings. Pass `hls` (or `dash`) to any compatible player. */
+export type VideoSource = {
+  /** The provider's asset id. */
+  assetId: string
+  /** Caption tracks published at the provider (also embedded in the HLS/DASH manifests). */
   captions: { generated?: boolean; label: string; language: string }[]
-  /** DASH manifest (`/manifest/video.mpd`), for Shaka Player, dash.js… */
-  dash: string
+  /** DASH manifest, for Shaka Player, dash.js… Only some providers (Cloudflare) have one. */
+  dash?: string
   /** Duration in seconds, when known. */
   duration?: number
   /** ISO timestamp when the signed token in these URLs expires (private videos only). */
   expiresAt?: string
-  /** HLS manifest (`/manifest/video.m3u8`), for hls.js, Video.js, Vidstack, native Safari/iOS, ExoPlayer… */
+  /** HLS manifest, for hls.js, Video.js, Vidstack, native Safari/iOS, ExoPlayer… */
   hls: string
   height?: number
   /** Payload document id, when known. */
   id?: number | string
-  /** Cloudflare's iframe player. */
+  /** The provider's iframe player. */
   iframe: string
   /** Poster image (the video's thumbnail). */
   poster: string
-  /** False while Cloudflare is still processing the video. */
+  /** Id of the provider that serves the video, e.g. `cloudflare`. */
+  provider: string
+  /** False while the provider is still processing the video. */
   ready: boolean
   /** True when the URLs carry a signed token (private video). */
   signed: boolean
   title?: string
-  /** Cloudflare video uid. */
-  uid: string
-  /** Cloudflare's hosted watch page. */
-  watch: string
+  /** The provider's hosted watch page, when it has one. */
+  watch?: string
   width?: number
 }
 
 /** Player settings, e.g. from a video block. Every player maps these to its own props. */
-export type StreamPlayerOptions = {
+export type VideoPlayerOptions = {
   /** CSS aspect ratio such as `16 / 9`; `auto` uses the video's own dimensions. */
   aspectRatio?: string
   autoplay?: boolean
@@ -60,21 +62,21 @@ type VideoLike = {
   duration?: null | number
   height?: null | number
   id?: number | string
-  playback?: CFStreamPlayback | null
+  playback?: null | VideoPlayback
   title?: null | string
   width?: null | number
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
-const isPlayback = (value: unknown): value is CFStreamPlayback =>
-  isObject(value) && typeof value.uid === 'string' && 'urls' in value && 'readyToStream' in value
+const isPlayback = (value: unknown): value is VideoPlayback =>
+  isObject(value) && typeof value.assetId === 'string' && 'urls' in value && 'readyToStream' in value
 
 /**
  * The id of a video relationship value: the id itself when the relationship isn't populated, or the
  * populated document's `id`.
  */
-export const streamVideoId = (video: unknown): null | number | string => {
+export const videoDocId = (video: unknown): null | number | string => {
   if (typeof video === 'string' || typeof video === 'number') {
     return video
   }
@@ -86,11 +88,11 @@ export const streamVideoId = (video: unknown): null | number | string => {
 
 /**
  * Turns a populated video document (or its `playback` field, or the `GET /:id/playback` response)
- * into a {@link StreamSource}. Returns null when there are no playback URLs: the relationship isn't
+ * into a {@link VideoSource}. Returns null when there are no playback URLs: the relationship isn't
  * populated (query with `depth >= 1`), the video hasn't been uploaded, or it's private and this
- * reader didn't receive a token (fetch it in the browser with `useStreamSource`).
+ * reader didn't receive a token (fetch it in the browser with `useVideoSource`).
  */
-export const getStreamSource = (video: unknown): null | StreamSource => {
+export const getVideoSource = (video: unknown): null | VideoSource => {
   if (!isObject(video)) {
     return null
   }
@@ -101,6 +103,7 @@ export const getStreamSource = (video: unknown): null | StreamSource => {
   }
   const { urls } = playback
   return {
+    assetId: playback.assetId,
     captions: (doc.captions ?? [])
       .filter((c): c is { generated?: boolean | null; label?: null | string; language: string } => Boolean(c?.language))
       .map((c) => ({
@@ -108,7 +111,7 @@ export const getStreamSource = (video: unknown): null | StreamSource => {
         label: c.label || c.language,
         language: c.language,
       })),
-    dash: urls.dash,
+    ...(urls.dash ? { dash: urls.dash } : {}),
     ...(typeof doc.duration === 'number' && doc.duration > 0 ? { duration: doc.duration } : {}),
     ...(playback.expiresAt ? { expiresAt: playback.expiresAt } : {}),
     hls: urls.hls,
@@ -116,41 +119,76 @@ export const getStreamSource = (video: unknown): null | StreamSource => {
     ...(doc.id !== undefined ? { id: doc.id } : {}),
     iframe: urls.iframe,
     poster: urls.thumbnail,
+    provider: playback.provider,
     ready: Boolean(playback.readyToStream),
     signed: Boolean(playback.signed),
     ...(doc.title ? { title: doc.title } : {}),
-    uid: playback.uid,
-    watch: urls.watch,
+    ...(urls.watch ? { watch: urls.watch } : {}),
     ...(typeof doc.width === 'number' ? { width: doc.width } : {}),
   }
 }
 
 /** True when the source's signed token expires within `marginSeconds` (default 60). */
-export const isStreamSourceExpired = (source: StreamSource, marginSeconds = 60, now = Date.now()): boolean =>
+export const isVideoSourceExpired = (source: VideoSource, marginSeconds = 60, now = Date.now()): boolean =>
   Boolean(source.expiresAt) && Date.parse(source.expiresAt!) - marginSeconds * 1000 <= now
 
-/** Cloudflare's iframe player URL with the given options applied (autoplay, muted, startTime…). */
-export const streamIframeSrc = (source: StreamSource, options: StreamPlayerOptions = {}): string => {
+type IframeParams = (options: VideoPlayerOptions) => Record<string, string | undefined>
+
+/**
+ * How each provider's iframe player takes the player options, keyed by `source.provider`. Pure data,
+ * so a new provider is one more row. Unknown providers get the iframe URL unchanged.
+ */
+export const IFRAME_PARAMS: Record<string, IframeParams> = {
+  cloudflare: (options) => ({
+    autoplay: options.autoplay ? 'true' : undefined,
+    // Browsers block unmuted autoplay, so autoplay always plays muted.
+    muted: options.muted || options.autoplay ? 'true' : undefined,
+    loop: options.loop ? 'true' : undefined,
+    controls: options.controls === false ? 'false' : undefined,
+    startTime: options.startTime ? `${options.startTime}s` : undefined,
+    preload: options.preload,
+    defaultTextTrack: options.defaultTextTrack,
+    poster: options.poster,
+  }),
+  // Bunny's player autoplays by default, so autoplay is always explicit. It has no `controls` or
+  // `poster` parameter.
+  bunny: (options) => ({
+    autoplay: options.autoplay ? 'true' : 'false',
+    muted: options.muted || options.autoplay ? 'true' : undefined,
+    loop: options.loop ? 'true' : undefined,
+    t: options.startTime ? `${options.startTime}s` : undefined,
+    preload: options.preload === undefined ? undefined : options.preload === 'none' ? 'false' : 'true',
+    captions: options.defaultTextTrack,
+  }),
+  // https://player.mux.com/reference.md – booleans are on when present; no default-caption parameter.
+  mux: (options) => ({
+    autoplay: options.autoplay ? 'true' : undefined,
+    muted: options.muted || options.autoplay ? 'true' : undefined,
+    loop: options.loop ? 'true' : undefined,
+    controls: options.controls === false ? 'false' : undefined,
+    'start-time': options.startTime ? String(options.startTime) : undefined,
+    preload: options.preload,
+    poster: options.poster,
+  }),
+}
+
+/** The provider's iframe player URL with the given options applied (autoplay, muted, startTime…). */
+export const videoIframeSrc = (source: VideoSource, options: VideoPlayerOptions = {}): string => {
+  const params = IFRAME_PARAMS[source.provider]
+  if (!params) {
+    return source.iframe
+  }
   const url = new URL(source.iframe)
-  const set = (key: string, value: string | undefined) => {
+  for (const [key, value] of Object.entries(params(options))) {
     if (value !== undefined) {
       url.searchParams.set(key, value)
     }
   }
-  set('autoplay', options.autoplay ? 'true' : undefined)
-  // Browsers block unmuted autoplay, so autoplay always plays muted.
-  set('muted', options.muted || options.autoplay ? 'true' : undefined)
-  set('loop', options.loop ? 'true' : undefined)
-  set('controls', options.controls === false ? 'false' : undefined)
-  set('startTime', options.startTime ? `${options.startTime}s` : undefined)
-  set('preload', options.preload)
-  set('defaultTextTrack', options.defaultTextTrack)
-  set('poster', options.poster)
   return url.toString()
 }
 
 /** CSS `aspect-ratio` for a source: the option when set, else the video's dimensions, else 16 / 9. */
-export const streamAspectRatio = (source: null | StreamSource, options: StreamPlayerOptions = {}): string => {
+export const videoAspectRatio = (source: null | VideoSource, options: VideoPlayerOptions = {}): string => {
   if (options.aspectRatio && options.aspectRatio !== 'auto') {
     return options.aspectRatio
   }
@@ -160,14 +198,14 @@ export const streamAspectRatio = (source: null | StreamSource, options: StreamPl
   return '16 / 9'
 }
 
-/** Reads the player settings stored on a video block (see `cfStreamVideoBlock`). */
-export const blockPlayerOptions = (block: unknown): StreamPlayerOptions => {
+/** Reads the player settings stored on a video block (see `videoBlock`). */
+export const blockPlayerOptions = (block: unknown): VideoPlayerOptions => {
   if (!isObject(block)) {
     return {}
   }
   const bool = (key: string) => (typeof block[key] === 'boolean' ? (block[key] as boolean) : undefined)
-  const options: StreamPlayerOptions = {}
-  const assign = <K extends keyof StreamPlayerOptions>(key: K, value: StreamPlayerOptions[K] | undefined) => {
+  const options: VideoPlayerOptions = {}
+  const assign = <K extends keyof VideoPlayerOptions>(key: K, value: undefined | VideoPlayerOptions[K]) => {
     if (value !== undefined) {
       options[key] = value
     }

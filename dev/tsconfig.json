@@ -5,12 +5,14 @@
     "plugins": [{ "name": "next" }],
     "paths": {
       "@payload-config": ["./payload.config.ts"],
-      "payload-cf-stream": ["../src/index.ts"],
-      "payload-cf-stream/client": ["../src/exports/client.ts"],
-      "payload-cf-stream/rsc": ["../src/exports/rsc.ts"],
-      "payload-cf-stream/react": ["../src/exports/react.ts"],
-      "payload-cf-stream/cloudflare": ["../src/exports/cloudflare.ts"],
-      "payload-cf-stream/testing": ["../src/exports/testing.ts"]
+      "payload-video-streaming": ["../src/index.ts"],
+      "payload-video-streaming/client": ["../src/exports/client.ts"],
+      "payload-video-streaming/rsc": ["../src/exports/rsc.ts"],
+      "payload-video-streaming/react": ["../src/exports/react.ts"],
+      "payload-video-streaming/cloudflare": ["../src/exports/cloudflare.ts"],
+      "payload-video-streaming/bunny": ["../src/exports/bunny.ts"],
+      "payload-video-streaming/mux": ["../src/exports/mux.ts"],
+      "payload-video-streaming/testing": ["../src/exports/testing.ts"]
     }
   },
   "include": ["**/*.ts", "**/*.tsx", "../src/**/*.ts", "../src/**/*.tsx", "next-env.d.ts", ".next/types/**/*.ts"],

@@ -1,6 +1,6 @@
 /**
  * Private videos for members only:
- * - every new upload requires signed URLs,
+ * - every new upload requires signed playback URLs,
  * - tokens are signed locally (no rate-limited Cloudflare API call per view) and expire after 2 hours,
  * - only signed-in members with an active plan get playback tokens,
  * - editors only see and manage the videos they uploaded (owner-scoped access).
@@ -12,7 +12,8 @@ import type { Access } from 'payload'
 
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { buildConfig } from 'payload'
-import { cfStreamPlugin } from 'payload-cf-stream'
+import { videoPlugin } from 'payload-video-streaming'
+import { cloudflareStream } from 'payload-video-streaming/cloudflare'
 
 type Member = { id: number | string; plan?: 'free' | 'pro'; role?: 'admin' | 'editor' | 'member' }
 
@@ -41,7 +42,7 @@ export default buildConfig({
   ],
   db: sqliteAdapter({ client: { url: process.env.DATABASE_URL || 'file:./private-videos.db' } }),
   plugins: [
-    cfStreamPlugin({
+    videoPlugin({
       access: {
         // Who may receive a playback token (checked in addition to collection `read` access).
         playback: ({ req }) => {
@@ -49,8 +50,6 @@ export default buildConfig({
           return isStaff(user) || user?.plan === 'pro'
         },
       },
-      accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,
-      apiToken: process.env.CLOUDFLARE_STREAM_API_TOKEN!,
       collection: {
         override: (collection) => ({
           ...collection,
@@ -63,19 +62,21 @@ export default buildConfig({
           },
         }),
       },
-      playback: {
-        // Optional: restrict where tokens work (max 5 rules), e.g. block a country.
-        accessRules: [{ action: 'block', country: ['XX'], type: 'ip.geoip.country' }],
-        expiresIn: 2 * 60 * 60,
-      },
-      signingKey: {
-        keyId: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID!,
-        pem: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_PEM,
-      },
-      upload: {
-        allowedOrigins: ['www.example.com'],
-        requireSignedURLs: true,
-      },
+      playback: { expiresIn: 2 * 60 * 60 },
+      providers: [
+        cloudflareStream({
+          accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,
+          apiToken: process.env.CLOUDFLARE_STREAM_API_TOKEN!,
+          // Optional: restrict where tokens work (max 5 rules), e.g. block a country.
+          playback: { accessRules: [{ action: 'block', country: ['XX'], type: 'ip.geoip.country' }] },
+          signingKey: {
+            keyId: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID!,
+            pem: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_PEM,
+          },
+          upload: { allowedOrigins: ['www.example.com'] },
+        }),
+      ],
+      upload: { signedPlayback: true },
     }),
   ],
   secret: process.env.PAYLOAD_SECRET || '',

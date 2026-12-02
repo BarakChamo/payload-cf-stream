@@ -4,15 +4,15 @@
  * Any player is just a component that receives `{ source, options, title }`. This one uses hls.js
  * (`npm install hls.js`) and falls back to native HLS in Safari and on iOS.
  *
- *   <StreamVideo video={post.heroVideo} player={HlsJsPlayer} />
+ *   <Video video={post.heroVideo} player={HlsJsPlayer} />
  *   <VideoBlock block={block} player={HlsJsPlayer} />
- *   cfStreamJSXConverters({ player: HlsJsPlayer })
+ *   videoJSXConverters({ player: HlsJsPlayer })
  */
-import type { StreamPlayerProps } from 'payload-cf-stream/react'
+import type { VideoPlayerProps } from 'payload-video-streaming/react'
 
 import { useEffect, useRef } from 'react'
 
-export const HlsJsPlayer = ({ className, options, source, title }: StreamPlayerProps) => {
+export const HlsJsPlayer = ({ className, options, source, title }: VideoPlayerProps) => {
   const ref = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
