@@ -190,6 +190,8 @@ export const cfStreamLegacyCollection = ({ slug = CF_STREAM_LEGACY_SLUG }: { slu
   ],
   labels: { plural: 'Legacy videos', singular: 'Legacy video' },
   timestamps: true,
+  // As payload-cf-stream had it (Payload 4 would otherwise add version tables).
+  versions: false,
 })
 
 export type MigrateFromCfStreamOptions = {
