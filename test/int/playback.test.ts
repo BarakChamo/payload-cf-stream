@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createVideoDoc, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { CAPABILITIES, createVideoDoc, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
 
 describe('playback', () => {
   let ctx: TestContext
@@ -20,7 +20,8 @@ describe('playback', () => {
     await ctx?.cleanup()
   })
 
-  it('returns public URLs for unsigned videos (anonymous read allowed by collection access)', async () => {
+  // Signing every video of the library (Bunny) is covered by the provider's own suite.
+  it.skipIf(CAPABILITIES.signedPlayback === 'library')('returns public URLs for unsigned videos (anonymous read allowed by collection access)', async () => {
     const { assetId, doc } = await createVideoDoc(ctx)
     const res = await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)
     expect(res.status).toBe(200)

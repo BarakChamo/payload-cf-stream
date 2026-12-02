@@ -3,7 +3,9 @@ import type { CollectionConfig, Config, Payload, SanitizedConfig } from 'payload
 import { buildConfig, getPayload, handleEndpoints } from 'payload'
 
 import type { ProviderCapabilities, VideoProvider } from '../../src/core/provider.js'
+import type { BunnyStreamProvider } from '../../src/providers/bunny/provider.js'
 import type { CloudflareStreamProvider } from '../../src/providers/cloudflare/provider.js'
+import type { FakeBunnyStream } from '../../src/testing/bunny.js'
 import type { FakeCloudflareStream } from '../../src/testing/cloudflare.js'
 import type { FakeProviderServer, FakeServerOptions } from '../../src/testing/types.js'
 import type { VideoDoc, VideoPluginOptions } from '../../src/types.js'
@@ -220,6 +222,10 @@ export const setupTestPayload = (options: SetupOptions = {}): Promise<TestContex
 export const setupCloudflarePayload = (
   options: SetupOptions = {},
 ): Promise<TestContext<FakeCloudflareStream, CloudflareStreamProvider>> => setup('cloudflare', options)
+
+/** Like `setupTestPayload`, always with Bunny Stream (for the Bunny-specific suites). */
+export const setupBunnyPayload = (options: SetupOptions = {}): Promise<TestContext<FakeBunnyStream, BunnyStreamProvider>> =>
+  setup('bunny', options)
 
 /** Creates an asset in the fake and a document tracking it (without calling the provider). */
 export const createVideoDoc = async (

@@ -183,7 +183,9 @@ export class BunnyStreamProvider implements VideoProvider {
       await this.client.deleteVideo(guid).catch(() => undefined)
       throw err
     })
-    return this.asset(await this.client.getVideo(guid))
+    const asset = this.asset(await this.client.getVideo(guid))
+    // Bunny is fetching the file, so the video isn't waiting for an upload from us.
+    return asset.status === 'waiting' ? { ...asset, status: 'queued' } : asset
   }
 
   async uploadFile(input: ServerUploadInput): Promise<NeutralAsset> {
@@ -331,7 +333,8 @@ export class BunnyStreamProvider implements VideoProvider {
   private async generateCaption(guid: string, language: string): Promise<CaptionTrack> {
     const target = language.replace(/-auto$/i, '').split('-')[0]!.toLowerCase()
     if (!/^[a-z]{2}$/.test(target)) {
-      throw new BunnyStreamError(`Bunny transcribes into ISO 639-1 languages (two letters, e.g. "en"), not "${language}"`, 400)
+      // A request error (HTTP 400), not a provider failure.
+      throw Object.assign(new Error(`Bunny transcribes into ISO 639-1 languages (two letters, e.g. "en"), not "${language}"`), { status: 400 })
     }
     await this.client.transcribe(guid, { targetLanguages: [target] })
     const pending = this.pendingCaptions.get(guid) ?? new Map<string, number>()

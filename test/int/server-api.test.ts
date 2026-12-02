@@ -25,7 +25,8 @@ describe('server API (getVideo)', () => {
       req: await localReq(),
       signedPlayback: true,
     })
-    expect(doc).toMatchObject({ provider: ctx.providerId, signedPlayback: true, title: 'Server upload' })
+    // Providers that sign per library (Bunny) report the library's setting instead.
+    expect(doc).toMatchObject({ provider: ctx.providerId, signedPlayback: CAPABILITIES.signedPlayback === 'video', title: 'Server upload' })
     expect((await ctx.provider.getAsset({ assetId: doc.assetId }))!.title).toBe('Server upload')
     const synced = await waitFor(async () => {
       const d = await api.sync(doc.id, await localReq())

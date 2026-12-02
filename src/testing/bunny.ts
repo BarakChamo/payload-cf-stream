@@ -193,9 +193,9 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
   // Test helpers
   // ---------------------------------------------------------------------------
 
-  /** Creates a video directly (bypassing upload). Ready unless `status` says otherwise. */
+  /** Creates a video directly (bypassing upload). Ready unless `status` says otherwise. Untitled videos are named by their id. */
   addVideo(partial: Partial<BunnyVideo> = {}): FakeVideo {
-    const video = this.newVideo(partial.title ?? 'Fake video', partial)
+    const video = this.newVideo(partial.title ?? '', partial)
     if ((partial.status ?? BUNNY_VIDEO_STATUS.Finished) === BUNNY_VIDEO_STATUS.Finished) {
       this.markReady(video)
     }
@@ -207,7 +207,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
       ...(input.createdAt ? { dateUploaded: input.createdAt.replace(/Z$/, '') } : {}),
       ...(input.creator ? { metaTags: [{ property: 'creator', value: input.creator }] } : {}),
       status: BUNNY_VIDEO_STATUS.Created,
-      title: input.title ?? 'Fake video',
+      ...(input.title ? { title: input.title } : {}),
     })
     // `signedPlayback` is a library setting on Bunny: see `library.tokenAuth`.
     this.setStatus(video.guid, input.status ?? 'ready')
@@ -322,7 +322,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
       width: 0,
       ...partial,
       guid,
-      title,
+      title: title || guid,
     }
     this.videos.set(guid, video)
     return video
