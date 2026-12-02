@@ -2,13 +2,13 @@
 
 import React from 'react'
 
-import type { CFStreamPlayback } from '../types.js'
+import type { VideoPlayback } from '../types.js'
 
 import { STATUS_TEXT, statusTone, styles } from './styles.js'
 
 /** List-view cell: poster thumbnail (from the virtual `playback` field) or the processing status. */
 export const ThumbnailCell: React.FC<{ rowData?: Record<string, unknown> }> = ({ rowData }) => {
-  const playback = rowData?.playback as CFStreamPlayback | null | undefined
+  const playback = rowData?.playback as VideoPlayback | null | undefined
   const status = rowData?.status as string | undefined
   const thumb = playback?.readyToStream ? playback.urls?.thumbnail : undefined
   if (thumb) {

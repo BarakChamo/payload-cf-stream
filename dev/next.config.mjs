@@ -5,8 +5,8 @@ const nextConfig = {
   // Separate build dirs let `npm run dev` and the E2E suite run at the same time
   // (Next allows one dev server per distDir).
   distDir: process.env.NEXT_DIST_DIR || '.next',
-  // Served through portless at http(s)://payload-cf-stream.localhost (and worktree subdomains).
-  allowedDevOrigins: ['*.localhost', '*.payload-cf-stream.localhost'],
+  // Served through portless at http(s)://payload-video-streaming.localhost (and worktree subdomains).
+  allowedDevOrigins: ['*.localhost', '*.payload-video-streaming.localhost'],
   webpack: (webpackConfig) => {
     webpackConfig.resolve.extensionAlias = {
       '.cjs': ['.cts', '.cjs'],

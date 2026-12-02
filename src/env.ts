@@ -1,0 +1,67 @@
+/**
+ * Builds plugin options from environment variables. This is the one module that knows every provider:
+ * it creates each provider whose variables are present.
+ */
+import type { CloudflareStreamOptions } from './providers/cloudflare/options.js'
+import type { VideoPluginOptions } from './types.js'
+
+import { cloudflareOptionsFromEnv, envNumber } from './providers/cloudflare/env.js'
+import { cloudflareStream } from './providers/cloudflare/provider.js'
+
+type Env = Record<string, string | undefined>
+
+const envBool = (value: string | undefined): boolean | undefined =>
+  value === undefined || value === '' ? undefined : ['1', 'on', 'true', 'yes'].includes(value.toLowerCase())
+
+export type VideoOptionsFromEnvOverrides = {
+  /** Merged into the Cloudflare options read from `CLOUDFLARE_*`. */
+  cloudflare?: Partial<CloudflareStreamOptions>
+} & Partial<VideoPluginOptions>
+
+/**
+ * Plugin options from environment variables. Every provider whose variables are set is configured;
+ * anything passed in `overrides` wins (`overrides.providers` replaces the detected providers).
+ *
+ * Core:
+ *
+ * | Variable | Option |
+ * | --- | --- |
+ * | `VIDEO_DEFAULT_PROVIDER` | `defaultProvider` |
+ * | `VIDEO_SIGNED_PLAYBACK` (or `CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS`) | `upload.signedPlayback` |
+ * | `VIDEO_TOKEN_TTL_SECONDS` (or `CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS`) | `playback.expiresIn` |
+ * | `VIDEO_SYNC_CRON` (or `CLOUDFLARE_STREAM_SYNC_CRON`) | `syncPendingTask.cron` |
+ *
+ * Cloudflare Stream: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN` and the other
+ * `CLOUDFLARE_STREAM_*` variables (see `cloudflareOptionsFromEnv`).
+ */
+export const videoOptionsFromEnv = (
+  overrides: VideoOptionsFromEnvOverrides = {},
+  env: Env = process.env,
+): VideoPluginOptions => {
+  const { cloudflare: cloudflareOverrides, ...pluginOverrides } = overrides
+
+  const providers: VideoPluginOptions['providers'] = []
+  const cloudflare = cloudflareOptionsFromEnv(env)
+  if (cloudflare) {
+    providers.push(
+      cloudflareStream({
+        ...cloudflare,
+        ...cloudflareOverrides,
+        upload: { ...cloudflare.upload, ...cloudflareOverrides?.upload },
+      } as CloudflareStreamOptions),
+    )
+  }
+
+  const signedPlayback = envBool(env.VIDEO_SIGNED_PLAYBACK ?? env.CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS)
+  const expiresIn = envNumber(env.VIDEO_TOKEN_TTL_SECONDS ?? env.CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS)
+  const cron = env.VIDEO_SYNC_CRON || env.CLOUDFLARE_STREAM_SYNC_CRON || undefined
+
+  return {
+    ...(env.VIDEO_DEFAULT_PROVIDER ? { defaultProvider: env.VIDEO_DEFAULT_PROVIDER } : {}),
+    ...(cron ? { syncPendingTask: { cron } } : {}),
+    ...pluginOverrides,
+    playback: { ...(expiresIn !== undefined ? { expiresIn } : {}), ...pluginOverrides.playback },
+    providers: pluginOverrides.providers ?? providers,
+    upload: { ...(signedPlayback !== undefined ? { signedPlayback } : {}), ...pluginOverrides.upload },
+  }
+}

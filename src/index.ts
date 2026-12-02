@@ -1,21 +1,62 @@
-export { cfStreamBlockReferences, cfStreamVideoBlock, DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS } from './blocks.js'
-export type { CFStreamVideoBlockArgs } from './blocks.js'
-export { cfStreamPlugin } from './plugin.js'
-export { cfStreamVideoField } from './fields.js'
-export type { CFStreamVideoFieldArgs } from './fields.js'
-export { cfStreamOptionsFromEnv, DEFAULT_COLLECTION_SLUG, resolveOptions } from './options.js'
-export { CFStreamService, getCFStream, SKIP_SYNC_CONTEXT_KEY, videoToDocData } from './service.js'
+export { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS, videoBlock, videoBlockReferences } from './blocks.js'
+export type { VideoBlockArgs } from './blocks.js'
+export { isProviderError, ProviderError, UnsupportedFeatureError } from './core/errors.js'
+export { clientProviderInfo } from './core/provider.js'
+export type {
+  AssetPatch,
+  AssetSettings,
+  CaptionTrack,
+  ClientProviderInfo,
+  DirectUpload,
+  Downloads,
+  DownloadState,
+  DownloadType,
+  ImportInput,
+  NeutralAsset,
+  PlaybackOptions,
+  PlaybackResult,
+  PlaybackUrls,
+  ProviderCapabilities,
+  ProviderEndpoint,
+  ProviderRef,
+  ProviderWebhook,
+  ServerUploadInput,
+  StoredAsset,
+  UploadInput,
+  UploadProtocol,
+  VideoProvider,
+  WebhookEvent,
+  WebhookResult,
+} from './core/provider.js'
+export { ProviderRegistry, validateProvider } from './core/registry.js'
+export { isVideoStatus, VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
+export type { VideoStatus } from './core/status.js'
+export { videoOptionsFromEnv } from './env.js'
+export type { VideoOptionsFromEnvOverrides } from './env.js'
+export { videoField } from './fields.js'
+export type { VideoFieldArgs } from './fields.js'
+export type { VideoPlayerOptions, VideoSource } from './frontend/source.js'
+export { blockPlayerOptions, getVideoSource, isVideoSourceExpired, videoDocId, videoIframeSrc } from './frontend/source.js'
+export {
+  CF_STREAM_LEGACY_SLUG,
+  cfStreamLegacyCollection,
+  cfStreamLegacyFields,
+  mapCfStreamDoc,
+  mapCfStreamFields,
+  migrateFromCfStream,
+} from './migrate/cfStream.js'
+export type { LegacyCfStreamDoc, MigrateFromCfStreamOptions, MigrateFromCfStreamResult } from './migrate/cfStream.js'
+export { DEFAULT_COLLECTION_SLUG, resolveOptions } from './options.js'
+export { videoPlugin } from './plugin.js'
+export { assetToDocData, getVideo, SKIP_SYNC_CONTEXT_KEY, VideoService } from './service.js'
 export type {
   AdoptExistingResult,
-  CFStreamAccess,
-  CFStreamAccessArgs,
-  CFStreamPlayback,
-  CFStreamPluginOptions,
-  CFStreamSigningKey,
-  CFStreamVideoDoc,
   CreateUploadResult,
+  ResolvedVideoOptions,
   SyncPendingResult,
+  VideoAccess,
+  VideoAccessArgs,
+  VideoDoc,
+  VideoPlayback,
+  VideoPluginOptions,
 } from './types.js'
-export type { StreamPlayerOptions, StreamSource } from './frontend/source.js'
-export { blockPlayerOptions, getStreamSource, isStreamSourceExpired, streamIframeSrc, streamVideoId } from './frontend/source.js'
-export * from './exports/cloudflare.js'

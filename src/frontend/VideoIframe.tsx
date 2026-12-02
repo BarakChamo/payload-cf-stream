@@ -1,14 +1,14 @@
 import type { CSSProperties, ReactNode } from 'react'
 
-import type { StreamPlayerOptions, StreamSource } from './source.js'
+import type { VideoPlayerOptions, VideoSource } from './source.js'
 
-import { streamAspectRatio, streamIframeSrc } from './source.js'
+import { videoAspectRatio, videoIframeSrc } from './source.js'
 
 /** Props every player component receives: pass any component with this shape as `player`. */
-export type StreamPlayerProps = {
+export type VideoPlayerProps = {
   className?: string
-  options: StreamPlayerOptions
-  source: StreamSource
+  options: VideoPlayerOptions
+  source: VideoSource
   /** Accessible name for the player (the video's title, or "Video"). */
   title: string
 }
@@ -18,12 +18,12 @@ export type StreamPlayerProps = {
  * When videos may need to be fetched in the browser (unpopulated relationships, or private videos
  * without a signing key) and you render from a Server Component, make it a Client Component.
  */
-export type StreamPlayerComponent = (props: StreamPlayerProps) => ReactNode
+export type VideoPlayerComponent = (props: VideoPlayerProps) => ReactNode
 
 const frame: CSSProperties = { border: 0, height: '100%', inset: 0, position: 'absolute', width: '100%' }
 
 /** Wraps a player in a box with the video's aspect ratio. */
-export const StreamFrame = ({
+export const VideoFrame = ({
   children,
   className,
   options,
@@ -31,37 +31,37 @@ export const StreamFrame = ({
 }: {
   children?: ReactNode
   className?: string
-  options?: StreamPlayerOptions
-  source: null | StreamSource
+  options?: VideoPlayerOptions
+  source: null | VideoSource
 }) => (
   <div
     className={className}
-    data-cf-stream-frame=""
-    style={{ aspectRatio: streamAspectRatio(source, options), background: '#000', position: 'relative', width: '100%' }}
+    data-video-frame=""
+    style={{ aspectRatio: videoAspectRatio(source, options), background: '#000', position: 'relative', width: '100%' }}
   >
     {children}
   </div>
 )
 
 /**
- * Cloudflare's iframe player – the default player. No client-side JavaScript; works in Server
- * Components. Cloudflare handles adaptive bitrate, captions, audio tracks and accessibility.
+ * The provider's iframe player – the default player. No client-side JavaScript; works in Server
+ * Components. The provider handles adaptive bitrate, captions, audio tracks and accessibility.
  */
-export const StreamIframe = ({ className, options = {}, source, title }: StreamPlayerProps) => (
-  <StreamFrame className={className} options={options} source={source}>
+export const VideoIframe = ({ className, options = {}, source, title }: VideoPlayerProps) => (
+  <VideoFrame className={className} options={options} source={source}>
     <iframe
       allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
       allowFullScreen
       loading="lazy"
-      src={streamIframeSrc(source, options)}
+      src={videoIframeSrc(source, options)}
       style={frame}
       title={title}
     />
-  </StreamFrame>
+  </VideoFrame>
 )
 
 /** Shown while a video is processing or its source is loading. */
-export const StreamPlaceholder = ({
+export const VideoPlaceholder = ({
   className,
   label,
   options,
@@ -69,13 +69,13 @@ export const StreamPlaceholder = ({
 }: {
   className?: string
   label: string
-  options?: StreamPlayerOptions
-  source: null | StreamSource
+  options?: VideoPlayerOptions
+  source: null | VideoSource
 }) => (
-  <StreamFrame className={className} options={options} source={source}>
+  <VideoFrame className={className} options={options} source={source}>
     <div
       aria-live="polite"
-      data-cf-stream-placeholder=""
+      data-video-placeholder=""
       role="status"
       style={{
         ...frame,
@@ -91,5 +91,5 @@ export const StreamPlaceholder = ({
     >
       {label}
     </div>
-  </StreamFrame>
+  </VideoFrame>
 )

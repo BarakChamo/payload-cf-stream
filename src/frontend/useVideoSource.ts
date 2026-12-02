@@ -2,30 +2,30 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { StreamSource } from './source.js'
+import type { VideoSource } from './source.js'
 
-import { getStreamSource, isStreamSourceExpired, streamVideoId } from './source.js'
+import { getVideoSource, isVideoSourceExpired, videoDocId } from './source.js'
 
-export type UseStreamSourceOptions = {
+export type UseVideoSourceOptions = {
   /** Payload's REST API base path. Default `/api`. */
   apiBase?: string
-  /** Slug of the videos collection if you changed it. Default `cf-stream-videos`. */
+  /** Slug of the videos collection if you changed it. Default `videos`. */
   collectionSlug?: string
   /** Custom fetch (e.g. to add headers). Requests use `credentials: 'include'` by default. */
   fetch?: typeof fetch
 }
 
-export type UseStreamSourceResult = {
+export type UseVideoSourceResult = {
   error: Error | null
   loading: boolean
   /** Fetches fresh URLs (and a fresh token for private videos). */
   refresh: () => Promise<void>
-  source: null | StreamSource
+  source: null | VideoSource
 }
 
 /**
  * Resolves a video relationship value (a populated document, or just its id) into a
- * {@link StreamSource} in the browser.
+ * {@link VideoSource} in the browser.
  *
  * - Populated documents with playback URLs are used as-is, without a request.
  * - Ids, and private videos whose URLs weren't signed on the server, are fetched from the REST API
@@ -33,13 +33,13 @@ export type UseStreamSourceResult = {
  * - Expired tokens are refreshed when the page becomes visible again. Tokens are signed to outlast
  *   the video, so a playing video never needs a new URL.
  */
-export const useStreamSource = (video: unknown, options: UseStreamSourceOptions = {}): UseStreamSourceResult => {
-  const { apiBase = '/api', collectionSlug = 'cf-stream-videos' } = options
+export const useVideoSource = (video: unknown, options: UseVideoSourceOptions = {}): UseVideoSourceResult => {
+  const { apiBase = '/api', collectionSlug = 'videos' } = options
   const fetchRef = useRef(options.fetch)
   fetchRef.current = options.fetch
-  const initial = useMemo(() => getStreamSource(video), [video])
-  const id = streamVideoId(video)
-  const [fetched, setFetched] = useState<null | StreamSource>(null)
+  const initial = useMemo(() => getVideoSource(video), [video])
+  const id = videoDocId(video)
+  const [fetched, setFetched] = useState<null | VideoSource>(null)
   const [error, setError] = useState<Error | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -58,14 +58,14 @@ export const useStreamSource = (video: unknown, options: UseStreamSourceOptions 
         throw new Error(docRes.status === 404 ? 'Video not found' : `Could not load video (${docRes.status})`)
       }
       const doc = (await docRes.json()) as Record<string, unknown>
-      let next = getStreamSource(doc)
-      if (!next || isStreamSourceExpired(next)) {
+      let next = getVideoSource(doc)
+      if (!next || isVideoSourceExpired(next)) {
         // Private video without server-side signing: ask the playback endpoint for a token.
         const playbackRes = await doFetch(`${base}/playback`, { credentials: 'include' })
         if (!playbackRes.ok) {
           throw new Error(playbackRes.status === 403 ? 'You may not watch this video' : `Could not load playback (${playbackRes.status})`)
         }
-        next = getStreamSource({ ...doc, playback: await playbackRes.json() })
+        next = getVideoSource({ ...doc, playback: await playbackRes.json() })
       }
       if (!next) {
         throw new Error('This video has no playback URLs yet')
@@ -79,7 +79,7 @@ export const useStreamSource = (video: unknown, options: UseStreamSourceOptions 
     }
   }, [apiBase, collectionSlug, id])
 
-  const needsFetch = id !== null && (!source || isStreamSourceExpired(source))
+  const needsFetch = id !== null && (!source || isVideoSourceExpired(source))
 
   useEffect(() => {
     setFetched(null)
@@ -96,7 +96,7 @@ export const useStreamSource = (video: unknown, options: UseStreamSourceOptions 
       return
     }
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && isStreamSourceExpired(source)) {
+      if (document.visibilityState === 'visible' && isVideoSourceExpired(source)) {
         void refresh()
       }
     }
@@ -104,5 +104,5 @@ export const useStreamSource = (video: unknown, options: UseStreamSourceOptions 
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [refresh, source])
 
-  return { error, loading: loading || (needsFetch && !error), refresh, source: source && !isStreamSourceExpired(source, 0) ? source : null }
+  return { error, loading: loading || (needsFetch && !error), refresh, source: source && !isVideoSourceExpired(source, 0) ? source : null }
 }

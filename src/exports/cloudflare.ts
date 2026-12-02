@@ -1,14 +1,19 @@
 /**
- * Framework-agnostic Cloudflare Stream helpers (no Payload dependency).
- * Safe to import in any server runtime – e.g. your Next.js frontend.
+ * Cloudflare Stream: the `cloudflareStream()` provider for `videoPlugin`, plus framework-agnostic helpers
+ * (REST client, token signing, webhook verification, URL builders) with no Payload dependency. The
+ * helpers are safe to import in any server runtime, e.g. your Next.js frontend.
  */
-export { BASIC_UPLOAD_MAX_BYTES, CloudflareStreamError, DEFAULT_API_BASE_URL, StreamClient } from '../cloudflare/client.js'
-export type { StreamClientOptions } from '../cloudflare/client.js'
-export { decodeStreamToken, MAX_TOKEN_TTL_SECONDS, parseSigningKey, signStreamToken } from '../cloudflare/signing.js'
-export type { SignStreamTokenArgs, StreamSigningKeyInput } from '../cloudflare/signing.js'
-export { decodeTusMetadata, encodeTusMetadata, normalizeTusChunkSize, TUS_DEFAULT_CHUNK_SIZE } from '../cloudflare/tus.js'
-export * from '../cloudflare/types.js'
-export * from '../cloudflare/urls.js'
+export { cloudflareOptionsFromEnv } from '../providers/cloudflare/env.js'
+export { CLOUDFLARE_STATUS_MAP, cloudflareStatus, pctToSeconds, secondsToPct, videoToAsset } from '../providers/cloudflare/mapping.js'
+export type { CloudflareSigningKey, CloudflareStreamOptions } from '../providers/cloudflare/options.js'
+export { CLOUDFLARE_CAPABILITIES, cloudflareStream, CloudflareStreamProvider } from '../providers/cloudflare/provider.js'
+export { BASIC_UPLOAD_MAX_BYTES, CloudflareStreamError, DEFAULT_API_BASE_URL, StreamClient } from '../providers/cloudflare/client.js'
+export type { StreamClientOptions } from '../providers/cloudflare/client.js'
+export { decodeStreamToken, MAX_TOKEN_TTL_SECONDS, parseSigningKey, signStreamToken } from '../providers/cloudflare/signing.js'
+export type { SignStreamTokenArgs, StreamSigningKeyInput } from '../providers/cloudflare/signing.js'
+export { decodeTusMetadata, encodeTusMetadata, normalizeTusChunkSize, TUS_DEFAULT_CHUNK_SIZE } from '../providers/cloudflare/tus.js'
+export * from '../providers/cloudflare/types.js'
+export * from '../providers/cloudflare/urls.js'
 export {
   computeWebhookSignature,
   createWebhookSignatureHeader,
@@ -16,5 +21,5 @@ export {
   parseWebhookSignatureHeader,
   verifyWebhookSignature,
   WEBHOOK_SIGNATURE_HEADER,
-} from '../cloudflare/webhook.js'
-export type { WebhookVerificationResult } from '../cloudflare/webhook.js'
+} from '../providers/cloudflare/webhook.js'
+export type { WebhookVerificationResult } from '../providers/cloudflare/webhook.js'

@@ -1,6 +1,9 @@
 /**
- * Local development & testing utilities (Node only).
- * `startFakeStream()` runs an in-memory Cloudflare Stream emulator – no account or network required.
+ * Local development & testing utilities (Node only): in-memory fakes of the video providers, so tests
+ * and local development need no account or network.
  */
-export { FakeStream, startFakeStream } from '../testing/fakeStream.js'
-export type { FakeStreamOptions, FakeStreamRequestLog } from '../testing/fakeStream.js'
+export { FakeCloudflareStream, startFakeCloudflareStream } from '../testing/cloudflare.js'
+export type { FakeCloudflareProviderOptions, FakeCloudflareStreamOptions, FakeStreamRequestLog } from '../testing/cloudflare.js'
+export { FAKE_PROVIDER_IDS, FAKE_PROVIDERS, isFakeProviderId, startFake } from '../testing/index.js'
+export type { FakeProviderEntry, FakeProviderId } from '../testing/index.js'
+export type { FakeAssetInput, FakeProviderServer, FakeRequestLog, FakeServerOptions } from '../testing/types.js'

@@ -2,15 +2,19 @@
 
 import React, { useState } from 'react'
 
+import type { ClientProviderInfo } from '../core/provider.js'
+
 import { styles } from './styles.js'
 import { Uploader } from './Uploader.js'
 import { usePluginApi } from './usePluginApi.js'
 
-export type ListUploaderProps = { collectionSlug: string }
+export type ListUploaderProps = { collectionSlug: string; defaultProvider?: string; providers?: ClientProviderInfo[] }
 
 /** Shown above the videos list: quick upload and import-from-URL. */
 export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partial<ListUploaderProps>> = (props) => {
-  const { collectionSlug } = { ...props.clientProps, ...props } as ListUploaderProps
+  const { collectionSlug, defaultProvider, providers = [] } = { ...props.clientProps, ...props } as ListUploaderProps
+  const provider = providers.find((p) => p.id === defaultProvider) ?? providers[0]
+  const canImport = providers.some((p) => p.capabilities.importFromUrl)
   const { adminRoute, api } = usePluginApi(collectionSlug)
   const [mode, setMode] = useState<'closed' | 'import' | 'upload'>('closed')
   const [url, setUrl] = useState('')
@@ -21,29 +25,33 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
   const open = (id: number | string) => window.location.assign(`${adminRoute}/collections/${collectionSlug}/${id}`)
 
   return (
-    <div data-testid="cf-stream-list-uploader" style={{ ...styles.card, marginBottom: 16 }}>
+    <div data-testid="video-list-uploader" style={{ ...styles.card, marginBottom: 16 }}>
       <div style={styles.row}>
-        <span style={styles.muted}>Videos are uploaded directly to Cloudflare Stream.</span>
+        <span style={styles.muted}>
+          Videos are uploaded directly to {providers.length > 1 ? 'your video provider' : (provider?.label ?? 'your video provider')}.
+        </span>
         <div style={styles.actions}>
           <button
-            data-testid="cf-stream-open-upload"
+            data-testid="video-open-upload"
             onClick={() => setMode(mode === 'upload' ? 'closed' : 'upload')}
             style={styles.button}
             type="button"
           >
             Upload video
           </button>
-          <button
-            data-testid="cf-stream-open-import"
-            onClick={() => setMode(mode === 'import' ? 'closed' : 'import')}
-            style={styles.button}
-            type="button"
-          >
-            Import from URL
-          </button>
+          {canImport && (
+            <button
+              data-testid="video-open-import"
+              onClick={() => setMode(mode === 'import' ? 'closed' : 'import')}
+              style={styles.button}
+              type="button"
+            >
+              Import from URL
+            </button>
+          )}
         </div>
       </div>
-      {mode === 'upload' && <Uploader api={api} onComplete={(result) => open(result.id)} />}
+      {mode === 'upload' && <Uploader api={api} onComplete={(result) => open(result.id)} provider={provider?.id} providers={providers} />}
       {mode === 'import' && (
         <form
           onSubmit={(e) => {
@@ -51,7 +59,7 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
             setBusy(true)
             setError(null)
             api
-              .importFromUrl(url, title || undefined)
+              .importFromUrl(url, title || undefined, provider?.capabilities.importFromUrl ? provider.id : providers.find((p) => p.capabilities.importFromUrl)?.id)
               .then(({ doc }) => open(doc.id))
               .catch((err: Error) => setError(err.message))
               .finally(() => setBusy(false))
@@ -60,7 +68,7 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
         >
           <input
             aria-label="Video URL"
-            data-testid="cf-stream-import-url"
+            data-testid="video-import-url"
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://example.com/video.mp4"
             required
@@ -75,7 +83,7 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
             style={{ ...styles.input, flex: '0 1 200px' }}
             value={title}
           />
-          <button data-testid="cf-stream-import-submit" disabled={busy} style={styles.button} type="submit">
+          <button data-testid="video-import-submit" disabled={busy} style={styles.button} type="submit">
             {busy ? 'Importing…' : 'Import'}
           </button>
         </form>

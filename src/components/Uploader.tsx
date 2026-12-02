@@ -2,11 +2,12 @@
 
 import React, { useRef, useState } from 'react'
 
+import type { ClientProviderInfo } from '../core/provider.js'
 import type { CreateUploadResult } from '../types.js'
 import type { PluginApi } from './api.js'
 
 import { formatBytes, styles } from './styles.js'
-import { useStreamUpload } from './useStreamUpload.js'
+import { useVideoUpload } from './useVideoUpload.js'
 
 export type UploaderProps = {
   api: PluginApi
@@ -14,25 +15,30 @@ export type UploaderProps = {
   id?: number | string
   label?: string
   onComplete: (result: CreateUploadResult) => void
+  /** Configured providers. With more than one (and no `id`), editors choose where to upload. */
+  providers?: ClientProviderInfo[]
+  /** Preselected provider id. */
+  provider?: string
 }
 
-/** Drag & drop / file picker that uploads straight to Cloudflare with progress, pause/resume and cancel. */
-export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a video', onComplete }) => {
+/** Drag & drop / file picker that uploads straight to the provider with progress, pause/resume and cancel. */
+export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a video', onComplete, provider, providers = [] }) => {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
-  const { cancel, pause, reset, resume, start, state } = useStreamUpload(api)
+  const [chosen, setChosen] = useState(provider ?? providers[0]?.id)
+  const { cancel, pause, reset, resume, start, state } = useVideoUpload(api)
 
   const handleFile = async (file: File | undefined) => {
     if (!file) {
       return
     }
     if (file.type && !file.type.startsWith('video/') && !file.type.startsWith('audio/')) {
-      // Cloudflare rejects non-video files after upload; warn early but still allow (some containers have no mime type).
+      // Providers reject non-video files after upload; warn early but still allow (some containers have no mime type).
       if (!window.confirm(`"${file.name}" does not look like a video (${file.type}). Upload anyway?`)) {
         return
       }
     }
-    const result = await start(file, { id })
+    const result = await start(file, { id, provider: id === undefined ? chosen : undefined })
     if (result) {
       onComplete(result)
     }
@@ -41,7 +47,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
   if (state.phase === 'uploading' || state.phase === 'preparing') {
     const pct = state.phase === 'uploading' && state.total ? (state.loaded / state.total) * 100 : 0
     return (
-      <div data-testid="cf-stream-upload-progress" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div data-testid="video-upload-progress" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={styles.row}>
           <span>
             {state.phase === 'preparing'
@@ -50,7 +56,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
           </span>
           {state.phase === 'uploading' && (
             <div style={styles.actions}>
-              {state.result.method === 'tus' &&
+              {state.result.upload.protocol !== 'post' &&
                 (state.paused ? (
                   <button onClick={resume} style={styles.button} type="button">
                     Resume
@@ -75,8 +81,25 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {id === undefined && providers.length > 1 && (
+        <label style={styles.actions}>
+          <span style={styles.muted}>Upload to</span>
+          <select
+            data-testid="video-provider-select"
+            onChange={(e) => setChosen(e.target.value)}
+            style={styles.input}
+            value={chosen}
+          >
+            {providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div
-        data-testid="cf-stream-dropzone"
+        data-testid="video-dropzone"
         onClick={() => inputRef.current?.click()}
         onDragLeave={() => setDragging(false)}
         onDragOver={(e) => {
@@ -97,7 +120,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
         <span style={styles.muted}>Drag & drop a video file here, or click to browse. Large files upload resumably.</span>
         <input
           accept="video/*,audio/*,.mkv,.mov,.mp4,.webm,.avi,.flv,.mpg,.mpeg,.mxf,.ts,.lxf,.gxf,.3gp,.ogg"
-          data-testid="cf-stream-file-input"
+          data-testid="video-file-input"
           hidden
           onChange={(e) => {
             void handleFile(e.target.files?.[0])

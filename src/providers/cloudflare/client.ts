@@ -18,6 +18,7 @@ import type {
   TusUploadResult,
 } from './types.js'
 
+import { ProviderError } from '../../core/errors.js'
 import { encodeTusMetadata, normalizeTusChunkSize } from './tus.js'
 
 export const DEFAULT_API_BASE_URL = 'https://api.cloudflare.com/client/v4'
@@ -37,19 +38,17 @@ export type StreamClientOptions = {
   retryBaseDelayMs?: number
 }
 
-export class CloudflareStreamError extends Error {
+export class CloudflareStreamError extends ProviderError {
   readonly errors: StreamApiMessage[]
-  readonly status: number
 
   constructor(message: string, status: number, errors: StreamApiMessage[] = []) {
-    super(message)
+    super(message, { details: errors, provider: 'cloudflare', status })
     this.name = 'CloudflareStreamError'
-    this.status = status
     this.errors = errors
   }
 
   /** True when Cloudflare reports the resource doesn't exist. */
-  get isNotFound(): boolean {
+  override get isNotFound(): boolean {
     return this.status === 404 || this.errors.some((e) => e.code === 10003 || /not found/i.test(e.message))
   }
 }

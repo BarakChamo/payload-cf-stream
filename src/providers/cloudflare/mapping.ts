@@ -1,0 +1,106 @@
+import type { CaptionTrack, Downloads, DownloadState, NeutralAsset } from '../../core/provider.js'
+import type { VideoStatus } from '../../core/status.js'
+import type { StreamCaption, StreamDownloads, StreamDownloadStatus, StreamVideo, StreamVideoState } from './types.js'
+
+import { normalizeVideoError } from './webhook.js'
+
+/** Cloudflare video states → neutral statuses. */
+export const CLOUDFLARE_STATUS_MAP: Record<StreamVideoState, VideoStatus> = {
+  downloading: 'queued',
+  error: 'error',
+  inprogress: 'processing',
+  'live-inprogress': 'processing',
+  pendingupload: 'waiting',
+  queued: 'queued',
+  ready: 'ready',
+}
+
+/** Maps a Cloudflare state (or any legacy stored value) to a neutral status. Unknown values → `queued`. */
+export const cloudflareStatus = (state: null | string | undefined): VideoStatus =>
+  (state && CLOUDFLARE_STATUS_MAP[state as StreamVideoState]) || 'queued'
+
+const toNumberOrNull = (value: unknown, { positive = false } = {}): null | number => {
+  const n = typeof value === 'string' ? Number.parseFloat(value) : typeof value === 'number' ? value : Number.NaN
+  if (!Number.isFinite(n)) {
+    return null
+  }
+  if (positive ? n <= 0 : n < 0) {
+    return null
+  }
+  return n
+}
+
+/** Converts a fraction of the duration to seconds (Cloudflare stores the poster position as 0–1). */
+export const pctToSeconds = (pct: unknown, duration: null | number | undefined): null | number => {
+  const fraction = toNumberOrNull(pct)
+  if (fraction === null || !duration || duration <= 0) {
+    return null
+  }
+  return Math.round(fraction * duration * 1000) / 1000
+}
+
+/** Converts seconds to Cloudflare's 0–1 fraction of the duration, or null without a duration. */
+export const secondsToPct = (seconds: number, duration: null | number | undefined): null | number => {
+  if (!duration || duration <= 0 || !(seconds >= 0)) {
+    return null
+  }
+  return Math.min(1, Math.max(0, seconds / duration))
+}
+
+/** Maps a Cloudflare video object to the neutral asset shape. */
+export const videoToAsset = (video: StreamVideo): NeutralAsset => {
+  const error = normalizeVideoError(video)
+  const state = video.status?.state
+  const status = cloudflareStatus(state)
+  const duration = toNumberOrNull(video.duration)
+  const pct = toNumberOrNull(video.status?.pctComplete)
+  return {
+    allowedOrigins: video.allowedOrigins ?? [],
+    assetId: video.uid,
+    createdAt: video.created ?? null,
+    creator: video.creator ?? null,
+    duration,
+    error: { code: error.code ?? null, message: error.text ?? null },
+    height: toNumberOrNull(video.input?.height, { positive: true }),
+    progress: state === 'ready' ? 100 : pct,
+    providerData: video as unknown as Record<string, unknown>,
+    readyAt: video.readyToStreamAt ?? null,
+    readyToStream: Boolean(video.readyToStream),
+    signedPlayback: Boolean(video.requireSignedURLs),
+    size: toNumberOrNull(video.size, { positive: true }),
+    status,
+    thumbnailTime: pctToSeconds(video.thumbnailTimestampPct, duration),
+    title: typeof video.meta?.name === 'string' ? video.meta.name : null,
+    uploadedAt: video.uploaded ?? null,
+    width: toNumberOrNull(video.input?.width, { positive: true }),
+  }
+}
+
+const downloadState = (d: StreamDownloadStatus | undefined): DownloadState | undefined =>
+  d
+    ? {
+        percent: d.percentComplete ?? null,
+        status: d.status === 'inprogress' ? 'processing' : d.status,
+        url: d.url ?? null,
+      }
+    : undefined
+
+export const downloadsToNeutral = (downloads: StreamDownloads): Downloads => {
+  const out: Downloads = {}
+  const mp4 = downloadState(downloads.default)
+  const audio = downloadState(downloads.audio)
+  if (mp4) {
+    out.default = mp4
+  }
+  if (audio) {
+    out.audio = audio
+  }
+  return out
+}
+
+export const captionToNeutral = (caption: StreamCaption): CaptionTrack => ({
+  generated: Boolean(caption.generated),
+  label: caption.label ?? null,
+  language: caption.language,
+  status: caption.status === 'inprogress' ? 'processing' : (caption.status ?? 'ready'),
+})

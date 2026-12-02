@@ -5,39 +5,39 @@ import type { AddressInfo } from 'node:net'
 
 import nodePath from 'node:path'
 
+import type { VideoStatus } from '../core/status.js'
+import type { CloudflareStreamOptions } from '../providers/cloudflare/options.js'
 import type {
   StreamCaption,
   StreamDownloads,
   StreamVideo,
   StreamVideoState,
-} from '../cloudflare/types.js'
+} from '../providers/cloudflare/types.js'
+import type { FakeAssetInput, FakeProviderServer, FakeRequestLog, FakeServerOptions } from './types.js'
 
-import { decodeTusMetadata, TUS_CHUNK_MULTIPLE } from '../cloudflare/tus.js'
-import { STREAM_VIDEO_STATES } from '../cloudflare/types.js'
-import { createWebhookSignatureHeader } from '../cloudflare/webhook.js'
+import { decodeTusMetadata, TUS_CHUNK_MULTIPLE } from '../providers/cloudflare/tus.js'
+import { STREAM_VIDEO_STATES } from '../providers/cloudflare/types.js'
+import { createWebhookSignatureHeader, WEBHOOK_SIGNATURE_HEADER } from '../providers/cloudflare/webhook.js'
 
-export type FakeStreamOptions = {
+export type FakeCloudflareStreamOptions = {
   accountId?: string
   apiToken?: string
-  /** Automatically move uploaded videos through queued → inprogress → ready. Default true. */
-  autoProcess?: boolean
   /** Enforce Cloudflare's 256KiB tus chunk multiple. Default true. */
   enforceTusChunkMultiple?: boolean
-  /** Port to listen on. Default: random free port. */
-  port?: number
-  /**
-   * Directory with a real HLS rendition (master playlist `video.m3u8` plus its media playlist and
-   * segments, e.g. this package's `test/fixtures/hls`) to serve for every ready video, so real players
-   * such as hls.js can load and play media. Default: a minimal stub manifest.
-   */
-  hlsFixtureDir?: string
-  /** Delay before a processed video becomes ready, in ms. Default 300. */
-  processingDelayMs?: number
-  /**
-   * Public base URL used in the URLs the fake hands out (upload URLs, tus locations, playback), e.g.
-   * when it sits behind a local proxy such as portless. Default: `http://127.0.0.1:<port>`.
-   */
-  publicUrl?: string
+} & FakeServerOptions
+
+/** The options `cloudflareStream()` needs to talk to a fake running at `url`. */
+export type FakeCloudflareProviderOptions = Pick<
+  CloudflareStreamOptions,
+  'accountId' | 'apiBaseUrl' | 'apiToken' | 'deliveryBaseUrl' | 'webhook'
+>
+
+const NEUTRAL_TO_STATE: Record<VideoStatus, StreamVideoState> = {
+  error: 'error',
+  processing: 'inprogress',
+  queued: 'queued',
+  ready: 'ready',
+  waiting: 'pendingupload',
 }
 
 type FakeVideo = StreamVideo & {
@@ -47,7 +47,7 @@ type FakeVideo = StreamVideo & {
   uploadOffset: number
 }
 
-export type FakeStreamRequestLog = { method: string; path: string }
+export type FakeStreamRequestLog = FakeRequestLog
 
 const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers })
@@ -84,11 +84,18 @@ const readBody = (req: IncomingMessage): Promise<Buffer> =>
  * (manifests, iframe, thumbnails) for local development and tests – no Cloudflare account needed.
  *
  * ```ts
- * const fake = await startFakeStream()
- * cfStreamPlugin({ accountId: fake.accountId, apiToken: fake.apiToken, apiBaseUrl: fake.apiBaseUrl, customerCode: fake.deliveryBaseUrl })
+ * const fake = await startFakeCloudflareStream()
+ * videoPlugin({ providers: [cloudflareStream(fake.providerOptions)] })
  * ```
  */
-export class FakeStream {
+export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflareProviderOptions> {
+  /** The options `cloudflareStream()` needs to talk to a fake running at `url` (e.g. in another process). */
+  static optionsForUrl(url: string, accountId = 'fake-account', apiToken = 'fake-token'): FakeCloudflareProviderOptions {
+    const base = url.replace(/\/+$/, '')
+    return { accountId, apiBaseUrl: `${base}/client/v4`, apiToken, deliveryBaseUrl: `${base}/delivery` }
+  }
+
+  readonly provider = 'cloudflare'
   readonly accountId: string
   readonly apiToken: string
   /** Every request received (for assertions). */
@@ -97,7 +104,7 @@ export class FakeStream {
   webhook: { notificationUrl: string; secret: string } | null = null
   private baseUrl = ''
   private readonly keys = new Map<string, KeyObject>()
-  private readonly options: Required<Omit<FakeStreamOptions, 'accountId' | 'apiToken' | 'hlsFixtureDir' | 'port' | 'publicUrl'>> & {
+  private readonly options: Required<Omit<FakeCloudflareStreamOptions, 'accountId' | 'apiToken' | 'hlsFixtureDir' | 'port' | 'publicUrl'>> & {
     hlsFixtureDir?: string
     port: number
     publicUrl?: string
@@ -105,7 +112,7 @@ export class FakeStream {
   private server: Server | null = null
   private readonly timers = new Set<NodeJS.Timeout>()
 
-  constructor(options: FakeStreamOptions = {}) {
+  constructor(options: FakeCloudflareStreamOptions = {}) {
     this.accountId = options.accountId ?? 'fake-account'
     this.apiToken = options.apiToken ?? 'fake-token'
     this.options = {
@@ -130,6 +137,14 @@ export class FakeStream {
 
   get url(): string {
     return this.baseUrl
+  }
+
+  get providerOptions(): FakeCloudflareProviderOptions {
+    return FakeCloudflareStream.optionsForUrl(this.baseUrl, this.accountId, this.apiToken)
+  }
+
+  webhookOptions(secret: string): Partial<FakeCloudflareProviderOptions> {
+    return { webhook: { secret } }
   }
 
   async start(): Promise<this> {
@@ -202,10 +217,43 @@ export class FakeStream {
     return video
   }
 
+  // Provider-neutral controls (FakeProviderServer)
+
+  addAsset(input: FakeAssetInput = {}): { assetId: string } {
+    const video = this.addVideo({
+      ...(input.createdAt ? { created: input.createdAt } : {}),
+      ...(input.creator ? { creator: input.creator } : {}),
+      ...(input.title ? { meta: { name: input.title } } : {}),
+      requireSignedURLs: Boolean(input.signedPlayback),
+      status: { state: NEUTRAL_TO_STATE[input.status ?? 'ready'] },
+    })
+    return { assetId: video.uid }
+  }
+
+  assetIds(): string[] {
+    return [...this.videos.keys()]
+  }
+
+  hasAsset(assetId: string): boolean {
+    return this.videos.has(assetId)
+  }
+
+  removeAsset(assetId: string): void {
+    this.videos.delete(assetId)
+  }
+
+  setStatus(assetId: string, status: VideoStatus, error?: { code: string; message: string }): void {
+    this.setState(assetId, NEUTRAL_TO_STATE[status], error ? { code: error.code, text: error.message } : undefined)
+  }
+
   /** Builds a signed webhook body/header pair for a video, as Cloudflare would send it. */
-  buildWebhook(uid: string, secret = this.webhook?.secret ?? 'fake-secret'): { body: string; signature: string } {
+  buildWebhook(
+    uid: string,
+    secret = this.webhook?.secret ?? 'fake-secret',
+  ): { body: string; headers: Record<string, string>; signature: string } {
     const body = JSON.stringify(this.publicVideo(this.mustGet(uid)))
-    return { body, signature: createWebhookSignatureHeader(secret, body) }
+    const signature = createWebhookSignatureHeader(secret, body)
+    return { body, headers: { 'content-type': 'application/json', [WEBHOOK_SIGNATURE_HEADER]: signature }, signature }
   }
 
   // ---------------------------------------------------------------------------
@@ -215,7 +263,7 @@ export class FakeStream {
   private mustGet(uid: string): FakeVideo {
     const video = this.videos.get(uid)
     if (!video) {
-      throw new Error(`FakeStream: unknown video ${uid}`)
+      throw new Error(`FakeCloudflareStream: unknown video ${uid}`)
     }
     return video
   }
@@ -705,7 +753,7 @@ export class FakeStream {
       if (!internal) {
         return json(res, 500, failure(10000, 'no internal key'))
       }
-      const { signStreamToken } = await import('../cloudflare/signing.js')
+      const { signStreamToken } = await import('../providers/cloudflare/signing.js')
       const exp = typeof body.exp === 'number' ? body.exp : Math.floor(Date.now() / 1000) + 3600
       const token = signStreamToken({
         expiresIn: Math.max(1, exp - Math.floor(Date.now() / 1000)),
@@ -772,4 +820,5 @@ export class FakeStream {
 }
 
 /** Starts a fake Cloudflare Stream server. Remember to `await fake.stop()`. */
-export const startFakeStream = (options?: FakeStreamOptions): Promise<FakeStream> => new FakeStream(options).start()
+export const startFakeCloudflareStream = (options?: FakeCloudflareStreamOptions): Promise<FakeCloudflareStream> =>
+  new FakeCloudflareStream(options).start()

@@ -1,9 +1,10 @@
 'use client'
 
-import type { CFStreamPlayback, CFStreamVideoDoc, CreateUploadResult } from '../types.js'
+import type { CaptionTrack, Downloads, DownloadType } from '../core/provider.js'
+import type { CreateUploadResult, VideoDoc, VideoPlayback } from '../types.js'
 
-/** Minimal typed client for the plugin's REST endpoints, used by the admin components. */
-export class StreamApiError extends Error {
+/** Error from the plugin's REST endpoints, with the HTTP status. */
+export class VideoApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -12,6 +13,7 @@ export class StreamApiError extends Error {
   }
 }
 
+/** Minimal typed client for the plugin's REST endpoints, used by the admin components. */
 export const createPluginApi = (apiBase: string, collectionSlug: string) => {
   const base = `${apiBase.replace(/\/+$/, '')}/${collectionSlug}`
 
@@ -29,35 +31,32 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
     if (!res.ok) {
       const message =
         (json.errors as { message?: string }[] | undefined)?.[0]?.message ?? `Request failed (HTTP ${res.status})`
-      throw new StreamApiError(message, res.status)
+      throw new VideoApiError(message, res.status)
     }
     return json as T
   }
 
   return {
-    captions: (id: number | string) => call<{ captions: NonNullable<CFStreamVideoDoc['captions']> }>(`/${id}/captions`),
-    createDownload: (id: number | string, type: 'audio' | 'default') =>
-      call<{ downloads: unknown }>(`/${id}/downloads`, { body: JSON.stringify({ type }), method: 'POST' }),
-    createUpload: (body: { filename: string; id?: number | string; size: number; title?: string }) =>
+    captions: (id: number | string) => call<{ captions: CaptionTrack[] }>(`/${id}/captions`),
+    createDownload: (id: number | string, type: DownloadType) =>
+      call<{ downloads: Downloads }>(`/${id}/downloads`, { body: JSON.stringify({ type }), method: 'POST' }),
+    createUpload: (body: { filename: string; id?: number | string; provider?: string; size: number; title?: string }) =>
       call<CreateUploadResult>('/upload', { body: JSON.stringify(body), method: 'POST' }),
     deleteCaption: (id: number | string, language: string) =>
-      call<{ captions: unknown[] }>(`/${id}/captions/${encodeURIComponent(language)}`, { method: 'DELETE' }),
-    deleteDownload: (id: number | string, type: 'audio' | 'default') =>
-      call<{ downloads: unknown }>(`/${id}/downloads/${type}`, { method: 'DELETE' }),
-    downloads: (id: number | string) =>
-      call<{ downloads: { audio?: { percentComplete?: number; status: string }; default?: { percentComplete?: number; status: string; url?: string } } }>(
-        `/${id}/downloads`,
-      ),
+      call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}`, { method: 'DELETE' }),
+    deleteDownload: (id: number | string, type: DownloadType) =>
+      call<{ downloads: Downloads }>(`/${id}/downloads/${type}`, { method: 'DELETE' }),
+    downloads: (id: number | string) => call<{ downloads: Downloads }>(`/${id}/downloads`),
     generateCaption: (id: number | string, language: string) =>
-      call<{ captions: unknown[] }>(`/${id}/captions/${encodeURIComponent(language)}/generate`, { method: 'POST' }),
-    importFromUrl: (url: string, title?: string) =>
-      call<{ doc: CFStreamVideoDoc }>('/import', { body: JSON.stringify({ title, url }), method: 'POST' }),
-    playback: (id: number | string) => call<CFStreamPlayback>(`/${id}/playback`),
-    sync: (id: number | string) => call<{ doc: CFStreamVideoDoc }>(`/${id}/sync`, { method: 'POST' }),
+      call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}/generate`, { method: 'POST' }),
+    importFromUrl: (url: string, title?: string, provider?: string) =>
+      call<{ doc: VideoDoc }>('/import', { body: JSON.stringify({ provider, title, url }), method: 'POST' }),
+    playback: (id: number | string) => call<VideoPlayback>(`/${id}/playback`),
+    sync: (id: number | string) => call<{ doc: VideoDoc }>(`/${id}/sync`, { method: 'POST' }),
     uploadCaption: (id: number | string, language: string, file: File) => {
       const form = new FormData()
       form.append('file', file, file.name)
-      return call<{ captions: unknown[] }>(`/${id}/captions/${encodeURIComponent(language)}`, { body: form, method: 'PUT' })
+      return call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}`, { body: form, method: 'PUT' })
     },
   }
 }

@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react'
 
+import { VIDEO_STATUS_LABELS } from '../core/status.js'
+
 /**
  * Inline styles using Payload theme variables with fallbacks, so the components look native on
  * Payload 4 (`--color-*`) and Payload 3 (`--theme-*`) without shipping a stylesheet.
@@ -99,15 +101,7 @@ export const styles = {
 export const statusTone = (status?: null | string): 'error' | 'muted' | 'success' | 'warning' =>
   status === 'ready' ? 'success' : status === 'error' ? 'error' : status ? 'warning' : 'muted'
 
-export const STATUS_TEXT: Record<string, string> = {
-  downloading: 'Downloading from URL',
-  error: 'Error',
-  inprogress: 'Encoding',
-  'live-inprogress': 'Live',
-  pendingupload: 'Waiting for upload',
-  queued: 'Queued for encoding',
-  ready: 'Ready',
-}
+export const STATUS_TEXT: Record<string, string> = VIDEO_STATUS_LABELS
 
 export const formatBytes = (bytes?: null | number): string => {
   if (!bytes || bytes <= 0) {

@@ -1,14 +1,17 @@
 {
-  "name": "payload-cf-stream",
-  "version": "0.1.2-beta.0",
-  "description": "Cloudflare Stream video uploads, playback URLs and access control for Payload CMS (v3 and v4)",
+  "name": "payload-video-streaming",
+  "version": "0.0.0",
+  "description": "Video streaming for Payload CMS (v3 and v4): Cloudflare Stream today, with Mux and Bunny Stream on the way. Direct uploads, signed playback, webhooks, captions, blocks and bring-your-own player.",
   "keywords": [
     "payload",
     "payloadcms",
     "payload-plugin",
+    "video",
+    "video-streaming",
     "cloudflare",
     "cloudflare-stream",
-    "video",
+    "mux",
+    "bunny-stream",
     "hls",
     "tus"
   ],
@@ -16,11 +19,11 @@
   "author": "Barak Chamo",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/BarakChamo/payload-cf-stream.git"
+    "url": "git+https://github.com/BarakChamo/payload-video-streaming.git"
   },
-  "homepage": "https://github.com/BarakChamo/payload-cf-stream#readme",
+  "homepage": "https://github.com/BarakChamo/payload-video-streaming#readme",
   "bugs": {
-    "url": "https://github.com/BarakChamo/payload-cf-stream/issues"
+    "url": "https://github.com/BarakChamo/payload-video-streaming/issues"
   },
   "type": "module",
   "sideEffects": [
@@ -72,7 +75,7 @@
     "build:types": "tsc -p tsconfig.build.json",
     "clean": "rimraf dist *.tsbuildinfo",
     "copyfiles": "copyfiles -u 1 \"src/**/*.{css,svg}\" dist/",
-    "dev": "portless run --name payload-cf-stream tsx scripts/dev.ts",
+    "dev": "portless run --name payload-video-streaming tsx scripts/dev.ts",
     "dev:direct": "tsx scripts/dev.ts",
     "dev:payload": "cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload",
     "generate:importmap": "npm run dev:payload generate:importmap",
@@ -85,10 +88,11 @@
     "test:live": "vitest run --project live",
     "test:e2e": "playwright test",
     "test:coverage": "vitest run --project unit --coverage",
-    "dev:fake": "tsx src/bin/fake-stream.ts",
+    "dev:fake": "tsx src/bin/fake.ts",
     "cleanup:live": "tsx scripts/cleanup-live.ts",
     "test:payload3": "scripts/test-payload3.sh",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "check:dist": "tsx scripts/check-dist.ts"
   },
   "dependencies": {
     "tus-js-client": "^4.3.1"
@@ -113,6 +117,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "5.0.1",
+    "cloudflare": "^7.5.0",
     "copyfiles": "2.4.1",
     "cross-env": "10.1.0",
     "embedded-postgres": "^19.0.0-beta.20",
@@ -150,6 +155,7 @@
     "@embedded-postgres/linux-arm64"
   ],
   "bin": {
-    "payload-cf-stream-fake": "./dist/bin/fake-stream.js"
+    "payload-video-streaming": "./dist/bin/cli.js",
+    "payload-video-streaming-fake": "./dist/bin/fake.js"
   }
 }

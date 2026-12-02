@@ -1,13 +1,14 @@
 import type { Endpoint, PayloadHandler, PayloadRequest } from 'payload'
 
-import type { StreamDownloadType } from '../cloudflare/types.js'
-import type { CFStreamService } from '../service.js'
-import type { CFStreamVideoDoc } from '../types.js'
+import type { DownloadType } from '../core/provider.js'
+import type { VideoService } from '../service.js'
+import type { VideoDoc } from '../types.js'
 
-import { CloudflareStreamError } from '../cloudflare/client.js'
-import { WEBHOOK_SIGNATURE_HEADER, verifyWebhookSignature } from '../cloudflare/webhook.js'
+import { isProviderError } from '../core/errors.js'
 import { hasCollectionAccess, resolveCollectionAccess } from '../utils/access.js'
 import { errorResponse, jsonResponse, readJsonBody, readRawBody, routeParam, searchParam } from '../utils/request.js'
+
+const PKG = 'payload-video-streaming'
 
 class HttpError extends Error {
   constructor(
@@ -30,10 +31,10 @@ const handle =
       if (err instanceof HttpError) {
         return errorResponse(err.status, err.message)
       }
-      if (err instanceof CloudflareStreamError) {
-        req.payload.logger.error({ err, msg: '[payload-cf-stream] Cloudflare API error' })
+      if (isProviderError(err)) {
+        req.payload.logger.error({ err, msg: `[${PKG}] ${err.provider} API error` })
         const status = err.status === 404 ? 404 : err.status === 429 ? 429 : 502
-        return errorResponse(status, err.message, { cloudflareErrors: err.errors })
+        return errorResponse(status, err.message, { provider: err.provider, providerErrors: err.details })
       }
       if (err instanceof SyntaxError) {
         return errorResponse(400, 'Invalid JSON body')
@@ -42,7 +43,7 @@ const handle =
       if (typeof status === 'number' && status >= 400 && status < 600) {
         return errorResponse(status, (err as Error).message)
       }
-      req.payload.logger.error({ err, msg: '[payload-cf-stream] endpoint error' })
+      req.payload.logger.error({ err, msg: `[${PKG}] endpoint error` })
       return errorResponse(500, 'Something went wrong')
     }
   }
@@ -55,7 +56,7 @@ const requireId = (req: PayloadRequest): string => {
   return id
 }
 
-const loadDoc = async (service: CFStreamService, req: PayloadRequest, id: string): Promise<CFStreamVideoDoc> => {
+const loadDoc = async (service: VideoService, req: PayloadRequest, id: string): Promise<VideoDoc> => {
   try {
     return await service.findDoc(id, req)
   } catch {
@@ -63,9 +64,9 @@ const loadDoc = async (service: CFStreamService, req: PayloadRequest, id: string
   }
 }
 
-const requireUploaded = (doc: CFStreamVideoDoc): void => {
-  if (!doc.streamUID) {
-    throw new HttpError(409, 'This document has no Cloudflare Stream video yet')
+const requireUploaded = (doc: VideoDoc): void => {
+  if (!doc.assetId) {
+    throw new HttpError(409, 'This document has no video yet')
   }
 }
 
@@ -74,11 +75,11 @@ const requireUploaded = (doc: CFStreamVideoDoc): void => {
  * plugin-level access function. Returns 404 for unreadable docs to avoid leaking existence.
  */
 const authorize = async (
-  service: CFStreamService,
+  service: VideoService,
   req: PayloadRequest,
   operation: 'read' | 'update',
   extra?: 'manage' | 'playback' | 'upload',
-): Promise<CFStreamVideoDoc> => {
+): Promise<VideoDoc> => {
   const id = requireId(req)
   const slug = service.collectionSlug
   if (!(await hasCollectionAccess({ id, collectionSlug: slug, operation: 'read', req }))) {
@@ -97,8 +98,20 @@ const authorize = async (
 const parseBoolean = (value: unknown): boolean | undefined =>
   value === undefined || value === null ? undefined : value === true || value === 'true'
 
-export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
+const optionalString = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
+
+/** The browser origin of a request, for providers that lock upload URLs to it. */
+const requestOrigin = (req: PayloadRequest): string | undefined => req.headers.get('origin') || undefined
+
+export const buildEndpoints = (service: VideoService): Endpoint[] => {
   const slug = service.collectionSlug
+
+  /** The provider of a document; 501 when the document's provider lacks `feature`. */
+  const requireFeature = (doc: VideoDoc, feature: string, supported: (p: ReturnType<VideoService['providerFor']>) => boolean) => {
+    const provider = service.providerFor(doc)
+    service.providers.require(provider, feature, supported(provider))
+    return provider
+  }
 
   const createUpload: Endpoint = {
     handler: handle(async (req) => {
@@ -106,13 +119,17 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
         filename: string
         id: number | string
         maxDurationSeconds: number
-        requireSignedURLs: boolean
+        provider: string
+        signedPlayback: boolean
         size: number
         title: string
       }>(req)
       const size = Number(body.size)
       if (!Number.isFinite(size) || size <= 0) {
         throw new HttpError(400, '`size` (file size in bytes) is required')
+      }
+      if (body.provider !== undefined && (typeof body.provider !== 'string' || !service.providers.has(body.provider))) {
+        throw new HttpError(400, `Unknown provider "${String(body.provider)}"`)
       }
       if (body.id !== undefined && body.id !== null && body.id !== '') {
         const id = String(body.id)
@@ -134,10 +151,12 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
       const result = await service.createUpload({
         id: body.id === '' || body.id === null ? undefined : body.id,
         data: body.title ? { title: String(body.title) } : undefined,
-        filename: typeof body.filename === 'string' ? body.filename : undefined,
+        filename: optionalString(body.filename),
         maxDurationSeconds: body.maxDurationSeconds ? Number(body.maxDurationSeconds) : undefined,
+        origin: requestOrigin(req),
+        provider: optionalString(body.provider),
         req,
-        requireSignedURLs: parseBoolean(body.requireSignedURLs),
+        signedPlayback: parseBoolean(body.signedPlayback),
         size,
       })
       return jsonResponse(result, { status: 201 })
@@ -148,9 +167,12 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
 
   const importFromUrl: Endpoint = {
     handler: handle(async (req) => {
-      const body = await readJsonBody<{ requireSignedURLs: boolean; title: string; url: string }>(req)
+      const body = await readJsonBody<{ provider: string; signedPlayback: boolean; title: string; url: string }>(req)
       if (!body.url || typeof body.url !== 'string') {
         throw new HttpError(400, '`url` is required')
+      }
+      if (body.provider !== undefined && (typeof body.provider !== 'string' || !service.providers.has(body.provider))) {
+        throw new HttpError(400, `Unknown provider "${String(body.provider)}"`)
       }
       if (!(await hasCollectionAccess({ collectionSlug: slug, operation: 'create', req }))) {
         throw new HttpError(403, 'You are not allowed to perform this action.')
@@ -169,8 +191,9 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
       }
       const doc = await service.importFromUrl({
         data: body.title ? { title: String(body.title) } : undefined,
+        provider: optionalString(body.provider),
         req,
-        requireSignedURLs: parseBoolean(body.requireSignedURLs),
+        signedPlayback: parseBoolean(body.signedPlayback),
         url: body.url,
       })
       return jsonResponse({ doc }, { status: 201 })
@@ -195,39 +218,16 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
   }
 
   const webhook: Endpoint = {
-    // Cloudflare authenticates with an HMAC signature, not a Payload session.
+    // Providers authenticate with a signature, not a Payload session.
     ...({ disableAuth: true } as Partial<Endpoint>),
     handler: handle(async (req) => {
-      const secret = service.options.webhook.secret
-      if (!secret) {
-        throw new HttpError(404, 'Webhook endpoint is not configured')
-      }
+      const providerId = routeParam(req, 'provider') ?? ''
       const rawBody = await readRawBody(req)
-      const verification = verifyWebhookSignature({
-        header: req.headers.get(WEBHOOK_SIGNATURE_HEADER),
-        rawBody,
-        secret,
-        toleranceSeconds: service.options.webhook.toleranceSeconds,
-      })
-      if (!verification.ok) {
-        req.payload.logger.warn(`[payload-cf-stream] rejected webhook: ${verification.reason}`)
-        throw new HttpError(401, 'Invalid webhook signature')
-      }
-      let payload: unknown
-      try {
-        payload = JSON.parse(rawBody)
-      } catch {
-        throw new HttpError(400, 'Invalid JSON body')
-      }
-      const video = payload as { uid?: unknown }
-      if (!video || typeof video.uid !== 'string') {
-        throw new HttpError(400, 'Webhook payload has no uid')
-      }
-      const doc = await service.applyVideo(payload as never, req)
-      return jsonResponse({ matched: Boolean(doc), ok: true })
+      const { matched } = await service.handleWebhook(providerId, { headers: req.headers, rawBody }, req)
+      return jsonResponse({ matched, ok: true })
     }),
     method: 'post',
-    path: '/webhook',
+    path: '/webhook/:provider',
   }
 
   const playback: Endpoint = {
@@ -252,7 +252,7 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
   const sync: Endpoint = {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'update', 'manage')
-      if (!doc.streamUID) {
+      if (!doc.assetId && !doc.uploadId) {
         return jsonResponse({ doc })
       }
       const updated = await service.sync(doc.id, req)
@@ -266,6 +266,7 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'read')
       requireUploaded(doc)
+      requireFeature(doc, 'captions', (p) => Boolean(p.captions))
       const captions = await service.syncCaptions(doc, req)
       return jsonResponse({ captions })
     }),
@@ -285,6 +286,7 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'update', 'manage')
       requireUploaded(doc)
+      requireFeature(doc, 'uploading caption files', (p) => Boolean(p.captions?.upload))
       const language = languageParam(req)
       let vtt: Blob | string | undefined
       const contentType = req.headers.get('content-type') ?? ''
@@ -308,9 +310,7 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
       if (!head.replace(/^﻿/, '').startsWith('WEBVTT')) {
         throw new HttpError(400, 'Captions must be a WebVTT (.vtt) file')
       }
-      const caption = await service.client.uploadCaption(doc.streamUID!, language, vtt)
-      const captions = await service.syncCaptions(doc, req)
-      return jsonResponse({ caption, captions })
+      return jsonResponse(await service.uploadCaption(doc, language, vtt, req))
     }),
     method: 'put',
     path: '/:id/captions/:language',
@@ -320,10 +320,9 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'update', 'manage')
       requireUploaded(doc)
+      requireFeature(doc, 'generating captions', (p) => Boolean(p.captions?.generate))
       const language = languageParam(req)
-      const caption = await service.client.generateCaption(doc.streamUID!, language)
-      const captions = await service.syncCaptions(doc, req)
-      return jsonResponse({ caption, captions })
+      return jsonResponse(await service.generateCaption(doc, language, req))
     }),
     method: 'post',
     path: '/:id/captions/:language/generate',
@@ -333,16 +332,16 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'update', 'manage')
       requireUploaded(doc)
+      requireFeature(doc, 'captions', (p) => Boolean(p.captions))
       const language = languageParam(req)
-      await service.client.deleteCaption(doc.streamUID!, language)
-      const captions = await service.syncCaptions(doc, req)
+      const captions = await service.deleteCaption(doc, language, req)
       return jsonResponse({ captions })
     }),
     method: 'delete',
     path: '/:id/captions/:language',
   }
 
-  const downloadType = (value: unknown): StreamDownloadType => {
+  const downloadType = (value: unknown): DownloadType => {
     if (value === undefined || value === null || value === '' || value === 'default' || value === 'mp4') {
       return 'default'
     }
@@ -356,6 +355,7 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'read')
       requireUploaded(doc)
+      requireFeature(doc, 'managing downloads', (p) => Boolean(p.downloads))
       const downloads = await service.syncDownloads(doc, req)
       return jsonResponse({ downloads })
     }),
@@ -367,8 +367,12 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'update', 'manage')
       requireUploaded(doc)
+      const provider = requireFeature(doc, 'managing downloads', (p) => Boolean(p.downloads))
       const body = await readJsonBody<{ type: string }>(req)
-      const downloads = await service.createDownload(doc, downloadType(body.type), req)
+      const type = downloadType(body.type)
+      const caps = provider.capabilities.downloads
+      service.providers.require(provider, `${type} downloads`, caps !== false && caps.types.includes(type))
+      const downloads = await service.createDownload(doc, type, req)
       return jsonResponse({ downloads }, { status: 201 })
     }),
     method: 'post',
@@ -379,6 +383,7 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'update', 'manage')
       requireUploaded(doc)
+      requireFeature(doc, 'managing downloads', (p) => Boolean(p.downloads))
       const downloads = await service.deleteDownload(doc, downloadType(routeParam(req, 'type')), req)
       return jsonResponse({ downloads })
     }),
@@ -386,11 +391,23 @@ export const buildEndpoints = (service: CFStreamService): Endpoint[] => {
     path: '/:id/downloads/:type',
   }
 
+  // Extra endpoints contributed by providers, e.g. /providers/cloudflare/…
+  const providerEndpoints: Endpoint[] = service.providers.all.flatMap((provider) =>
+    (provider.endpoints ?? []).map(
+      (endpoint): Endpoint => ({
+        handler: handle(endpoint.handler),
+        method: endpoint.method,
+        path: `/providers/${provider.id}${endpoint.path.startsWith('/') ? '' : '/'}${endpoint.path}`,
+      }),
+    ),
+  )
+
   return [
     createUpload,
     importFromUrl,
     syncPending,
     webhook,
+    ...providerEndpoints,
     playback,
     sync,
     listCaptions,

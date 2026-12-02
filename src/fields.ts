@@ -2,7 +2,7 @@ import type { Field, RelationshipField } from 'payload'
 
 import { DEFAULT_COLLECTION_SLUG } from './options.js'
 
-export type CFStreamVideoFieldArgs = {
+export type VideoFieldArgs = {
   /** Slug of the videos collection if you changed it. */
   collectionSlug?: string
   /** Allow selecting multiple videos. */
@@ -11,15 +11,15 @@ export type CFStreamVideoFieldArgs = {
 } & Partial<Omit<RelationshipField, 'hasMany' | 'name' | 'relationTo' | 'type'>>
 
 /**
- * A relationship field pointing at the Cloudflare Stream videos collection, for use in your own
+ * A relationship field pointing at the videos collection, for use in your own
  * collections (e.g. `posts.heroVideo`). Populate it with `depth >= 1` to get `playback` URLs.
  */
-export const cfStreamVideoField = ({
+export const videoField = ({
   name,
   collectionSlug = DEFAULT_COLLECTION_SLUG,
   hasMany = false,
   ...rest
-}: CFStreamVideoFieldArgs): Field =>
+}: VideoFieldArgs): Field =>
   ({
     ...rest,
     name,
