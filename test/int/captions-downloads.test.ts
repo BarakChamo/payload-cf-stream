@@ -24,10 +24,14 @@ describe.skipIf(!captions || !captions.upload)('caption uploads', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as any
     expect(body.caption).toMatchObject({ language: 'en' })
-    expect(body.captions).toMatchObject([{ language: 'en', status: 'ready' }])
+    expect(body.captions).toMatchObject([{ language: 'en' }])
+    // Ready at once (Cloudflare), or once the provider has fetched the file (Mux).
+    expect(['processing', 'ready']).toContain(body.captions[0].status)
+    await waitFor(async () => {
+      const list = (await (await ctx.api('GET', `/${SLUG}/${doc.id}/captions`, { as: 'viewer' })).json()) as any
+      return list.captions?.[0]?.status === 'ready'
+    })
     expect((await getDoc(ctx, doc.id)).captions).toMatchObject([{ language: 'en', status: 'ready' }])
-    const list = (await (await ctx.api('GET', `/${SLUG}/${doc.id}/captions`, { as: 'viewer' })).json()) as any
-    expect(list.captions).toMatchObject([{ language: 'en' }])
   })
 
   it('accepts a raw text/vtt body', async () => {

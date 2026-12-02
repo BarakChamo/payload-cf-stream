@@ -30,6 +30,7 @@ const provider = process.env.VIDEO_PROVIDER || 'cloudflare'
 const hasCredentials: Record<string, boolean> = {
   cloudflare: Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_STREAM_API_TOKEN),
   bunny: Boolean(process.env.BUNNY_STREAM_LIBRARY_ID && process.env.BUNNY_STREAM_API_KEY && process.env.BUNNY_STREAM_CDN_HOSTNAME),
+  mux: Boolean(process.env.MUX_TOKEN_ID && process.env.MUX_TOKEN_SECRET),
 }
 const useFake = process.env.VIDEO_FAKE === '1' || !hasCredentials[provider]
 const port = process.argv.includes('--port') ? process.argv[process.argv.indexOf('--port') + 1]! : (process.env.PORT ?? '3000')

@@ -24,6 +24,7 @@
       "payload-video-streaming/react": ["./src/exports/react.ts"],
       "payload-video-streaming/cloudflare": ["./src/exports/cloudflare.ts"],
       "payload-video-streaming/bunny": ["./src/exports/bunny.ts"],
+      "payload-video-streaming/mux": ["./src/exports/mux.ts"],
       "payload-video-streaming/testing": ["./src/exports/testing.ts"]
     }
   },

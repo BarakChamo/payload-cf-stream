@@ -2,7 +2,7 @@
  * The fake provider started by `npm run dev` (see scripts/dev.ts). It runs as its own process so it
  * survives Next.js worker restarts; this builds the provider factory options that point at it.
  */
-import { FAKE_PROVIDERS, type FakeProviderId, isFakeProviderId } from 'payload-video-streaming/testing'
+import { FAKE_PROVIDERS, type FakeProviderEntry, type FakeProviderId, isFakeProviderId } from 'payload-video-streaming/testing'
 
 /** `VIDEO_PROVIDER` (default `cloudflare`). */
 export const devProvider = (): FakeProviderId => {
@@ -13,10 +13,14 @@ export const devProvider = (): FakeProviderId => {
   return id
 }
 
-/** The provider, pointed at the running fake. */
-export const fakeProvider = (provider: FakeProviderId, overrides: object = {}) => {
+/**
+ * The provider, pointed at the running fake. Providers that need something from the fake first (Mux: a
+ * signing key) get it here; when the fake isn't running (e.g. `generate:importmap`) they go without.
+ */
+export const fakeProvider = async (provider: FakeProviderId, overrides: object = {}) => {
   // Behind portless the fake has a named URL (see scripts/dev.ts); otherwise it's on a local port.
   const url = process.env.VIDEO_FAKE_PUBLIC_URL || `http://127.0.0.1:${Number(process.env.VIDEO_FAKE_PORT || 4870)}`
-  const entry = FAKE_PROVIDERS[provider]
-  return entry.provider(entry.optionsForUrl(url), overrides)
+  const entry: FakeProviderEntry = FAKE_PROVIDERS[provider]
+  const extra = entry.devOptions ? await entry.devOptions(url).catch(() => ({})) : {}
+  return entry.provider({ ...entry.optionsForUrl(url), ...extra }, overrides)
 }

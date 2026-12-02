@@ -4,12 +4,15 @@
  */
 import type { BunnyStreamOptions } from './providers/bunny/options.js'
 import type { CloudflareStreamOptions } from './providers/cloudflare/options.js'
+import type { MuxVideoOptions } from './providers/mux/options.js'
 import type { VideoPluginOptions } from './types.js'
 
 import { bunnyOptionsFromEnv } from './providers/bunny/env.js'
 import { bunnyStream } from './providers/bunny/provider.js'
 import { cloudflareOptionsFromEnv, envNumber } from './providers/cloudflare/env.js'
 import { cloudflareStream } from './providers/cloudflare/provider.js'
+import { muxOptionsFromEnv } from './providers/mux/env.js'
+import { muxVideo } from './providers/mux/provider.js'
 
 type Env = Record<string, string | undefined>
 
@@ -21,6 +24,8 @@ export type VideoOptionsFromEnvOverrides = {
   bunny?: Partial<BunnyStreamOptions>
   /** Merged into the Cloudflare options read from `CLOUDFLARE_*`. */
   cloudflare?: Partial<CloudflareStreamOptions>
+  /** Merged into the Mux options read from `MUX_*`. */
+  mux?: Partial<MuxVideoOptions>
 } & Partial<VideoPluginOptions>
 
 /**
@@ -41,12 +46,14 @@ export type VideoOptionsFromEnvOverrides = {
  *
  * Bunny Stream: `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY`, `BUNNY_STREAM_CDN_HOSTNAME` and the
  * other `BUNNY_*` variables (see `bunnyOptionsFromEnv`).
+ * Mux: `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_KEY_PRIVATE`,
+ * `MUX_WEBHOOK_SECRET` and the other `MUX_*` variables (see `muxOptionsFromEnv`).
  */
 export const videoOptionsFromEnv = (
   overrides: VideoOptionsFromEnvOverrides = {},
   env: Env = process.env,
 ): VideoPluginOptions => {
-  const { bunny: bunnyOverrides, cloudflare: cloudflareOverrides, ...pluginOverrides } = overrides
+  const { bunny: bunnyOverrides, cloudflare: cloudflareOverrides, mux: muxOverrides, ...pluginOverrides } = overrides
 
   const providers: VideoPluginOptions['providers'] = []
   const cloudflare = cloudflareOptionsFromEnv(env)
@@ -67,6 +74,17 @@ export const videoOptionsFromEnv = (
         ...bunnyOverrides,
         upload: { ...bunny.upload, ...bunnyOverrides?.upload },
       } as BunnyStreamOptions),
+    )
+  }
+  const mux = muxOptionsFromEnv(env)
+  if (mux) {
+    providers.push(
+      muxVideo({
+        ...mux,
+        ...muxOverrides,
+        playback: { ...mux.playback, ...muxOverrides?.playback },
+        upload: { ...mux.upload, ...muxOverrides?.upload },
+      } as MuxVideoOptions),
     )
   }
 

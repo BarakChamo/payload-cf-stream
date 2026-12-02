@@ -15,7 +15,7 @@ jobs:
       matrix:
         payload: ['4', '3']
         # Each provider needs a fake in src/testing (FAKE_PROVIDERS); add it here to run the suites against it.
-        provider: [cloudflare, bunny]
+        provider: [cloudflare, mux, bunny]
         db: [sqlite, mongodb, postgres]
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         payload: ['4', '3']
-        provider: [cloudflare, bunny]
+        provider: [cloudflare, mux, bunny]
     env:
       VIDEO_PROVIDER: ${{ matrix.provider }}
     steps:

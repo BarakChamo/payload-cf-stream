@@ -17,7 +17,7 @@ process.env.ROOT_DIR ||= dirname
 /**
  * Local development config – no containers needed:
  * - SQLite file database (dev/dev.db)
- * - every provider configured in .env (`CLOUDFLARE_*`), unless `VIDEO_FAKE=1`
+ * - every provider configured in .env (`CLOUDFLARE_*`, `MUX_*`), unless `VIDEO_FAKE=1`
  * - otherwise the fake of `VIDEO_PROVIDER` (default `cloudflare`), started by scripts/dev.ts
  */
 const provider = devProvider()
@@ -31,10 +31,16 @@ const publicVideos = { access: { read: () => true } }
 const directUploadMaxBytes = process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES
   ? Number(process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES)
   : undefined
-const providerOverrides = provider === 'cloudflare' && directUploadMaxBytes !== undefined ? { upload: { directUploadMaxBytes } } : {}
+const cloudflareOverrides = directUploadMaxBytes !== undefined ? { upload: { directUploadMaxBytes } } : {}
+// Lets the E2E suite send Mux uploads in several Content-Range chunks with small files.
+const muxChunkSize = process.env.MUX_UPLOAD_CHUNK_SIZE ? Number(process.env.MUX_UPLOAD_CHUNK_SIZE) : undefined
+const muxOverrides = muxChunkSize ? { upload: { chunkSize: muxChunkSize } } : {}
+const providerOverrides = provider === 'cloudflare' ? cloudflareOverrides : provider === 'mux' ? muxOverrides : {}
 
 const fromEnv =
-  process.env.VIDEO_FAKE === '1' ? null : videoOptionsFromEnv({ cloudflare: providerOverrides, collection: publicVideos, videoBlock: true })
+  process.env.VIDEO_FAKE === '1'
+    ? null
+    : videoOptionsFromEnv({ cloudflare: cloudflareOverrides, collection: publicVideos, mux: muxOverrides, videoBlock: true })
 
 export default buildConfig({
   admin: {
@@ -85,7 +91,7 @@ export default buildConfig({
     videoPlugin(
       fromEnv?.providers.length
         ? fromEnv
-        : { collection: publicVideos, providers: [fakeProvider(provider, providerOverrides)], videoBlock: true },
+        : { collection: publicVideos, providers: [await fakeProvider(provider, providerOverrides)], videoBlock: true },
     ),
   ],
   secret: process.env.PAYLOAD_SECRET || 'dev-secret-change-me',

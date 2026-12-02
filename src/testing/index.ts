@@ -8,13 +8,20 @@ import type { FakeProviderServer, FakeServerOptions } from './types.js'
 import { bunnyStream } from '../providers/bunny/provider.js'
 import { cloudflareStream } from '../providers/cloudflare/provider.js'
 import { FakeBunnyStream } from './bunny.js'
+import { muxVideo } from '../providers/mux/provider.js'
 import { FakeCloudflareStream } from './cloudflare.js'
+import { FakeMux } from './mux.js'
 
 export type FakeProviderEntry = {
   /** Creates (but doesn't start) a fake server. */
   create(options?: FakeServerOptions): FakeProviderServer<object>
   /** The provider factory's options for a fake running at `url` (e.g. in another process). */
   optionsForUrl(url: string): object
+  /**
+   * Extra options for a fake running at `url` in another process, e.g. a signing key it issued, so
+   * the dev app can sign playback locally. Optional.
+   */
+  devOptions?(url: string): Promise<object>
   /** Creates the real provider, pointed at a fake, with extra options merged in. */
   provider(options: object, overrides?: object): VideoProvider
 }
@@ -30,6 +37,13 @@ export const FAKE_PROVIDERS = {
     create: (options?: FakeServerOptions) => new FakeBunnyStream(options),
     optionsForUrl: (url: string) => FakeBunnyStream.optionsForUrl(url),
     provider: (options: object, overrides: object = {}) => bunnyStream({ ...(options as Parameters<typeof bunnyStream>[0]), ...overrides }),
+  },
+  mux: {
+    create: (options?: FakeServerOptions) => new FakeMux(options),
+    // Mux has no API that mints playback tokens: signed playback needs a signing key.
+    devOptions: (url: string) => FakeMux.signingOptionsForUrl(url),
+    optionsForUrl: (url: string) => FakeMux.optionsForUrl(url),
+    provider: (options: object, overrides: object = {}) => muxVideo({ ...(options as Parameters<typeof muxVideo>[0]), ...overrides }),
   },
 } satisfies Record<string, FakeProviderEntry>
 

@@ -51,6 +51,7 @@ export default defineConfig({
     command: `npx tsx scripts/dev.ts --port ${port}`,
     env: {
       CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES: '1048576', // force tus for files > 1MB
+      MUX_UPLOAD_CHUNK_SIZE: '524288', // Mux: files > 512KiB go in several Content-Range PUTs
       VIDEO_FAKE: real ? '0' : '1',
       VIDEO_FAKE_DELAY_MS: '1500',
       VIDEO_FAKE_PORT: process.env.E2E_FAKE_PORT,

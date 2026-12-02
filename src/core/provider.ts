@@ -247,18 +247,37 @@ export type ProviderCapabilities = {
   webhooks: boolean
 }
 
+/** What the core offers a provider when it uploads a caption file. */
+export type CaptionUploadContext = {
+  /**
+   * Publishes the caption file at a short-lived, signed public URL served by the plugin, for providers
+   * that fetch captions from a URL instead of accepting the file (Mux). The URL works without a Payload
+   * session until it expires (default one hour), so the provider must be able to reach your server.
+   */
+  publicUrl(): Promise<string>
+}
+
+/** The result of resolving a pending upload (see `VideoProvider.resolveUpload`). */
+export type UploadResolution = {
+  /** Set when the upload will never produce an asset (cancelled, expired, failed). */
+  error?: { code: string; message: string }
+} & ProviderRef
+
 export interface VideoProvider {
   /** Caption tracks. Present exactly when `capabilities.captions` is set. */
   captions?: {
     generate?(ref: ProviderRef, language: string): Promise<CaptionTrack>
     list(ref: ProviderRef): Promise<CaptionTrack[]>
     remove(ref: ProviderRef, language: string): Promise<void>
-    upload?(ref: ProviderRef, language: string, vtt: Blob | string): Promise<CaptionTrack>
+    upload?(ref: ProviderRef, language: string, vtt: Blob | string, context: CaptionUploadContext): Promise<CaptionTrack>
   }
   readonly capabilities: ProviderCapabilities
   /** Creates an upload the browser sends the file to. */
   createDirectUpload(input: UploadInput): Promise<DirectUpload>
-  /** Deletes an asset. Resolves when it is already gone. */
+  /**
+   * Deletes an asset. Resolves when it is already gone. Called with only `uploadId` for an upload that
+   * never became an asset (two-step providers cancel it; others may ignore it).
+   */
   deleteAsset(ref: ProviderRef): Promise<void>
   /** Downloads. Present exactly when `capabilities.downloads.managed` is `video`. */
   downloads?: {
@@ -282,8 +301,12 @@ export interface VideoProvider {
   readonly maxTokenTtlSeconds?: number
   /** Builds playback URLs, signed when the asset needs it. */
   playback(asset: StoredAsset, options: PlaybackOptions): Promise<PlaybackResult>
-  /** Resolves a pending upload to its asset, when the provider creates assets in a second step (Mux). */
-  resolveUpload?(uploadId: string): Promise<null | ProviderRef>
+  /**
+   * Resolves a pending upload to its asset, when the provider creates assets in a second step (Mux).
+   * Resolves without `assetId` while the file hasn't arrived, with `error` when it never will, and
+   * `null` when the upload no longer exists.
+   */
+  resolveUpload?(uploadId: string): Promise<null | UploadResolution>
   /**
    * Pushes edited settings. `context.duration` is the stored duration, for providers that need it
    * (Cloudflare stores the poster position as a fraction). Resolves `null` when nothing was sent.

@@ -102,7 +102,9 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
   })
 
   it('uploads and deletes a caption track', async () => {
-    await provider.captions.upload!({ assetId: readyId }, 'en', VTT)
+    // Bunny takes the caption file itself, so the public-URL context is never used.
+    const context = { publicUrl: () => Promise.reject(new Error('not used by Bunny')) }
+    await provider.captions.upload!({ assetId: readyId }, 'en', VTT, context)
     expect((await provider.captions.list({ assetId: readyId })).map((c) => c.language)).toContain('en')
     await provider.captions.remove({ assetId: readyId }, 'en')
     expect((await provider.captions.list({ assetId: readyId })).map((c) => c.language)).not.toContain('en')

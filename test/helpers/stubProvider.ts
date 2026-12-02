@@ -5,6 +5,7 @@
  */
 import type {
   AssetPatch,
+  CaptionTrack,
   DirectUpload,
   NeutralAsset,
   PlaybackOptions,
@@ -15,6 +16,7 @@ import type {
   ProviderWebhook,
   StoredAsset,
   UploadInput,
+  UploadResolution,
   VideoProvider,
 } from '../../src/core/provider.js'
 import type { VideoStatus } from '../../src/core/status.js'
@@ -38,17 +40,34 @@ export class StubProvider implements VideoProvider {
   readonly assets = new Map<string, NeutralAsset>()
   readonly calls: string[] = []
   readonly capabilities: ProviderCapabilities
+  /** Caption tracks by asset id, with the URL each was published at (`captions: true`). */
+  readonly captionFiles = new Map<string, (CaptionTrack & { url: string })[]>()
+  readonly captions?: VideoProvider['captions']
   readonly endpoints: ProviderEndpoint[]
   readonly id: string
   readonly label: string
-  readonly uploads = new Map<string, { assetId?: string; title: string }>()
+  readonly uploads = new Map<string, { assetId?: string; error?: { code: string; message: string }; title: string }>()
   readonly webhook?: ProviderWebhook
   private counter = 0
 
-  constructor({ id = 'stub', webhookSecret }: { id?: string; webhookSecret?: string } = {}) {
+  constructor({ captions = false, id = 'stub', webhookSecret }: { captions?: boolean; id?: string; webhookSecret?: string } = {}) {
     this.id = id
     this.label = `Stub (${id})`
-    this.capabilities = STUB_CAPABILITIES
+    this.capabilities = captions ? { ...STUB_CAPABILITIES, captions: { generate: false, upload: true } } : STUB_CAPABILITIES
+    if (captions) {
+      // Like Mux: the provider fetches caption files from a URL the plugin publishes.
+      this.captions = {
+        list: async (ref) => (this.captionFiles.get(ref.assetId ?? '') ?? []).map(({ url: _url, ...track }) => track),
+        remove: async (ref, language) => {
+          this.captionFiles.set(ref.assetId ?? '', (this.captionFiles.get(ref.assetId ?? '') ?? []).filter((c) => c.language !== language))
+        },
+        upload: async (ref, language, _vtt, context) => {
+          const track = { language, status: 'ready' as const, url: await context.publicUrl() }
+          this.captionFiles.set(ref.assetId ?? '', [...(this.captionFiles.get(ref.assetId ?? '') ?? []).filter((c) => c.language !== language), track])
+          return { language, status: 'ready' }
+        },
+      }
+    }
     this.endpoints = [{ handler: async () => Response.json({ pong: this.id }), method: 'get', path: '/ping' }]
     if (webhookSecret) {
       this.webhook = {
@@ -89,10 +108,13 @@ export class StubProvider implements VideoProvider {
     this.assets.set(assetId, { ...asset, duration: 12, readyToStream: status === 'ready', status })
   }
 
-  async resolveUpload(uploadId: string): Promise<null | ProviderRef> {
+  async resolveUpload(uploadId: string): Promise<null | UploadResolution> {
     this.calls.push('resolveUpload')
     const upload = this.uploads.get(uploadId)
-    return upload ? { assetId: upload.assetId ?? null, uploadId } : null
+    if (!upload) {
+      return null
+    }
+    return upload.error ? { error: upload.error, uploadId } : { assetId: upload.assetId ?? null, uploadId }
   }
 
   async getAsset(ref: ProviderRef): Promise<NeutralAsset | null> {
@@ -106,14 +128,23 @@ export class StubProvider implements VideoProvider {
     if (!asset) {
       throw Object.assign(new Error('not found'), { status: 404 })
     }
-    const next = { ...asset, ...(patch.signedPlayback !== undefined ? { signedPlayback: patch.signedPlayback } : {}), title: patch.title ?? asset.title }
+    const signing = patch.signedPlayback !== undefined && patch.signedPlayback !== Boolean(asset.signedPlayback)
+    const next = {
+      ...asset,
+      // Like Mux: switching signed playback hands out a new playback id.
+      ...(signing ? { playbackId: this.next('pb'), signedPlayback: patch.signedPlayback } : {}),
+      title: patch.title ?? asset.title,
+    }
     this.assets.set(asset.assetId, next)
     return next
   }
 
   async deleteAsset(ref: ProviderRef): Promise<void> {
-    this.calls.push('deleteAsset')
+    this.calls.push(ref.assetId ? 'deleteAsset' : `cancelUpload:${ref.uploadId}`)
     this.assets.delete(ref.assetId ?? '')
+    if (!ref.assetId && ref.uploadId) {
+      this.uploads.delete(ref.uploadId)
+    }
   }
 
   async playback(asset: StoredAsset, options: PlaybackOptions): Promise<PlaybackResult> {

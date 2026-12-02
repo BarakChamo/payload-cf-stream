@@ -1,0 +1,95 @@
+/**
+ * Mux delivery URLs. Pure functions: tokens are passed in, never created here.
+ * @see https://www.mux.com/docs/guides/get-images-from-a-video
+ * @see https://www.mux.com/docs/guides/player-mux-com
+ */
+
+export type MuxDeliveryBaseUrls = {
+  /** Default `https://image.mux.com`. */
+  image: string
+  /** Default `https://player.mux.com`. */
+  player: string
+  /** Default `https://stream.mux.com`. */
+  stream: string
+}
+
+export const MUX_DELIVERY_BASE_URLS: MuxDeliveryBaseUrls = {
+  image: 'https://image.mux.com',
+  player: 'https://player.mux.com',
+  stream: 'https://stream.mux.com',
+}
+
+/** Thumbnail options. For public playback ids they go in the URL, for signed ones in the `t` token. */
+export type MuxThumbnailOptions = {
+  fit_mode?: 'crop' | 'pad' | 'preserve' | 'smartcrop' | 'stretch'
+  height?: number
+  /** Seconds. Default: the asset's `thumbnail_time`, else the middle of the video. */
+  time?: number
+  width?: number
+}
+
+/** Animated preview options (max 10 seconds, max 640px). */
+export type MuxAnimatedOptions = {
+  end?: number
+  fps?: number
+  height?: number
+  start?: number
+  width?: number
+}
+
+/** Tokens for a signed playback id, one per audience. */
+export type MuxPlaybackTokens = {
+  gif: string
+  storyboard: string
+  thumbnail: string
+  video: string
+}
+
+const withQuery = (url: string, params: Record<string, number | string | undefined>): string => {
+  const entries = Object.entries(params).filter((e): e is [string, number | string] => e[1] !== undefined && e[1] !== '')
+  if (!entries.length) {
+    return url
+  }
+  const query = new URLSearchParams(entries.map(([k, v]) => [k, String(v)]))
+  return `${url}?${query.toString()}`
+}
+
+const enc = encodeURIComponent
+
+export type MuxPlaybackUrlOptions = {
+  animated?: MuxAnimatedOptions
+  bases?: Partial<MuxDeliveryBaseUrls>
+  /** Include `downloadMp4` (`highest.mp4`). */
+  mp4?: boolean
+  thumbnail?: MuxThumbnailOptions
+  /** Signed playback: one token per audience. Image options then live in the tokens, not the URLs. */
+  tokens?: MuxPlaybackTokens
+}
+
+/** Builds HLS, poster, animated, iframe and (optionally) MP4 URLs for a playback id. */
+export const buildMuxPlaybackUrls = (
+  playbackId: string,
+  options: MuxPlaybackUrlOptions = {},
+): { animated: string; downloadMp4?: string; hls: string; iframe: string; storyboard: string; thumbnail: string; watch: string } => {
+  const bases = { ...MUX_DELIVERY_BASE_URLS, ...options.bases }
+  const pid = enc(playbackId)
+  const tokens = options.tokens
+  const imageParams = (params: Record<string, number | string | undefined> | undefined, token: string | undefined) =>
+    token ? { token } : (params ?? {})
+  const playerParams = tokens
+    ? { 'playback-token': tokens.video, 'storyboard-token': tokens.storyboard, 'thumbnail-token': tokens.thumbnail }
+    : {}
+  return {
+    animated: withQuery(`${bases.image}/${pid}/animated.gif`, imageParams(options.animated, tokens?.gif)),
+    ...(options.mp4 ? { downloadMp4: withQuery(`${bases.stream}/${pid}/highest.mp4`, { token: tokens?.video }) } : {}),
+    hls: withQuery(`${bases.stream}/${pid}.m3u8`, { token: tokens?.video }),
+    iframe: withQuery(`${bases.player}/${pid}`, playerParams),
+    storyboard: withQuery(`${bases.image}/${pid}/storyboard.vtt`, { token: tokens?.storyboard }),
+    thumbnail: withQuery(`${bases.image}/${pid}/thumbnail.jpg`, imageParams(options.thumbnail, tokens?.thumbnail)),
+    watch: withQuery(`${bases.player}/watch/${pid}`, playerParams),
+  }
+}
+
+/** URL of a static rendition file (`highest.mp4`, `audio.m4a`) for a public playback id. */
+export const muxStaticRenditionUrl = (playbackId: string, file: string, streamBase = MUX_DELIVERY_BASE_URLS.stream, token?: string): string =>
+  withQuery(`${streamBase}/${enc(playbackId)}/${file}`, { token })

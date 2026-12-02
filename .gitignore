@@ -48,3 +48,6 @@ next-env.d.ts
 # dev app databases & generated types
 dev/*.db
 dev/payload-types.ts
+
+# agent worktrees
+.claude/worktrees/

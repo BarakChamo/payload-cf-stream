@@ -230,6 +230,24 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     path: '/webhook/:provider',
   }
 
+  /** Caption files published for providers that fetch them by URL (Mux). Authenticated by its signature. */
+  const captionSource: Endpoint = {
+    ...({ disableAuth: true } as Partial<Endpoint>),
+    handler: handle(async (req) => {
+      const file = routeParam(req, 'file') ?? ''
+      const text = await service.readCaptionSource(
+        { expires: searchParam(req, 'expires'), id: file.replace(/\.vtt$/, ''), sig: searchParam(req, 'sig') },
+        req,
+      )
+      if (text === null) {
+        throw new HttpError(404, 'Not found')
+      }
+      return new Response(text, { headers: { 'Cache-Control': 'private, no-store', 'Content-Type': 'text/vtt; charset=utf-8' } })
+    }),
+    method: 'get',
+    path: '/caption-source/:file',
+  }
+
   const playback: Endpoint = {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'read', 'playback')
@@ -407,6 +425,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     importFromUrl,
     syncPending,
     webhook,
+    captionSource,
     ...providerEndpoints,
     playback,
     sync,

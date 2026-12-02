@@ -1,0 +1,202 @@
+/**
+ * The parts of the Mux Video REST API this plugin uses, written by hand from the OpenAPI spec
+ * (https://www.mux.com/api-spec.json). `sdk-compat.ts` checks them against the official `@mux/ts` types.
+ */
+
+export const MUX_ASSET_STATUSES = ['preparing', 'ready', 'errored'] as const
+export type MuxAssetStatus = (typeof MUX_ASSET_STATUSES)[number]
+
+export const MUX_UPLOAD_STATUSES = ['waiting', 'asset_created', 'errored', 'cancelled', 'timed_out'] as const
+export type MuxUploadStatus = (typeof MUX_UPLOAD_STATUSES)[number]
+
+export type MuxPlaybackPolicy = 'drm' | 'public' | 'signed'
+
+export type MuxPlaybackId = {
+  id: string
+  policy: MuxPlaybackPolicy
+}
+
+export type MuxTrackStatus = 'deleted' | 'errored' | 'preparing' | 'ready' | 'skipped'
+
+export type MuxTrack = {
+  closed_captions?: boolean
+  duration?: number
+  id: string
+  language_code?: string
+  max_frame_rate?: number
+  max_height?: number
+  max_width?: number
+  name?: string
+  passthrough?: string
+  primary?: boolean
+  status?: MuxTrackStatus
+  text_source?: 'embedded' | 'generated_live' | 'generated_live_final' | 'generated_vod' | 'uploaded'
+  text_type?: 'chapters' | 'subtitles'
+  type: 'audio' | 'text' | 'video'
+}
+
+export type MuxStaticRenditionResolution =
+  | '1080p'
+  | '1440p'
+  | '2160p'
+  | '270p'
+  | '360p'
+  | '480p'
+  | '540p'
+  | '720p'
+  | 'audio-only'
+  | 'highest'
+
+export type MuxStaticRendition = {
+  ext?: 'm4a' | 'mp4'
+  filesize?: string
+  id?: string
+  name?: `${Exclude<MuxStaticRenditionResolution, 'audio-only'> | 'capped-1080p' | 'high' | 'low' | 'medium'}.mp4` | 'audio.m4a'
+  passthrough?: string
+  resolution?: MuxStaticRenditionResolution
+  status?: 'errored' | 'preparing' | 'ready' | 'skipped'
+  type?: 'advanced' | 'standard'
+}
+
+export type MuxAssetMeta = {
+  creator_id?: string
+  external_id?: string
+  title?: string
+}
+
+export type MuxAssetProgress = {
+  progress: number
+  state: 'completed' | 'errored' | 'ingesting' | 'live' | 'optimizing' | 'transcoding'
+}
+
+export type MuxAsset = {
+  aspect_ratio?: string
+  /** Unix seconds, as a string. */
+  created_at?: string
+  duration?: number
+  errors?: { messages?: string[]; type?: string }
+  id: string
+  is_live?: boolean
+  max_resolution_tier?: '1080p' | '1440p' | '2160p'
+  max_stored_resolution?: 'Audio only' | 'FHD' | 'HD' | 'SD' | 'UHD'
+  meta?: MuxAssetMeta
+  passthrough?: string
+  playback_ids?: MuxPlaybackId[]
+  progress?: MuxAssetProgress
+  resolution_tier?: '1080p' | '1440p' | '2160p' | '720p' | 'audio-only'
+  static_renditions?: { files?: MuxStaticRendition[]; status?: string }
+  status: MuxAssetStatus
+  test?: boolean
+  thumbnail_time?: number
+  tracks?: MuxTrack[]
+  upload_id?: string
+  video_quality?: 'basic' | 'plus' | 'premium'
+}
+
+export type MuxUpload = {
+  asset_id?: string
+  cors_origin?: string
+  error?: { message?: string; type?: string }
+  id: string
+  new_asset_settings?: MuxNewAssetSettings
+  status: MuxUploadStatus
+  test?: boolean
+  timeout?: number
+  /** The one-time URL the file is PUT to. */
+  url?: string
+}
+
+/** Settings shared by `POST /video/v1/assets` and an upload's `new_asset_settings`. */
+export type MuxNewAssetSettings = {
+  inputs?: { generated_subtitles?: { language_code: string; name?: string }[]; url?: string }[]
+  max_resolution_tier?: '1080p' | '1440p' | '2160p'
+  meta?: MuxAssetMeta
+  passthrough?: string
+  playback_policies?: MuxPlaybackPolicy[]
+  static_renditions?: { resolution: MuxStaticRenditionResolution }[]
+  test?: boolean
+  video_quality?: 'basic' | 'plus' | 'premium'
+}
+
+export type MuxCreateUploadRequest = {
+  cors_origin: string
+  new_asset_settings: MuxNewAssetSettings
+  test?: boolean
+  timeout?: number
+}
+
+export type MuxCreateAssetRequest = MuxNewAssetSettings & { inputs: { url: string }[] }
+
+export type MuxUpdateAssetRequest = {
+  meta?: MuxAssetMeta
+  passthrough?: string
+  thumbnail_time?: number
+}
+
+export type MuxCreateTrackRequest = {
+  closed_captions?: boolean
+  language_code: string
+  name?: string
+  passthrough?: string
+  text_type: 'subtitles'
+  type: 'text'
+  url: string
+}
+
+export type MuxSigningKey = {
+  /** Unix seconds, as a string. */
+  created_at: string
+  id: string
+  /** Base64-encoded PEM. Only returned once, when the key is created. */
+  private_key?: string
+}
+
+export type MuxListAssetsQuery = {
+  cursor?: string
+  limit?: number
+  page?: number
+  upload_id?: string
+}
+
+export type MuxListAssetsResponse = {
+  data: MuxAsset[]
+  next_cursor?: null | string
+}
+
+/** A webhook notification. `data` is an asset, an upload, a track or a static rendition, by `type`. */
+export type MuxWebhookEvent = {
+  attempts?: unknown[]
+  created_at?: string
+  data: Record<string, unknown>
+  environment?: { id?: string; name?: string }
+  id: string
+  object?: { id: string; type: string }
+  type: string
+}
+
+/** Languages Mux generates captions for, from https://www.mux.com/docs/guides/add-autogenerated-captions-and-use-transcripts. */
+export const MUX_GENERATED_CAPTION_LANGUAGES = [
+  'en',
+  'es',
+  'it',
+  'pt',
+  'de',
+  'fr',
+  'pl',
+  'ru',
+  'nl',
+  'ca',
+  'tr',
+  'sv',
+  'uk',
+  'no',
+  'fi',
+  'sk',
+  'el',
+  'cs',
+  'hr',
+  'da',
+  'ro',
+  'bg',
+  'auto',
+] as const
