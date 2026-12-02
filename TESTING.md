@@ -37,24 +37,26 @@ No database runs in a container: SQLite uses a temp file, MongoDB `mongodb-memor
 
 ## Latest verification run
 
-Run on 2026-12-03 after the rename to `payload-video-streaming` (provider-neutral core, Cloudflare Stream provider). Every existing test was kept (renamed, moved to `test/int/cloudflare` or `test/unit/cloudflare`, or made provider-neutral) and new ones were added. The live and real-Cloudflare suites were updated to the new API and type-check, but were not re-run against a real account. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
-`dist/` was deleted before the run, so nothing depended on build output. Every step passed (exit 0).
+Run on 2026-12-03 with all three providers (Cloudflare Stream, Mux, Bunny Stream) merged. Every provider-neutral integration and E2E suite ran against each provider's fake. The live suites type-check, but no live run happened: the Mux and Bunny suites need accounts, and the Cloudflare suite wasn't re-run since the rename. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1. Every step passed (exit 0).
 
 | Suite | Payload 4.0.0-beta.12 | Payload 3.94.2 |
 | --- | --- | --- |
 | Typecheck (`tsc --noEmit`, strict, includes `examples/`) | ✅ | ✅ |
 | Lint (typescript-eslint) | ✅ | n/a |
-| Unit (Vitest) | ✅ 204/204 | ✅ 204/204 |
-| Integration on SQLite (libsql temp file), `TEST_PROVIDER=cloudflare` | ✅ 126/126 | ✅ 126/126 |
-| Integration on MongoDB (`mongodb-memory-server` replica set), `TEST_PROVIDER=cloudflare` | ✅ 126/126 | ✅ 126/126 |
-| Integration on Postgres (`embedded-postgres`), `TEST_PROVIDER=cloudflare` | ✅ 126/126 | ✅ 126/126 |
-| E2E admin UI and frontend pages (Playwright, Cloudflare fake) | ✅ 17/17 | ✅ 17/17 |
+| Unit (Vitest) | ✅ 316/316 | ✅ 316/316 |
+| Integration, `TEST_PROVIDER=cloudflare`, on SQLite / MongoDB / Postgres | ✅ 168/168 each | ✅ 168/168 each |
+| Integration, `TEST_PROVIDER=mux`, on SQLite / MongoDB / Postgres | ✅ 168/168 each | ✅ 168/168 each |
+| Integration, `TEST_PROVIDER=bunny`, on SQLite / MongoDB / Postgres | ✅ 164/168 each (4 skipped: Cloudflare-only downloads and per-video unsigned playback) | ✅ 164/168 each |
+| E2E admin UI and frontend pages, `VIDEO_PROVIDER=cloudflare` | ✅ 17 passed, 1 skipped | ✅ 17 passed, 1 skipped |
+| E2E, `VIDEO_PROVIDER=mux` | ✅ 17 passed, 1 skipped | ✅ 17 passed, 1 skipped |
+| E2E, `VIDEO_PROVIDER=bunny` | ✅ 16 passed, 2 skipped (per-video signed playback; Bunny signs per library) | ✅ 16 passed, 2 skipped |
 | E2E admin UI against **real Cloudflare** (`E2E_REAL_PROVIDER=1`) | not re-run since the rename (last: ✅ 8/8 as `payload-cf-stream`) | not re-run |
 | Live Cloudflare API (`npm run test:live`) | compiles; not re-run since the rename (last: ✅ 12/12) | n/a |
+| Live Mux and Bunny APIs (`test/live/mux.test.ts`, `test/live/bunny.test.ts`) | compile; skipped without credentials (never run against real accounts yet) | n/a |
 | Live webhook delivery (`VIDEO_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | compiles; not re-run since the rename (last: ✅ 1/1) | n/a |
-| Build (`tsc` declarations + SWC), `npm run check:dist` and `npm pack --dry-run` | ✅ 186 files, 978 kB unpacked (budget 1220 kB) | n/a |
+| Build (`tsc` declarations + SWC), `npm run check:dist` and `npm pack --dry-run` | ✅ 252 files, 1.62 MB unpacked (budget 2.0 MB); no `cloudflare` or `@mux/ts` reference in `dist/` | n/a |
 
-No database ran in a container. Combined unit and integration coverage of the server code is **91% of statements and 85% of branches** (the Cloudflare code alone: 96–100% of statements). The admin React components are covered by the E2E suite instead.
+No database ran in a container. Coverage was last measured before the multi-provider work (91% of statements, 85% of branches of the server code); the admin React components are covered by the E2E suite instead.
 
 After the live and real-Cloudflare E2E runs, the Cloudflare account was checked: **0 videos, 0 signing keys, and no webhook registered** (the account had none before).
 
