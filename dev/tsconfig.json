@@ -8,6 +8,7 @@
       "payload-cf-stream": ["../src/index.ts"],
       "payload-cf-stream/client": ["../src/exports/client.ts"],
       "payload-cf-stream/rsc": ["../src/exports/rsc.ts"],
+      "payload-cf-stream/react": ["../src/exports/react.ts"],
       "payload-cf-stream/cloudflare": ["../src/exports/cloudflare.ts"],
       "payload-cf-stream/testing": ["../src/exports/testing.ts"]
     }

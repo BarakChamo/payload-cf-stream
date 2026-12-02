@@ -17,6 +17,7 @@ Stream is not file storage (that's R2, which Payload already supports). Stream i
   - list thumbnails
   - caption management (upload `.vtt` or generate with AI)
   - MP4 and audio download toggles
+- **Video blocks and any player.** A video block for layout builders and Lexical rich text, plus `payload-cf-stream/react` to render videos with Cloudflare's player or any HLS/DASH player you like. See [Using videos in your content](#using-videos-in-your-content).
 - **Playback URLs everywhere.** A virtual `playback` field adds HLS, DASH, iframe, watch and thumbnail URLs to every REST, GraphQL and Local API read, including through relationships.
 - **Signed URLs and private videos.** Turn on `requireSignedURLs` per video. Tokens are self-signed locally with RS256 when you configure a signing key, or minted through Cloudflare's token API otherwise. Access rules (country, IP) and a `playback` access hook are supported.
 - **Webhooks are optional.** HMAC-verified notifications update documents the moment encoding finishes. Without them, the admin UI polls while a video is open, and a built-in **sync-pending** job (or `POST /sync-pending` from any cron) settles everything else. See [Keeping status in sync](#keeping-status-in-sync).
@@ -26,7 +27,7 @@ Stream is not file storage (that's R2, which Payload already supports). Stream i
 - **Database-agnostic.** Works with the SQLite, Postgres and MongoDB adapters and only uses portable field types. Every nested write passes `req`, so it joins your transaction.
 - **Easy local development.** A built-in **fake Cloudflare Stream server** lets you develop and test without an account, containers or network access.
 
-> **Examples:** see [`examples/`](./examples) for private members-only videos, webhook-free sync, frontend players, custom upload UIs, server scripts and testing with the fake server.
+> **Examples:** see [`examples/`](./examples) for video blocks, frontend pages, bring-your-own players, private members-only videos, webhook-free sync, custom upload UIs, server scripts and testing with the fake server.
 
 > The plugin has been tested against Payload `4.0.0-beta.12` and `3.94.2`, on SQLite, Postgres and MongoDB, and against the live Cloudflare API. See [TESTING.md](./TESTING.md).
 
@@ -126,6 +127,7 @@ plugins: [cfStreamPlugin(cfStreamOptionsFromEnv({ upload: { maxDurationSeconds: 
 | `apiBaseUrl` | `https://api.cloudflare.com/client/v4` | Override for API gateways or proxies (or the fake server) |
 | `collection.slug` | `cf-stream-videos` | Collection slug |
 | `collection.adminGroup` | (none) | Admin sidebar group |
+| `collection.access` | Payload defaults (logged-in users) | Access functions for the videos collection, e.g. `{ read: () => true }` for public sites. See [Who can see videos](#who-can-see-videos) |
 | `collection.override` | (none) | `(collection) => collection`: last chance to change the generated collection (access, fields, hooks…) |
 | `access.upload` | collection `create` (or `update` when replacing) | Extra check for creating uploads and imports |
 | `access.playback` | collection `read` | Extra check before handing out signed playback tokens |
@@ -142,9 +144,11 @@ plugins: [cfStreamPlugin(cfStreamOptionsFromEnv({ upload: { maxDurationSeconds: 
 | `upload.scheduledDeletionDays` | (none) | Auto-delete new videos after N days |
 | `signingKey` | (none) | `{ keyId, pem \| jwk }` for local token signing |
 | `playback.expiresIn` | `3600` | Signed token lifetime in seconds (max 86400) |
+| `playback.coverDuration` | `{ factor: 2, marginSeconds: 600 }` | Extends tokens to `duration × factor + marginSeconds` so they outlast the video (still capped at 24 h). `false` always uses `expiresIn` |
 | `playback.accessRules` | (none) | Default [access rules](https://developers.cloudflare.com/stream/viewing-videos/securing-your-stream/) embedded in tokens |
 | `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |
 | `playback.iframe` / `playback.thumbnail` | (none) | Default iframe player and thumbnail options |
+| `videoBlock` | `false` | `true` (or `{ slug, defaults, fields, … }`) registers the video block in `config.blocks`, so fields and Lexical can reference it by slug |
 | `webhook.secret` | (none) | Turns on the webhook endpoint |
 | `syncPendingTask` | `false` | `true` registers the `cfStreamSyncPending` Payload jobs task (queue or run it yourself) |
 | `syncPendingTask.cron` | (none) | How often to sync pending videos, e.g. `'*/5 * * * *'` (5 fields, or 6 with seconds). Adds the schedule and a `jobs.autoRun` entry, so nothing else is needed |
@@ -191,6 +195,21 @@ Account-level data localization (Cloudflare's [Customer Metadata Boundary](https
 
 ## Using videos in your content
 
+### Who can see videos
+
+The videos collection uses Payload's default access unless you set your own. By default, only logged-in users can read, create, update or delete videos. Who should see your videos is your decision. For a public site, let visitors read them:
+
+```ts
+cfStreamPlugin({
+  // ...
+  collection: { access: { read: () => true } }, // any Payload access functions; unset operations keep the defaults
+})
+```
+
+Readable doesn't mean watchable for private videos. Videos with `requireSignedURLs` only play with a signed token, and visitors only get one when `access.playback` allows it (see [Signed (private) videos](#signed-private-videos)).
+
+### Video fields
+
 Point a field at the videos collection:
 
 ```ts
@@ -229,30 +248,82 @@ Read it with `depth >= 1`. Every video carries `playback`:
 }
 ```
 
-Render it with the Cloudflare player:
+### Video blocks
 
-```tsx
-<iframe
-  src={video.playback.urls.iframe}
-  allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-  allowFullScreen
-  style={{ aspectRatio: '16/9', border: 0, width: '100%' }}
-/>
+`cfStreamVideoBlock()` is an ordinary Payload block for layout builders and rich text. It holds a video, an optional caption and the player settings editors choose: autoplay, muted, loop, controls, start time, aspect ratio and default captions. In the admin, each block row shows the video's thumbnail and title.
+
+```ts
+import { BlocksFeature, lexicalEditor } from '@payloadcms/richtext-lexical'
+import { cfStreamBlockReferences, cfStreamVideoBlock } from 'payload-cf-stream'
+
+fields: [
+  // Inline, in any blocks field:
+  { name: 'layout', type: 'blocks', blocks: [cfStreamVideoBlock(), /* your blocks */] },
+
+  // Or register it once with `cfStreamPlugin({ videoBlock: true })` and reference it by slug.
+  // `cfStreamBlockReferences` returns the right shape for Payload 3 (`blockReferences`) and 4 (`blocks`).
+  { name: 'sections', type: 'blocks', ...cfStreamBlockReferences('cfStreamVideo') },
+
+  // Lexical takes slugs on both versions (with `videoBlock: true`) or the block itself:
+  {
+    name: 'content',
+    type: 'richText',
+    editor: lexicalEditor({
+      features: ({ defaultFeatures }) => [...defaultFeatures, BlocksFeature({ blocks: ['cfStreamVideo'] })],
+    }),
+  },
+]
 ```
 
-You can also use `urls.hls` with any HLS player (hls.js, video.js, Safari's native `<video>`).
+`cfStreamVideoBlock({ slug, defaults, fields, interfaceName, collectionSlug })` changes the slug, the default settings and the fields. See [`examples/video-blocks`](./examples/video-blocks/payload.config.ts).
+
+### Rendering on your site
+
+`payload-cf-stream/react` renders videos in any React app. It has no Payload or Next.js imports, and works in Server and Client Components.
+
+```tsx
+import { RichText } from '@payloadcms/richtext-lexical/react'
+import { cfStreamJSXConverters, StreamVideo, VideoBlock } from 'payload-cf-stream/react'
+
+<StreamVideo video={post.heroVideo} />                      // a video field
+<VideoBlock block={block} />                                // a block from a blocks field
+<RichText data={page.content} converters={({ defaultConverters }) => ({
+  ...defaultConverters,
+  blocks: { ...defaultConverters.blocks, ...cfStreamJSXConverters().blocks },   // blocks in rich text
+})} />
+```
+
+By default these render Cloudflare's iframe player, which adds no JavaScript to your page and handles adaptive bitrate, captions and accessibility. They apply the block's settings and show a placeholder while a video is still processing.
+
+**Any other player** works too. The plugin doesn't wrap players. A player is just a component that receives `{ source, options, title }`, and `source` has plain URLs:
+
+```tsx
+const MyPlayer = ({ source, options, title }: StreamPlayerProps) => (
+  <MediaPlayer src={source.hls} poster={source.poster} autoPlay={options.autoplay} title={title} />
+)
+
+<StreamVideo video={post.heroVideo} player={MyPlayer} />
+<VideoBlock block={block} player={MyPlayer} />
+cfStreamJSXConverters({ player: MyPlayer })
+```
+
+`source.hls` works with hls.js, Video.js, Vidstack, native Safari/iOS, ExoPlayer and AVPlayer. `source.dash` works with Shaka Player and dash.js. Ready-made snippets for each player are in [`examples/players`](./examples/players). On any page, `getStreamSource(video)` returns the same source object, so you can build your own markup.
+
+**Videos resolved in the browser.** Two cases are fetched by the browser from the REST API with the visitor's session: an unpopulated relationship (an ID at `depth: 0`), and a private video the server couldn't sign. `StreamVideo` does this automatically, and so does the `useStreamSource(video)` hook for your own components. If you render from a Server Component and this can happen, make your player a Client Component.
 
 ### Signed (private) videos
 
 When `requireSignedURLs` is on:
 
 - With a **`signingKey`**, `playback` contains freshly signed URLs on every read, as long as the reader passes `access.playback`.
-- Without one, reads return `urls: null`. Call the playback endpoint instead, which mints a token through Cloudflare's rate-limited token API:
+- Without one, reads return `urls: null`. `StreamVideo` and `useStreamSource` then call the playback endpoint, which mints a token through Cloudflare's rate-limited token API. You can also call it yourself:
 
 ```ts
 const res = await fetch(`/api/cf-stream-videos/${id}/playback?expiresIn=600`, { credentials: 'include' })
 const { urls, expiresAt } = await res.json()
 ```
+
+Tokens outlast the video, so they never expire mid-playback. By default a video gets `max(playback.expiresIn, duration × 2 + 10 minutes)`, capped at Cloudflare's 24-hour maximum (`playback.coverDuration`). Pages that embed signed URLs shouldn't be cached for longer than `playback.expiresIn`.
 
 Downloads of signed videos need a token with `downloadable: true`. Pass `?downloadable=true`; it's set automatically once an MP4 download is ready.
 

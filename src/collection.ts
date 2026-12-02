@@ -287,6 +287,7 @@ export const buildVideosCollection = (service: CFStreamService, enabled: boolean
   const forced: Record<string, true> = {
     cloudflare: true,
     downloads: true,
+    duration: true,
     readyToStream: true,
     requireSignedURLs: true,
     status: true,

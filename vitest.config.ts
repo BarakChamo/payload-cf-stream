@@ -9,14 +9,14 @@ export default defineConfig({
   root: dirname,
   test: {
     coverage: {
-      include: ['src/**/*.ts'],
-      exclude: ['src/**/*.tsx', 'src/exports/**'],
+      include: ['src/**/*.ts', 'src/frontend/**/*.tsx'],
+      exclude: ['src/components/**/*.tsx', 'src/exports/**'],
       reporter: ['text', 'html'],
     },
     projects: [
       {
         extends: true,
-        test: { name: 'unit', environment: 'node', include: ['test/unit/**/*.test.ts'] },
+        test: { name: 'unit', environment: 'node', include: ['test/unit/**/*.test.ts', 'test/unit/**/*.test.tsx'] },
       },
       {
         extends: true,

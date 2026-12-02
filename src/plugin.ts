@@ -3,6 +3,7 @@ import type { Config, Plugin, TaskConfig } from 'payload'
 import type { CFStreamPluginOptions, SyncPendingResult } from './types.js'
 
 import { buildVideosCollection } from './collection.js'
+import { cfStreamVideoBlock } from './blocks.js'
 import { resolveOptions } from './options.js'
 import { CFStreamService, SERVICE_KEY } from './service.js'
 
@@ -28,11 +29,27 @@ export const cfStreamPlugin =
     }
 
     let collection = buildVideosCollection(service, enabled)
+    if (pluginOptions.collection?.access) {
+      collection = { ...collection, access: { ...collection.access, ...pluginOptions.collection.access } }
+    }
     if (pluginOptions.collection?.override) {
       collection = pluginOptions.collection.override(collection)
     }
     collections.push(collection)
     config.collections = collections
+
+    if (pluginOptions.videoBlock) {
+      const block = cfStreamVideoBlock({
+        ...(pluginOptions.videoBlock === true ? {} : pluginOptions.videoBlock),
+        collectionSlug: options.collectionSlug,
+      })
+      if ((config.blocks ?? []).some((b) => b.slug === block.slug)) {
+        throw new Error(
+          `[payload-cf-stream] a block with slug "${block.slug}" already exists in \`config.blocks\`. Set \`videoBlock.slug\` to use a different slug.`,
+        )
+      }
+      config.blocks = [...(config.blocks ?? []), block]
+    }
 
     if (enabled) {
       config.custom = { ...(config.custom ?? {}), [SERVICE_KEY]: service }

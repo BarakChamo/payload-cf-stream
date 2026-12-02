@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Features
+
+- **Video block** (`cfStreamVideoBlock()`) for layout builders and Lexical rich text: a video, an optional caption and player settings (autoplay, muted, loop, controls, start time, aspect ratio, default captions). Block rows in the admin show the video's thumbnail and title.
+  - `videoBlock: true` registers it in `config.blocks`. Reference it by slug with `cfStreamBlockReferences()` (the right shape for Payload 3 and 4) or `BlocksFeature({ blocks: ['cfStreamVideo'] })`.
+- **`payload-cf-stream/react`** renders videos in any React app, in Server or Client Components:
+  - `StreamVideo` for video fields, `VideoBlock` for blocks and `cfStreamJSXConverters()` for rich text. The default is Cloudflare's iframe player, with no client-side JavaScript.
+  - **Any player:** pass a `player` component that receives `{ source, options, title }`, where `source` has plain `hls`, `dash`, `iframe` and `poster` URLs. There's no player abstraction to learn and no player dependency. See `examples/players` for hls.js, native video, Video.js, Vidstack, Shaka, dash.js and mobile apps.
+  - `getStreamSource()` and the `useStreamSource()` hook. Unpopulated videos, and private videos the server couldn't sign, are fetched in the browser with the visitor's session.
+- **Tokens outlast the video:** signed playback tokens now last at least `duration × 2 + 10 minutes` (capped at 24 hours), so they never expire mid-playback. Configure with `playback.coverDuration`; an explicit `expiresIn` still wins.
+- **`collection.access`:** pass access functions for the videos collection directly. The default is unchanged (Payload's: logged-in users only); set `{ read: () => true }` to show videos to visitors of a public site.
+- The fake Stream server can serve real HLS media (`hlsFixtureDir`, or `--hls-fixture` in the CLI), so players can be tested against it.
+
 ## 0.1.2-beta.0 (2026-12-01)
 
 - Releases are now published from GitHub Actions with npm trusted publishing, so each version carries a verified [provenance statement](https://docs.npmjs.com/generating-provenance-statements) linking it to its source commit and build.

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 
 /**
@@ -17,6 +18,15 @@ const freePort = () =>
       server.close(() => resolve(port))
     })
   })
+
+// The config is evaluated in the main process first (E2E_PORT unset) and again in each worker.
+if (!process.env.E2E_PORT) {
+  // Start every run from an empty database, so schema changes never meet stale tables.
+  const db = new URL(`./dev/${real ? 'e2e-real.db' : 'e2e.db'}`, import.meta.url)
+  for (const suffix of ['', '-journal', '-shm', '-wal']) {
+    rmSync(new URL(db.href + suffix), { force: true })
+  }
+}
 
 // Chosen once in the main process; workers inherit them through the environment.
 process.env.E2E_PORT ||= String(await freePort())
