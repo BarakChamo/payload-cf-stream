@@ -227,15 +227,35 @@ export const createVideoDoc = async (
   data: Partial<VideoDoc> = {},
 ): Promise<{ assetId: string; doc: VideoDoc }> => {
   const status = data.status ?? 'ready'
-  const { assetId } = ctx.fake.addAsset({ signedPlayback: Boolean(data.signedPlayback), status })
+  const { assetId, playbackId } = ctx.fake.addAsset({ signedPlayback: Boolean(data.signedPlayback), status })
   const doc = (await ctx.payload.create({
     collection: SLUG,
     context: SKIP_SYNC,
-    data: { assetId, provider: ctx.providerId, readyToStream: status === 'ready', status, title: 'v', ...data } as never,
+    data: {
+      assetId,
+      ...(playbackId ? { playbackId } : {}),
+      provider: ctx.providerId,
+      readyToStream: status === 'ready',
+      status,
+      title: 'v',
+      ...data,
+    } as never,
     overrideAccess: true,
   })) as unknown as VideoDoc
   return { assetId, doc }
 }
+
+type UploadLike = { assetId?: null | string; upload: { ref: { assetId?: null | string; uploadId?: null | string } } }
+
+/**
+ * The asset behind an upload result (`POST /upload` or `createUpload`). Providers that create the asset
+ * up front (Cloudflare) already have it; two-step providers (Mux) get the file delivered first.
+ */
+export const assetOf = (ctx: TestContext<FakeProviderServer<object>, VideoProvider>, upload: UploadLike): string =>
+  upload.assetId ?? upload.upload.ref.assetId ?? ctx.fake.simulateUpload(upload.upload.ref).assetId
+
+/** The id a fake knows a pending upload by: its asset id, or (two-step providers) its upload id. */
+export const pendingId = (upload: UploadLike): string => (upload.assetId ?? upload.upload.ref.assetId ?? upload.upload.ref.uploadId)!
 
 export const getDoc = (ctx: TestContext<FakeProviderServer<object>, VideoProvider>, id: number | string) =>
   ctx.payload.findByID({ id, collection: SLUG, overrideAccess: true }) as unknown as Promise<Record<string, any> & VideoDoc>

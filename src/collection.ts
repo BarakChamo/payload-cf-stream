@@ -230,18 +230,31 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
       return data
     }
     const next = { ...originalDoc, ...data } as VideoDoc
-    await service.pushSettings(next, originalDoc as VideoDoc)
+    const asset = await service.pushSettings(next, originalDoc as VideoDoc)
+    // Some providers answer a change with a new playback id (Mux swaps it to switch signed playback).
+    if (asset?.playbackId && asset.playbackId !== next.playbackId) {
+      return { ...data, playbackId: asset.playbackId }
+    }
     return data
   }
 
   const afterDelete: CollectionAfterDeleteHook = async ({ doc, req }) => {
     const video = doc as VideoDoc
-    if (!video.assetId || !service.options.deleteFromProvider || !video.provider || !service.providers.has(video.provider)) {
+    if (!service.options.deleteFromProvider || !video.provider || !service.providers.has(video.provider)) {
       return doc
     }
     const provider = service.providerFor(video)
     if (video.replacedAssetId) {
       await provider.deleteAsset({ assetId: video.replacedAssetId }).catch(() => undefined)
+    }
+    if (!video.assetId) {
+      // An upload that never became an asset (two-step providers such as Mux): cancel it.
+      if (video.uploadId) {
+        await provider.deleteAsset({ uploadId: video.uploadId }).catch((err: unknown) => {
+          req.payload.logger.warn({ err, msg: `[${PKG}] failed to cancel ${provider.label} upload ${video.uploadId}` })
+        })
+      }
+      return doc
     }
     // Another document may still reference the same asset (e.g. after a manual copy).
     const others = await req.payload.count({

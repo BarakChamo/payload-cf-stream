@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getVideo, VideoService } from '../../src/index.js'
 import { resolveOptions } from '../../src/options.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
-import { CAPABILITIES, getDoc, offlineProvider, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { CAPABILITIES, getDoc, offlineProvider, pendingId, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
 
 let ctx: TestContext
 
@@ -37,9 +37,8 @@ describe('deleting documents', () => {
 
     await ctx.payload.delete({ id: original.id, collection: SLUG, overrideAccess: true })
     expect(ctx.fake.hasAsset(original.assetId)).toBe(false)
-    if (replacement.assetId) {
-      expect(ctx.fake.hasAsset(replacement.assetId)).toBe(false)
-    }
+    // The pending replacement is deleted too (or, for two-step providers, its upload cancelled).
+    expect(ctx.fake.hasAsset(pendingId(replacement))).toBe(false)
   })
 
   it('keeps provider assets when deleteFromProvider is false', async () => {

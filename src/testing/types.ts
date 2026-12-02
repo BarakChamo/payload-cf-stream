@@ -42,8 +42,8 @@ export type FakeAssetInput = {
  * (404 for unknown assets), so tests in another process (E2E) can drive `setStatus` over HTTP.
  */
 export interface FakeProviderServer<TProviderOptions extends object = Record<string, unknown>> {
-  /** Creates an asset directly. */
-  addAsset(input?: FakeAssetInput): { assetId: string }
+  /** Creates an asset directly. `playbackId` is set for providers that separate it from the asset id (Mux). */
+  addAsset(input?: FakeAssetInput): { assetId: string; playbackId?: string }
   /** Ids of every asset the fake holds. */
   assetIds(): string[]
   /** A signed webhook for an asset's current state, as the provider would send it. */

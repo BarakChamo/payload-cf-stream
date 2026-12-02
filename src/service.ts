@@ -1,5 +1,7 @@
 import type { Payload, PayloadRequest, Where } from 'payload'
 
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+
 import type {
   CaptionTrack,
   Downloads,
@@ -36,6 +38,15 @@ type DocData = Partial<Omit<VideoDoc, 'id'>>
 const WEBHOOK_DEDUPE_SIZE = 1000
 
 const httpError = (status: number, message: string): Error => Object.assign(new Error(message), { status })
+
+/** KV key prefix and lifetime of caption files published for providers that fetch them by URL. */
+const CAPTION_SOURCE_KV_PREFIX = `${PKG}:caption-source:`
+export const CAPTION_SOURCE_TTL_SECONDS = 3600
+
+type CaptionSourceEntry = { expires: number; language: string; text: string }
+
+const captionSourceSignature = (secret: string, id: string, expires: number): string =>
+  createHmac('sha256', secret).update(`caption-source:${id}:${expires}`).digest('base64url')
 
 /** Maps a neutral asset onto document fields. Fields the provider doesn't report are left untouched. */
 export const assetToDocData = (providerId: string, asset: NeutralAsset): DocData => {
@@ -300,6 +311,9 @@ export class VideoService {
         if (changed && previousId !== replacedAssetId) {
           // The previous upload never became ready – nothing worth keeping.
           await provider.deleteAsset({ assetId: previousId }).catch(() => undefined)
+        } else if (!previousId && existing.uploadId && existing.uploadId !== ref.uploadId) {
+          // A previous upload that never produced an asset (two-step providers): cancel it.
+          await provider.deleteAsset({ uploadId: existing.uploadId }).catch(() => undefined)
         }
         doc = await this.updateDocSilently(existing.id, { ...docData, captions: [], downloads: {}, replacedAssetId }, req)
       } else {
@@ -307,7 +321,7 @@ export class VideoService {
       }
     } catch (err) {
       // Don't leave orphaned pending uploads around at the provider.
-      if (ref.assetId) {
+      if (ref.assetId || ref.uploadId) {
         await provider.deleteAsset(ref).catch(() => undefined)
       }
       throw err
@@ -473,9 +487,18 @@ export class VideoService {
       if (!resolved) {
         return null
       }
-      ref = { ...ref, ...resolved }
+      const { error, ...resolvedRef } = resolved
+      ref = { ...ref, ...resolvedRef }
       if (!ref.assetId) {
-        await this.updateDocSilently(doc.id, { lastSyncedAt: new Date().toISOString() }, req)
+        await this.updateDocSilently(
+          doc.id,
+          {
+            lastSyncedAt: new Date().toISOString(),
+            // The upload will never become a video (cancelled, expired, failed).
+            ...(error ? { error: { code: error.code, message: error.message }, readyToStream: false, status: 'error' as const } : {}),
+          },
+          req,
+        )
         return undefined
       }
     }
@@ -766,8 +789,56 @@ export class VideoService {
   ): Promise<{ caption: CaptionTrack; captions: CaptionTrack[] }> {
     const captions = this.captionsOf(doc)
     this.providers.require(this.providerFor(doc), 'uploading caption files', Boolean(captions.upload))
-    const caption = await captions.upload!(refOf(doc), language, vtt)
+    const caption = await captions.upload!(refOf(doc), language, vtt, {
+      publicUrl: () => this.publishCaptionSource(language, vtt, req),
+    })
     return { caption, captions: await this.syncCaptions(doc, req) }
+  }
+
+  /**
+   * Stores a caption file in Payload's KV store and returns a signed URL that serves it without a
+   * session until it expires (`GET /api/<collection>/caption-source/<id>.vtt`). For providers that
+   * import captions from a URL (Mux).
+   */
+  async publishCaptionSource(language: string, vtt: Blob | string, req: PayloadRequest): Promise<string> {
+    const base = req.payload.config.serverURL || (req.url ? new URL(req.url).origin : '')
+    if (!/^https?:\/\//.test(base)) {
+      throw httpError(500, `[${PKG}] set \`serverURL\` in your Payload config: the provider fetches caption files from it`)
+    }
+    const kv = req.payload.kv
+    const now = Math.floor(Date.now() / 1000)
+    // Drop expired files first, so the store doesn't grow.
+    for (const key of (await kv.keys()).filter((k) => k.startsWith(CAPTION_SOURCE_KV_PREFIX))) {
+      const entry = await kv.get<CaptionSourceEntry>(key).catch(() => null)
+      if (!entry || entry.expires < now) {
+        await kv.delete(key).catch(() => undefined)
+      }
+    }
+    const id = randomBytes(16).toString('hex')
+    const expires = now + CAPTION_SOURCE_TTL_SECONDS
+    const text = typeof vtt === 'string' ? vtt : await vtt.text()
+    await kv.set(CAPTION_SOURCE_KV_PREFIX + id, { expires, language, text } satisfies CaptionSourceEntry)
+    const sig = captionSourceSignature(req.payload.secret, id, expires)
+    const api = req.payload.config.routes?.api ?? '/api'
+    return `${base.replace(/\/+$/, '')}${api}/${this.collectionSlug}/caption-source/${id}.vtt?expires=${expires}&sig=${sig}`
+  }
+
+  /** The caption file behind a signed caption-source URL, or null when the signature or expiry is wrong. */
+  async readCaptionSource(
+    args: { expires: string | undefined; id: string; sig: string | undefined },
+    req: PayloadRequest,
+  ): Promise<null | string> {
+    const expires = Number(args.expires)
+    if (!/^[a-f0-9]{32}$/.test(args.id) || !Number.isInteger(expires) || expires < Math.floor(Date.now() / 1000) || !args.sig) {
+      return null
+    }
+    const expected = Buffer.from(captionSourceSignature(req.payload.secret, args.id, expires))
+    const given = Buffer.from(args.sig)
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return null
+    }
+    const entry = await req.payload.kv.get<CaptionSourceEntry>(CAPTION_SOURCE_KV_PREFIX + args.id)
+    return entry && entry.expires === expires ? entry.text : null
   }
 
   /** Starts automatic caption generation. Resolves the new track and the video's full list. */

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { getVideo } from '../../src/index.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
-import { CAPABILITIES, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { CAPABILITIES, pendingId, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
 
 let ctx: TestContext
 
@@ -40,7 +40,7 @@ describe('syncPending (no webhooks needed)', () => {
     await api.sync(ready.id)
 
     ctx.fake.setStatus(uploaded(processing), 'ready')
-    ctx.fake.removeAsset(vanished.assetId!)
+    ctx.fake.removeAsset(pendingId(vanished))
     const before = ctx.fake.requests.length
 
     const result = await api.syncPending()
@@ -66,7 +66,9 @@ describe('syncPending (no webhooks needed)', () => {
     await api.createUpload({ filename: 'b.mp4', req: await localReq(), size: 10 })
     expect((await api.syncPending({ limit: 1 })).checked).toBe(1)
 
-    const spy = vi.spyOn(ctx.provider, 'getAsset').mockRejectedValueOnce(new Error('network down'))
+    // The first provider call for a pending video: resolving the upload (Mux) or reading the asset.
+    const method = ctx.provider.resolveUpload ? 'resolveUpload' : 'getAsset'
+    const spy = vi.spyOn(ctx.provider, method).mockRejectedValueOnce(new Error('network down'))
     try {
       expect(await api.syncPending()).toEqual({ checked: 2, failed: 1, missing: 0 })
     } finally {
@@ -110,6 +112,9 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('adoptExisting', () => {
     await clearPending()
     const api = getVideo(ctx.payload)
     const tracked = await api.createUpload({ filename: 'tracked.mp4', req: await localReq(), size: 10 })
+    // Two-step providers (Mux) only have an asset once the file arrives; the document learns it on sync.
+    const trackedAssetId = uploaded(tracked)
+    await api.sync(tracked.id)
     const existing = [
       ctx.fake.addAsset({ createdAt: '2025-01-01T00:00:00.000Z', title: 'Old intro' }),
       ctx.fake.addAsset({ createdAt: '2025-01-02T00:00:00.000Z', creator: 'team-a' }),
@@ -132,7 +137,7 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('adoptExisting', () => {
 
     // Second run: nothing new, and nothing deleted at the provider.
     expect((await api.adoptExisting()).created).toBe(0)
-    expect(ctx.fake.hasAsset(tracked.assetId!)).toBe(true)
+    expect(ctx.fake.hasAsset(trackedAssetId)).toBe(true)
     expect(existing.every((v) => ctx.fake.hasAsset(v.assetId))).toBe(true)
   })
 

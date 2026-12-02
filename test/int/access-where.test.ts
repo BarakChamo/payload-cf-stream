@@ -6,7 +6,7 @@ import type { Access } from 'payload'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { CAPABILITIES, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { assetOf, CAPABILITIES, pendingId, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
 let ctx: TestContext
 
 const ownOrAdmin: Access = ({ req }) => {
@@ -38,17 +38,18 @@ type Role = 'admin' | 'editor' | 'viewer'
 const upload = async (as: Role) => {
   const res = await ctx.api('POST', `/${SLUG}/upload`, { as, body: { size: 10, title: `${as}'s video` } })
   expect(res.status).toBe(201)
-  return (await res.json()) as { assetId: string; id: number | string }
+  return (await res.json()) as { assetId?: string; id: number | string; upload: { ref: { assetId?: string; uploadId?: string } } }
 }
 
 describe('where-constraint (owner) access', () => {
   it('owners and admins can use every endpoint; others get 404 (no existence leak)', async () => {
     const own = await upload('editor')
-    ctx.fake.setStatus(own.assetId, 'ready')
+    ctx.fake.setStatus(assetOf(ctx, own), 'ready')
 
+    // Sync first: two-step providers (Mux) only record the asset id on the document then.
     const calls: [string, string][] = [
-      ['GET', `/${SLUG}/${own.id}/playback`],
       ['POST', `/${SLUG}/${own.id}/sync`],
+      ['GET', `/${SLUG}/${own.id}/playback`],
       ...(CAPABILITIES.captions ? ([['GET', `/${SLUG}/${own.id}/captions`]] as [string, string][]) : []),
       ...(CAPABILITIES.downloads && CAPABILITIES.downloads.managed === 'video'
         ? ([['GET', `/${SLUG}/${own.id}/downloads`]] as [string, string][])
@@ -67,7 +68,7 @@ describe('where-constraint (owner) access', () => {
     const own = await upload('editor')
     const res = await ctx.api('POST', `/${SLUG}/upload`, { as: 'viewer', body: { id: own.id, size: 10 } })
     expect(res.status).toBe(403)
-    expect(ctx.fake.hasAsset(own.assetId)).toBe(true)
+    expect(ctx.fake.hasAsset(pendingId(own))).toBe(true)
     // The owner can.
     expect((await ctx.api('POST', `/${SLUG}/upload`, { as: 'editor', body: { id: own.id, size: 10 } })).status).toBe(201)
   })
@@ -83,8 +84,8 @@ describe('where-constraint (owner) access', () => {
   it('POST /sync-pending only touches documents the caller may update', async () => {
     const editors = await upload('editor')
     const viewers = await upload('viewer')
-    ctx.fake.setStatus(editors.assetId, 'ready')
-    ctx.fake.setStatus(viewers.assetId, 'ready')
+    ctx.fake.setStatus(assetOf(ctx, editors), 'ready')
+    ctx.fake.setStatus(assetOf(ctx, viewers), 'ready')
 
     const res = await ctx.api('POST', `/${SLUG}/sync-pending?limit=500`, { as: 'viewer' })
     expect(res.status).toBe(200)

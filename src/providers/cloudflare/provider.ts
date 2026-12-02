@@ -293,7 +293,11 @@ export class CloudflareStreamProvider implements VideoProvider {
   }
 
   async deleteAsset(ref: ProviderRef): Promise<void> {
-    await this.client.deleteVideo(requireAssetId(ref))
+    if (!ref.assetId) {
+      // Cloudflare uploads are assets from the start: an upload id alone refers to nothing here.
+      return
+    }
+    await this.client.deleteVideo(ref.assetId)
   }
 
   // ---------------------------------------------------------------------------
