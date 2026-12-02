@@ -35,22 +35,22 @@ No database runs in a container: SQLite uses a temp file, MongoDB `mongodb-memor
 
 ## Latest verification run
 
-The table below is the last full run before the rename to `payload-video-streaming` (2026-12-03, as `payload-cf-stream`, after adding the video block, the React components and bring-your-own players). The restructured suites keep every one of these tests (renamed, moved to `test/int/cloudflare` or made provider-neutral) and add new ones. The offline suites below were re-run in full on both Payload versions. The live and real-Cloudflare suites were last run on 2026-12-01: the new code makes no new Cloudflare API calls (it builds on the existing playback URLs and local token signing), and the frontend E2E tests need the fake server's HLS fixture, so they skip on real Cloudflare. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
+Run on 2026-12-03 after the rename to `payload-video-streaming` (provider-neutral core, Cloudflare Stream provider). Every existing test was kept (renamed, moved to `test/int/cloudflare` or `test/unit/cloudflare`, or made provider-neutral) and new ones were added. The live and real-Cloudflare suites were updated to the new API and type-check, but were not re-run against a real account. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
 `dist/` was deleted before the run, so nothing depended on build output. Every step passed (exit 0).
 
 | Suite | Payload 4.0.0-beta.12 | Payload 3.94.2 |
 | --- | --- | --- |
 | Typecheck (`tsc --noEmit`, strict, includes `examples/`) | ✅ | ✅ |
 | Lint (typescript-eslint) | ✅ | n/a |
-| Unit (Vitest) | ✅ 150/150 | ✅ 150/150 |
-| Integration on SQLite (libsql temp file) | ✅ 84/84 | ✅ 84/84 |
-| Integration on MongoDB (`mongodb-memory-server` replica set) | ✅ 84/84 | ✅ 84/84 |
-| Integration on Postgres (`embedded-postgres`) | ✅ 84/84 | ✅ 84/84 |
-| E2E admin UI and frontend pages (Playwright, fake Stream) | ✅ 17/17 | ✅ 17/17 |
-| E2E admin UI against **real Cloudflare** (`E2E_REAL_PROVIDER=1`, then `E2E_REAL_CLOUDFLARE=1`) | ✅ 8/8 (4 fake-only tests skipped) | ✅ 4/4 (earlier run, before the extra UI tests) |
-| Live Cloudflare API (`npm run test:live`) | ✅ 12/12 | n/a (no Payload-version-specific code) |
-| Live webhook delivery (`VIDEO_LIVE_WEBHOOK_TUNNEL=true`, then `CF_STREAM_LIVE_WEBHOOK_TUNNEL`, cloudflared quick tunnel) | ✅ 1/1 | n/a |
-| Build (`tsc` declarations + SWC) and `npm pack --dry-run` | ✅ 135 files | n/a |
+| Unit (Vitest) | ✅ 204/204 | ✅ 204/204 |
+| Integration on SQLite (libsql temp file), `TEST_PROVIDER=cloudflare` | ✅ 126/126 | ✅ 126/126 |
+| Integration on MongoDB (`mongodb-memory-server` replica set), `TEST_PROVIDER=cloudflare` | ✅ 126/126 | ✅ 126/126 |
+| Integration on Postgres (`embedded-postgres`), `TEST_PROVIDER=cloudflare` | ✅ 126/126 | ✅ 126/126 |
+| E2E admin UI and frontend pages (Playwright, Cloudflare fake) | ✅ 17/17 | ✅ 17/17 |
+| E2E admin UI against **real Cloudflare** (`E2E_REAL_PROVIDER=1`) | not re-run since the rename (last: ✅ 8/8 as `payload-cf-stream`) | not re-run |
+| Live Cloudflare API (`npm run test:live`) | compiles; not re-run since the rename (last: ✅ 12/12) | n/a |
+| Live webhook delivery (`VIDEO_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | compiles; not re-run since the rename (last: ✅ 1/1) | n/a |
+| Build (`tsc` declarations + SWC), `npm run check:dist` and `npm pack --dry-run` | ✅ 186 files, 978 kB unpacked (budget 1220 kB) | n/a |
 
 No database ran in a container. Combined unit and integration coverage of the server code is **91% of statements and 85% of branches** (the Cloudflare code alone: 96–100% of statements). The admin React components are covered by the E2E suite instead.
 
