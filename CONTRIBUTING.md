@@ -58,6 +58,8 @@ If a release stops halfway, for example because npm was unavailable, run **Relea
 
 The publish job runs in the `npm` GitHub environment, which only `main` can use. On npm, the package's trusted publisher is this repository's `release.yml` workflow with the `npm` environment.
 
+**First `payload-video-streaming` release.** `package.json` is at `0.0.0` until then, so merging the rename publishes nothing (the Release workflow stops because the changelog has no `0.0.0` section). Run **Prepare release** with the exact version `0.1.0-beta.0`. Trusted publishing can only be configured for a package that exists on npm, so the very first publish needs the `NPM_TOKEN` repository secret (the workflow falls back to it); configure the trusted publisher for `payload-video-streaming` right after.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the [MIT License](./LICENSE).
