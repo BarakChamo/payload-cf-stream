@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please **never paste Cloudflare API tokens, signing keys or webhook secrets** here. For security problems, use [private reporting](https://github.com/BarakChamo/payload-cf-stream/security/advisories/new) instead.
+        Thanks for reporting! Please **never paste provider API tokens, signing keys or webhook secrets** here. For security problems, use [private reporting](https://github.com/BarakChamo/payload-video-streaming/security/advisories/new) instead.
   - type: textarea
     id: what-happened
     attributes:
@@ -17,13 +17,13 @@ body:
     id: reproduce
     attributes:
       label: How to reproduce
-      description: The smallest plugin config and steps that show the problem. A reproduction against the fake Stream server (`payload-cf-stream/testing`) is ideal.
+      description: The smallest plugin config and steps that show the problem. A reproduction against the fake provider (`payload-video-streaming/testing`) is ideal.
     validations:
       required: true
   - type: input
     id: plugin-version
     attributes:
-      label: payload-cf-stream version
+      label: payload-video-streaming version
       placeholder: 0.1.0
     validations:
       required: true

@@ -8,12 +8,14 @@ on:
 
 jobs:
   test:
-    name: Payload ${{ matrix.payload }} · ${{ matrix.db }}
+    name: Payload ${{ matrix.payload }} · ${{ matrix.provider }} · ${{ matrix.db }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         payload: ['4', '3']
+        # Each provider needs a fake in src/testing (FAKE_PROVIDERS); add it here to run the suites against it.
+        provider: [cloudflare]
         db: [sqlite, mongodb, postgres]
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +28,7 @@ jobs:
         if: matrix.payload == '4'
         env:
           TEST_DB: ${{ matrix.db }}
+          TEST_PROVIDER: ${{ matrix.provider }}
         run: |
           npm run typecheck
           npm run lint
@@ -35,17 +38,21 @@ jobs:
         if: matrix.payload == '3'
         env:
           TEST_DB: ${{ matrix.db }}
+          TEST_PROVIDER: ${{ matrix.provider }}
         run: |
           scripts/test-payload3.sh typecheck
           scripts/test-payload3.sh int
 
   e2e:
-    name: E2E (Payload ${{ matrix.payload }})
+    name: E2E (Payload ${{ matrix.payload }} · ${{ matrix.provider }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         payload: ['4', '3']
+        provider: [cloudflare]
+    env:
+      VIDEO_PROVIDER: ${{ matrix.provider }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,4 +76,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: npm run build
+      # No provider SDK in dist/ (they're type-only dev dependencies) and the install size budget.
+      - run: npm run check:dist
       - run: npm pack --dry-run

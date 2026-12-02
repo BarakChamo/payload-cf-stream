@@ -1,22 +1,17 @@
 /**
- * Framework-agnostic browser upload (no React): ask the plugin for a one-time upload URL, then send
- * the file directly to Cloudflare – a single POST for small files, resumable tus for large ones.
+ * Framework-agnostic browser upload (no React): ask the plugin for an upload, then send the file
+ * directly to the video provider with the protocol it chose – a single POST, resumable tus, or
+ * chunked PUTs. (`useVideoUpload` from `payload-video-streaming/client` does all of this for React.)
  */
-import { Upload } from 'tus-js-client'
+import type { CreateUploadResult } from 'payload-video-streaming'
 
-type CreateUploadResponse = {
-  id: number | string
-  method: 'post' | 'tus'
-  tusChunkSize?: number
-  uid: string
-  uploadURL: string
-}
+import { ChunkedUpload } from 'payload-video-streaming/client'
 
 export const uploadVideo = async (
   file: File,
   { apiBase = '/api', onProgress, title }: { apiBase?: string; onProgress?: (pct: number) => void; title?: string } = {},
-): Promise<CreateUploadResponse> => {
-  const res = await fetch(`${apiBase}/cf-stream-videos/upload`, {
+): Promise<CreateUploadResult> => {
+  const res = await fetch(`${apiBase}/videos/upload`, {
     body: JSON.stringify({ filename: file.name, size: file.size, title }),
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -25,28 +20,37 @@ export const uploadVideo = async (
   if (!res.ok) {
     throw new Error(`Could not start the upload (HTTP ${res.status})`)
   }
-  const upload = (await res.json()) as CreateUploadResponse
+  const result = (await res.json()) as CreateUploadResult
+  const { upload } = result
+  const progress = (sent: number, total: number) => onProgress?.(Math.round((sent / total) * 100))
 
-  if (upload.method === 'post') {
+  if (upload.protocol === 'post') {
     const form = new FormData()
-    form.append('file', file)
-    const response = await fetch(upload.uploadURL, { body: form, method: 'POST' })
+    form.append(upload.fieldName ?? 'file', file)
+    const response = await fetch(upload.url, { body: form, method: 'POST' })
     if (!response.ok) {
       throw new Error(`Upload failed (HTTP ${response.status})`)
     }
     onProgress?.(100)
-  } else {
+  } else if (upload.protocol === 'tus') {
+    // Loaded only when needed.
+    const { Upload } = await import('tus-js-client')
     await new Promise<void>((resolve, reject) => {
       new Upload(file, {
-        chunkSize: upload.tusChunkSize,
+        chunkSize: upload.chunkSize,
+        endpoint: upload.endpoint,
+        headers: upload.headers,
+        metadata: { filename: file.name, filetype: file.type, ...upload.metadata },
         onError: reject,
-        onProgress: (sent, total) => onProgress?.(Math.round((sent / total) * 100)),
+        onProgress: progress,
         onSuccess: () => resolve(),
         retryDelays: [0, 1000, 3000, 5000],
-        uploadUrl: upload.uploadURL,
+        uploadUrl: upload.uploadUrl,
       }).start()
     })
+  } else {
+    await new ChunkedUpload({ chunkSize: upload.chunkSize, file, headers: upload.headers, onProgress: progress, url: upload.url }).start()
   }
-  // The document (upload.id) moves to `ready` via webhook, the sync-pending job or POST /:id/sync.
-  return upload
+  // The document (result.id) moves to `ready` via webhook, the sync-pending job or POST /:id/sync.
+  return result
 }

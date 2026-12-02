@@ -110,25 +110,25 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
           value={language}
         />
         {canUpload && (
-        <button
-          data-testid="video-caption-upload"
-          disabled={busy || !validLanguage}
-          onClick={() => fileRef.current?.click()}
-          style={styles.button}
-          type="button"
-        >
-          Upload .vtt
-        </button>
+          <button
+            data-testid="video-caption-upload"
+            disabled={busy || !validLanguage}
+            onClick={() => fileRef.current?.click()}
+            style={styles.button}
+            type="button"
+          >
+            Upload .vtt
+          </button>
         )}
         {canGenerate && (
-        <button
-          disabled={busy || !validLanguage}
-          onClick={() => void run(() => api.generateCaption(id, language))}
-          style={styles.button}
-          type="button"
-        >
-          Generate with AI
-        </button>
+          <button
+            disabled={busy || !validLanguage}
+            onClick={() => void run(() => api.generateCaption(id, language))}
+            style={styles.button}
+            type="button"
+          >
+            Generate with AI
+          </button>
         )}
         <input
           accept=".vtt,text/vtt"

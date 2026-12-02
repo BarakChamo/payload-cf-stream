@@ -6,11 +6,11 @@
  *   this replaces any existing one).
  *
  *   npx tsx examples/server-scripts/setup-cloudflare.ts
- *   npx tsx examples/server-scripts/setup-cloudflare.ts https://www.example.com/api/cf-stream-videos/webhook
+ *   npx tsx examples/server-scripts/setup-cloudflare.ts https://www.example.com/api/videos/webhook/cloudflare
  *
  * Store the printed values in your secret manager / .env – they're only shown once.
  */
-import { StreamClient } from 'payload-cf-stream/cloudflare'
+import { StreamClient } from 'payload-video-streaming/cloudflare'
 
 const client = new StreamClient({
   accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,

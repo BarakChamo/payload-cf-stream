@@ -1,23 +1,24 @@
 import { describe, expect, it } from 'vitest'
 
-import type { CFStreamPlayback } from '../../src/types.js'
+import type { VideoPlayback } from '../../src/types.js'
 
 import {
   blockPlayerOptions,
-  getStreamSource,
-  isStreamSourceExpired,
-  streamAspectRatio,
-  streamIframeSrc,
-  streamVideoId,
+  getVideoSource,
+  isVideoSourceExpired,
+  videoAspectRatio,
+  videoIframeSrc,
+  videoDocId,
 } from '../../src/frontend/source.js'
 
 const base = 'https://customer-abc.cloudflarestream.com'
-const playback = (id = 'uid1', extra: Partial<CFStreamPlayback> = {}): CFStreamPlayback => ({
+const playback = (id = 'uid1', extra: Partial<VideoPlayback> = {}): VideoPlayback => ({
+  assetId: 'uid1',
+  provider: 'cloudflare',
   readyToStream: true,
-  requiresSignedURLs: false,
   signed: false,
+  signedPlayback: false,
   status: 'ready',
-  uid: 'uid1',
   urls: {
     dash: `${base}/${id}/manifest/video.mpd`,
     hls: `${base}/${id}/manifest/video.m3u8`,
@@ -28,9 +29,9 @@ const playback = (id = 'uid1', extra: Partial<CFStreamPlayback> = {}): CFStreamP
   ...extra,
 })
 
-describe('getStreamSource', () => {
+describe('getVideoSource', () => {
   it('builds a source from a populated video document', () => {
-    const source = getStreamSource({
+    const source = getVideoSource({
       captions: [{ generated: true, label: 'English (auto-generated)', language: 'en' }, { language: 'de' }, { label: 'x' }],
       duration: 12.5,
       height: 720,
@@ -40,6 +41,7 @@ describe('getStreamSource', () => {
       width: 1280,
     })
     expect(source).toEqual({
+      assetId: 'uid1',
       captions: [
         { generated: true, label: 'English (auto-generated)', language: 'en' },
         { label: 'de', language: 'de' },
@@ -51,68 +53,78 @@ describe('getStreamSource', () => {
       id: 7,
       iframe: `${base}/uid1/iframe`,
       poster: `${base}/uid1/thumbnails/thumbnail.jpg`,
+      provider: 'cloudflare',
       ready: true,
       signed: false,
       title: 'Intro',
-      uid: 'uid1',
       watch: `${base}/uid1/watch`,
       width: 1280,
     })
   })
 
   it('accepts the playback field or the playback endpoint response on its own', () => {
-    const source = getStreamSource(playback('tok', { expiresAt: '2030-01-01T00:00:00.000Z', signed: true }))
+    const source = getVideoSource(playback('tok', { expiresAt: '2030-01-01T00:00:00.000Z', signed: true }))
     expect(source).toMatchObject({ captions: [], expiresAt: '2030-01-01T00:00:00.000Z', hls: `${base}/tok/manifest/video.m3u8`, signed: true })
     expect(source).not.toHaveProperty('id')
   })
 
   it('returns null without playback URLs', () => {
-    expect(getStreamSource(null)).toBeNull()
-    expect(getStreamSource('42')).toBeNull()
-    expect(getStreamSource(42)).toBeNull()
-    expect(getStreamSource({ id: 1, title: 'no playback' })).toBeNull()
-    expect(getStreamSource({ id: 1, playback: null })).toBeNull()
-    expect(getStreamSource({ id: 1, playback: playback('x', { requiresSignedURLs: true, urls: null }) })).toBeNull()
+    expect(getVideoSource(null)).toBeNull()
+    expect(getVideoSource('42')).toBeNull()
+    expect(getVideoSource(42)).toBeNull()
+    expect(getVideoSource({ id: 1, title: 'no playback' })).toBeNull()
+    expect(getVideoSource({ id: 1, playback: null })).toBeNull()
+    expect(getVideoSource({ id: 1, playback: playback('x', { signedPlayback: true, urls: null }) })).toBeNull()
   })
 
   it('marks videos that are still processing', () => {
-    expect(getStreamSource({ playback: playback('uid1', { readyToStream: false, status: 'inprogress' }) })?.ready).toBe(false)
+    expect(getVideoSource({ playback: playback('uid1', { readyToStream: false, status: 'processing' }) })?.ready).toBe(false)
   })
 })
 
-describe('streamVideoId', () => {
+describe('optional URLs', () => {
+  it('omits dash and watch when the provider has none', () => {
+    const { dash: _dash, watch: _watch, ...urls } = playback().urls!
+    const source = getVideoSource({ playback: { ...playback(), provider: 'mux', urls } })!
+    expect(source).toMatchObject({ hls: urls.hls, provider: 'mux' })
+    expect(source).not.toHaveProperty('dash')
+    expect(source).not.toHaveProperty('watch')
+  })
+})
+
+describe('videoDocId', () => {
   it('reads ids from relationship values', () => {
-    expect(streamVideoId('abc')).toBe('abc')
-    expect(streamVideoId(5)).toBe(5)
-    expect(streamVideoId({ id: 9, title: 't' })).toBe(9)
-    expect(streamVideoId(null)).toBeNull()
-    expect(streamVideoId({ title: 'no id' })).toBeNull()
+    expect(videoDocId('abc')).toBe('abc')
+    expect(videoDocId(5)).toBe(5)
+    expect(videoDocId({ id: 9, title: 't' })).toBe(9)
+    expect(videoDocId(null)).toBeNull()
+    expect(videoDocId({ title: 'no id' })).toBeNull()
   })
 })
 
-describe('isStreamSourceExpired', () => {
-  const source = getStreamSource(playback())!
+describe('isVideoSourceExpired', () => {
+  const source = getVideoSource(playback())!
   it('never expires unsigned sources', () => {
-    expect(isStreamSourceExpired(source)).toBe(false)
+    expect(isVideoSourceExpired(source)).toBe(false)
   })
   it('expires a margin before the token does', () => {
     const now = Date.parse('2030-01-01T00:00:00Z')
     const at = (s: number) => ({ ...source, expiresAt: new Date(now + s * 1000).toISOString() })
-    expect(isStreamSourceExpired(at(3600), 60, now)).toBe(false)
-    expect(isStreamSourceExpired(at(30), 60, now)).toBe(true)
-    expect(isStreamSourceExpired(at(30), 0, now)).toBe(false)
-    expect(isStreamSourceExpired(at(-1), 0, now)).toBe(true)
+    expect(isVideoSourceExpired(at(3600), 60, now)).toBe(false)
+    expect(isVideoSourceExpired(at(30), 60, now)).toBe(true)
+    expect(isVideoSourceExpired(at(30), 0, now)).toBe(false)
+    expect(isVideoSourceExpired(at(-1), 0, now)).toBe(true)
   })
 })
 
-describe('streamIframeSrc', () => {
-  const source = getStreamSource(playback())!
+describe('videoIframeSrc', () => {
+  const source = getVideoSource(playback())!
   it('returns the plain iframe URL without options', () => {
-    expect(streamIframeSrc(source)).toBe(`${base}/uid1/iframe`)
+    expect(videoIframeSrc(source)).toBe(`${base}/uid1/iframe`)
   })
   it('applies player options', () => {
     const url = new URL(
-      streamIframeSrc(source, {
+      videoIframeSrc(source, {
         controls: false,
         defaultTextTrack: 'en',
         loop: true,
@@ -131,19 +143,19 @@ describe('streamIframeSrc', () => {
     })
   })
   it('always mutes autoplay, which browsers otherwise block', () => {
-    expect(new URL(streamIframeSrc(source, { autoplay: true })).searchParams.get('muted')).toBe('true')
-    expect(new URL(streamIframeSrc(source, { autoplay: true, muted: false })).searchParams.get('muted')).toBe('true')
-    expect(new URL(streamIframeSrc(source, { muted: true })).searchParams.get('muted')).toBe('true')
+    expect(new URL(videoIframeSrc(source, { autoplay: true })).searchParams.get('muted')).toBe('true')
+    expect(new URL(videoIframeSrc(source, { autoplay: true, muted: false })).searchParams.get('muted')).toBe('true')
+    expect(new URL(videoIframeSrc(source, { muted: true })).searchParams.get('muted')).toBe('true')
   })
 })
 
-describe('streamAspectRatio', () => {
-  const source = getStreamSource({ height: 1920, playback: playback(), width: 1080 })!
+describe('videoAspectRatio', () => {
+  const source = getVideoSource({ height: 1920, playback: playback(), width: 1080 })!
   it('prefers the option, then the video, then 16 / 9', () => {
-    expect(streamAspectRatio(source, { aspectRatio: '4 / 3' })).toBe('4 / 3')
-    expect(streamAspectRatio(source, { aspectRatio: 'auto' })).toBe('1080 / 1920')
-    expect(streamAspectRatio(getStreamSource({ playback: playback() }))).toBe('16 / 9')
-    expect(streamAspectRatio(null)).toBe('16 / 9')
+    expect(videoAspectRatio(source, { aspectRatio: '4 / 3' })).toBe('4 / 3')
+    expect(videoAspectRatio(source, { aspectRatio: 'auto' })).toBe('1080 / 1920')
+    expect(videoAspectRatio(getVideoSource({ playback: playback() }))).toBe('16 / 9')
+    expect(videoAspectRatio(null)).toBe('16 / 9')
   })
 })
 
@@ -153,7 +165,7 @@ describe('blockPlayerOptions', () => {
       blockPlayerOptions({
         aspectRatio: 'portrait',
         autoplay: true,
-        blockType: 'cfStreamVideo',
+        blockType: 'video',
         controls: false,
         defaultTextTrack: 'fr',
         loop: false,

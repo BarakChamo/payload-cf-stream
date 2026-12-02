@@ -77,13 +77,13 @@ const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string
             {(['hls', 'dash', 'iframe', 'watch', 'thumbnail'] as const)
               .filter((key) => playback.urls![key])
               .map((key) => (
-              <tr key={key}>
-                <td style={{ ...styles.td, width: 90 }}>{key.toUpperCase()}</td>
-                <td style={{ ...styles.td, wordBreak: 'break-all' }}>
-                  <code>{playback.urls![key]}</code>
-                </td>
-              </tr>
-            ))}
+                <tr key={key}>
+                  <td style={{ ...styles.td, width: 90 }}>{key.toUpperCase()}</td>
+                  <td style={{ ...styles.td, wordBreak: 'break-all' }}>
+                    <code>{playback.urls![key]}</code>
+                  </td>
+                </tr>
+              ))}
           </tbody>
         </table>
       </details>

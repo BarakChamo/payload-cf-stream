@@ -1,11 +1,11 @@
 /**
  * Renders a layout builder (a `blocks` field) that includes video blocks. Server Component; the
- * video blocks need no client-side JavaScript with Cloudflare's player.
+ * video blocks need no client-side JavaScript with the provider's player.
  */
 import config from '@payload-config'
 import { notFound } from 'next/navigation.js'
 import { getPayload } from 'payload'
-import { VideoBlock } from 'payload-cf-stream/react'
+import { VideoBlock } from 'payload-video-streaming/react'
 
 type LayoutBlock = { blockType: string; id?: string } & Record<string, unknown>
 
@@ -25,7 +25,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <h1>{page.title}</h1>
       {page.layout?.map((block, i) => {
         switch (block.blockType) {
-          case 'cfStreamVideo':
+          case 'video':
             // Applies the editor's settings (autoplay, loop, start time, aspect ratio…) and caption.
             return <VideoBlock block={block} key={block.id ?? i} />
           default:

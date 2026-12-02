@@ -11,4 +11,4 @@ if (existsSync(envFile)) {
     }
   }
 }
-process.env.PAYLOAD_SECRET ||= 'payload-cf-stream-test-secret'
+process.env.PAYLOAD_SECRET ||= 'payload-video-streaming-test-secret'

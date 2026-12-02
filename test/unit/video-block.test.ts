@@ -2,36 +2,37 @@ import type { Block, Config, Field } from 'payload'
 
 import { describe, expect, it } from 'vitest'
 
-import { cfStreamBlockReferences, cfStreamVideoBlock } from '../../src/blocks.js'
+import { videoBlock, videoBlockReferences } from '../../src/blocks.js'
 import { resolveOptions } from '../../src/options.js'
-import { cfStreamPlugin } from '../../src/plugin.js'
-import { CFStreamService } from '../../src/service.js'
+import { videoPlugin } from '../../src/plugin.js'
+import { VideoService } from '../../src/service.js'
+import { StubProvider } from '../helpers/stubProvider.js'
 
-const base = { accountId: 'acc', apiToken: 'tok' }
+const base = { providers: [new StubProvider()] }
 
 /** Names of data fields, looking through presentational row/collapsible fields. */
 const dataFields = (fields: Field[]): Field[] =>
   fields.flatMap((f) => ('name' in f ? [f] : 'fields' in f ? dataFields((f as { fields: Field[] }).fields) : []))
 const names = (block: Block) => dataFields(block.fields).map((f) => (f as { name: string }).name)
 
-describe('cfStreamVideoBlock', () => {
+describe('videoBlock', () => {
   it('defines the video relationship, a caption and player settings', () => {
-    const block = cfStreamVideoBlock()
-    expect(block.slug).toBe('cfStreamVideo')
-    expect(block.interfaceName).toBe('CFStreamVideoBlock')
+    const block = videoBlock()
+    expect(block.slug).toBe('video')
+    expect(block.interfaceName).toBe('VideoBlock')
     expect(names(block)).toEqual(['video', 'caption', 'autoplay', 'muted', 'loop', 'controls', 'startTime', 'aspectRatio', 'defaultTextTrack'])
     const video = dataFields(block.fields)[0] as { relationTo: string; required: boolean; type: string }
-    expect(video).toMatchObject({ type: 'relationship', relationTo: 'cf-stream-videos', required: true })
+    expect(video).toMatchObject({ type: 'relationship', relationTo: 'videos', required: true })
     expect(block.admin?.components?.Label).toEqual({
-      clientProps: { collectionSlug: 'cf-stream-videos' },
-      path: 'payload-cf-stream/client#VideoBlockLabel',
+      clientProps: { collectionSlug: 'videos' },
+      path: 'payload-video-streaming/client#VideoBlockLabel',
     })
   })
 
   it('applies the slug, collection, defaults and field adjustments', () => {
-    const block = cfStreamVideoBlock({
+    const block = videoBlock({
       slug: 'heroVideo',
-      collectionSlug: 'videos',
+      collectionSlug: 'clips',
       defaults: { aspectRatio: 'portrait', autoplay: true, controls: false, loop: true, muted: true },
       fields: (fields) => [...fields, { name: 'theme', type: 'text' }],
       interfaceName: 'HeroVideo',
@@ -43,7 +44,7 @@ describe('cfStreamVideoBlock', () => {
       string,
       { defaultValue?: unknown; relationTo?: string }
     >
-    expect(byName.video!.relationTo).toBe('videos')
+    expect(byName.video!.relationTo).toBe('clips')
     expect(byName.autoplay!.defaultValue).toBe(true)
     expect(byName.muted!.defaultValue).toBe(true)
     expect(byName.loop!.defaultValue).toBe(true)
@@ -52,21 +53,21 @@ describe('cfStreamVideoBlock', () => {
   })
 })
 
-describe('cfStreamBlockReferences', () => {
+describe('videoBlockReferences', () => {
   it('uses the shape of the installed Payload version', () => {
     // The root workspace runs Payload 4 (`blocks` takes slugs); scripts/test-payload3.sh runs Payload 3.
-    const refs = cfStreamBlockReferences('cfStreamVideo', 'hero') as { blockReferences?: string[]; blocks: unknown[] }
+    const refs = videoBlockReferences('video', 'hero') as { blockReferences?: string[]; blocks: unknown[] }
     if (refs.blockReferences) {
-      expect(refs).toEqual({ blockReferences: ['cfStreamVideo', 'hero'], blocks: [] })
+      expect(refs).toEqual({ blockReferences: ['video', 'hero'], blocks: [] })
     } else {
-      expect(refs).toEqual({ blocks: ['cfStreamVideo', 'hero'] })
+      expect(refs).toEqual({ blocks: ['video', 'hero'] })
     }
   })
 })
 
 describe('videoBlock plugin option', () => {
-  const apply = (options: Partial<Parameters<typeof cfStreamPlugin>[0]>, config: Partial<Config> = {}) =>
-    cfStreamPlugin({ ...base, ...options })({ collections: [], ...config } as Config) as Config
+  const apply = (options: Partial<Parameters<typeof videoPlugin>[0]>, config: Partial<Config> = {}) =>
+    videoPlugin({ ...base, ...options })({ collections: [], ...config } as Config) as Config
 
   it('does not register a block by default', () => {
     expect(apply({}).blocks).toBeUndefined()
@@ -74,22 +75,22 @@ describe('videoBlock plugin option', () => {
 
   it('registers the block in config.blocks, keeping existing blocks', () => {
     const config = apply(
-      { collection: { slug: 'videos' }, videoBlock: { slug: 'clip' } },
+      { collection: { slug: 'clips' }, videoBlock: { slug: 'clip' } },
       { blocks: [{ slug: 'hero', fields: [] }] },
     )
     expect(config.blocks?.map((b) => b.slug)).toEqual(['hero', 'clip'])
     const video = dataFields(config.blocks![1]!.fields)[0] as { relationTo: string }
-    expect(video.relationTo).toBe('videos')
+    expect(video.relationTo).toBe('clips')
   })
 
   it('rejects a slug that already exists', () => {
-    expect(() => apply({ videoBlock: true }, { blocks: [{ slug: 'cfStreamVideo', fields: [] }] })).toThrow(/already exists/)
+    expect(() => apply({ videoBlock: true }, { blocks: [{ slug: 'video', fields: [] }] })).toThrow(/already exists/)
   })
 })
 
 describe('playback token lifetime', () => {
   const service = (playback: Parameters<typeof resolveOptions>[0]['playback'] = {}) =>
-    new CFStreamService(resolveOptions({ ...base, playback }))
+    new VideoService(resolveOptions({ ...base, playback }))
 
   it('outlasts the video by default (duration × 2 + 10 minutes)', () => {
     expect(service().tokenLifetime({ duration: null })).toBe(3600)
@@ -120,9 +121,9 @@ describe('playback token lifetime', () => {
 })
 
 describe('collection.access option', () => {
-  const videos = (options: Partial<Parameters<typeof cfStreamPlugin>[0]> = {}) =>
-    (cfStreamPlugin({ ...base, ...options })({ collections: [] } as unknown as Config) as Config).collections!.find(
-      (c) => c.slug === 'cf-stream-videos',
+  const videos = (options: Partial<Parameters<typeof videoPlugin>[0]> = {}) =>
+    (videoPlugin({ ...base, ...options })({ collections: [] } as unknown as Config) as Config).collections!.find(
+      (c) => c.slug === 'videos',
     )!
 
   it("leaves Payload's defaults in place unless set", () => {

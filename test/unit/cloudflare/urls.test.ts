@@ -9,7 +9,7 @@ import {
   iframeUrl,
   streamBaseUrl,
   thumbnailUrl,
-} from '../../src/cloudflare/urls.js'
+} from '../../../src/providers/cloudflare/urls.js'
 
 const code = 'f33zs165nr7gyfy4'
 const base = `https://customer-${code}.cloudflarestream.com`

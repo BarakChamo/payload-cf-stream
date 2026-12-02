@@ -29,7 +29,7 @@ export type FakeCloudflareStreamOptions = {
 /** The options `cloudflareStream()` needs to talk to a fake running at `url`. */
 export type FakeCloudflareProviderOptions = Pick<
   CloudflareStreamOptions,
-  'accountId' | 'apiBaseUrl' | 'apiToken' | 'deliveryBaseUrl' | 'webhook'
+  'accountId' | 'apiBaseUrl' | 'apiToken' | 'deliveryBaseUrl' | 'signingKey' | 'webhook'
 >
 
 const NEUTRAL_TO_STATE: Record<VideoStatus, StreamVideoState> = {
@@ -143,6 +143,13 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
     return FakeCloudflareStream.optionsForUrl(this.baseUrl, this.accountId, this.apiToken)
   }
 
+  localSigningOptions(): Partial<FakeCloudflareProviderOptions> {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    const keyId = randomBytes(16).toString('hex')
+    this.keys.set(keyId, publicKey)
+    return { signingKey: { keyId, pem: privateKey.export({ format: 'pem', type: 'pkcs1' }).toString() } }
+  }
+
   webhookOptions(secret: string): Partial<FakeCloudflareProviderOptions> {
     return { webhook: { secret } }
   }
@@ -240,6 +247,16 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 
   removeAsset(assetId: string): void {
     this.videos.delete(assetId)
+  }
+
+  simulateUpload(ref: { assetId?: null | string }): { assetId: string } {
+    const video = this.mustGet(ref.assetId ?? '')
+    if (video.status?.state === 'pendingupload') {
+      video.size = video.uploadLength ?? 1
+      video.uploadOffset = video.size
+      this.onUploaded(video)
+    }
+    return { assetId: video.uid }
   }
 
   setStatus(assetId: string, status: VideoStatus, error?: { code: string; message: string }): void {
@@ -434,7 +451,25 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
       return
     }
 
-    // ---- Test control (fake only): POST /__fake/videos/:uid/state { state, error? } ----
+    // ---- Test control, the same on every fake: POST /__fake/assets/:id/status { status, error? } ----
+    const assetControl = /^\/__fake\/assets\/([^/]+)\/status$/.exec(url.pathname)
+    if (assetControl && method === 'POST') {
+      const id = decodeURIComponent(assetControl[1]!)
+      if (!this.videos.has(id)) {
+        return json(res, 404, failure(10003, 'Not Found'), CORS)
+      }
+      const body = JSON.parse((await readBody(req)).toString() || '{}') as {
+        error?: { code: string; message: string }
+        status?: VideoStatus
+      }
+      if (!body.status || !(body.status in NEUTRAL_TO_STATE)) {
+        return json(res, 400, failure(10005, 'status is required'), CORS)
+      }
+      this.setStatus(id, body.status, body.error)
+      return json(res, 200, envelope(this.publicVideo(this.mustGet(id))), CORS)
+    }
+
+    // ---- Test control (Cloudflare fake only): POST /__fake/videos/:uid/state { state, error? } ----
     const controlMatch = /^\/__fake\/videos\/([a-f0-9]+)\/state$/.exec(url.pathname)
     if (controlMatch && method === 'POST') {
       if (!this.videos.has(controlMatch[1]!)) {

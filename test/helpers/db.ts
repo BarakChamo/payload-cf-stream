@@ -37,15 +37,15 @@ const freePort = (): Promise<number> =>
 export const createTestDatabase = async (
   kind: TestDB = testDB(),
 ): Promise<{ adapter: DatabaseAdapterObj; cleanup: () => Promise<void>; kind: TestDB }> => {
-  const dir = mkdtempSync(path.join(tmpdir(), `cfstream-${kind}-`))
+  const dir = mkdtempSync(path.join(tmpdir(), `videos-${kind}-`))
   const removeDir = () => rmSync(dir, { force: true, recursive: true })
 
   if (kind === 'mongodb') {
     const { MongoMemoryReplSet } = await import('mongodb-memory-server')
     const { mongooseAdapter } = await import('@payloadcms/db-mongodb')
-    const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1, dbName: 'cfstream' } })
+    const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1, dbName: 'videos' } })
     return {
-      adapter: mongooseAdapter({ ensureIndexes: true, url: replSet.getUri('cfstream') }),
+      adapter: mongooseAdapter({ ensureIndexes: true, url: replSet.getUri('videos') }),
       cleanup: async () => {
         await replSet.stop()
         removeDir()
@@ -69,10 +69,10 @@ export const createTestDatabase = async (
     })
     await pg.initialise()
     await pg.start()
-    await pg.createDatabase('cfstream')
+    await pg.createDatabase('videos')
     return {
       adapter: postgresAdapter({
-        pool: { connectionString: `postgres://postgres:postgres@127.0.0.1:${port}/cfstream` },
+        pool: { connectionString: `postgres://postgres:postgres@127.0.0.1:${port}/videos` },
         push: true,
       }),
       cleanup: async () => {

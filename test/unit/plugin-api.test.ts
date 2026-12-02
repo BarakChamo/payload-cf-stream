@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createPluginApi, StreamApiError } from '../../src/components/api.js'
+import { createPluginApi, VideoApiError } from '../../src/components/api.js'
 
 type Call = { body?: BodyInit | null; credentials?: RequestCredentials; headers: Record<string, string>; method: string; url: string }
 
@@ -32,7 +32,7 @@ describe('createPluginApi (admin REST client)', () => {
   it.each([
     ['captions', () => api.captions(1), 'GET', '/api/videos/1/captions'],
     ['createDownload', () => api.createDownload(1, 'audio'), 'POST', '/api/videos/1/downloads'],
-    ['createUpload', () => api.createUpload({ filename: 'a.mp4', size: 1 }), 'POST', '/api/videos/upload'],
+    ['createUpload', () => api.createUpload({ filename: 'a.mp4', provider: 'cloudflare', size: 1 }), 'POST', '/api/videos/upload'],
     ['deleteCaption', () => api.deleteCaption(1, 'pt-BR'), 'DELETE', '/api/videos/1/captions/pt-BR'],
     ['deleteDownload', () => api.deleteDownload(1, 'default'), 'DELETE', '/api/videos/1/downloads/default'],
     ['downloads', () => api.downloads(1), 'GET', '/api/videos/1/downloads'],
@@ -51,6 +51,8 @@ describe('createPluginApi (admin REST client)', () => {
     await api.importFromUrl('https://x/y.mp4', 'T')
     expect(calls[0]!.headers['Content-Type']).toBe('application/json')
     expect(JSON.parse(calls[0]!.body as string)).toEqual({ title: 'T', url: 'https://x/y.mp4' })
+    await api.importFromUrl('https://x/y.mp4', undefined, 'mux')
+    expect(JSON.parse(calls[1]!.body as string)).toEqual({ provider: 'mux', url: 'https://x/y.mp4' })
   })
 
   it('uploads captions as multipart without forcing a content type', async () => {
@@ -61,12 +63,12 @@ describe('createPluginApi (admin REST client)', () => {
     expect(calls[0]!.headers['Content-Type']).toBeUndefined()
   })
 
-  it('throws StreamApiError with the server message or a fallback', async () => {
+  it('throws VideoApiError with the server message or a fallback', async () => {
     mockFetch(403, { errors: [{ message: 'Nope' }] })
     await expect(api.sync(1)).rejects.toMatchObject({ message: 'Nope', status: 403 })
     mockFetch(500, undefined)
     const err = await api.sync(1).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(StreamApiError)
+    expect(err).toBeInstanceOf(VideoApiError)
     expect(err).toMatchObject({ message: 'Request failed (HTTP 500)', status: 500 })
   })
 

@@ -1,6 +1,6 @@
 /**
  * Live tests against a real Cloudflare Stream account (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_STREAM_API_TOKEN).
- * Skipped automatically without credentials. Every video is tagged with creator=payload-cf-stream-test
+ * Skipped automatically without credentials. Every video is tagged with creator=payload-video-streaming-test
  * and deleted in teardown (`npm run cleanup:live` is a safety net).
  */
 import { readFileSync } from 'node:fs'
@@ -8,25 +8,26 @@ import path from 'node:path'
 import * as tus from 'tus-js-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import type { StreamVideo } from '../../src/cloudflare/types.js'
+import type { StreamVideo } from '../../src/providers/cloudflare/types.js'
 
-import { StreamClient } from '../../src/cloudflare/client.js'
-import { signStreamToken } from '../../src/cloudflare/signing.js'
-import { buildPlaybackUrls, extractCustomerCode } from '../../src/cloudflare/urls.js'
-import { getCFStream } from '../../src/index.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { getVideo } from '../../src/index.js'
+import { StreamClient } from '../../src/providers/cloudflare/client.js'
+import { cloudflareStream } from '../../src/providers/cloudflare/provider.js'
+import { signStreamToken } from '../../src/providers/cloudflare/signing.js'
+import { buildPlaybackUrls, extractCustomerCode } from '../../src/providers/cloudflare/urls.js'
+import { setupCloudflarePayload, SLUG } from '../helpers/payload.js'
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_STREAM_API_TOKEN
 const enabled = Boolean(accountId && apiToken)
-const CREATOR = 'payload-cf-stream-test'
+const CREATOR = 'payload-video-streaming-test'
 const fixtures = path.resolve(import.meta.dirname, '../fixtures')
 const SMALL = readFileSync(path.join(fixtures, 'sample-2s.mp4'))
 const LARGE = readFileSync(path.join(fixtures, 'sample-4s-large.mp4'))
 const VTT = readFileSync(path.join(fixtures, 'sample.en.vtt'), 'utf8')
 // A public 10s sample video (origin supports HEAD + range requests, which Cloudflare requires).
 const PUBLIC_SAMPLE =
-  process.env.CF_STREAM_LIVE_IMPORT_URL ||
+  process.env.VIDEO_LIVE_IMPORT_URL ||
   'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
 
 /** Edge caches may serve the previous state for a few seconds after a settings change. */
@@ -84,7 +85,7 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
     const { uid, uploadURL } = await client.createDirectUpload({
       creator: CREATOR,
       maxDurationSeconds: 60,
-      meta: { name: 'payload-cf-stream live: direct' },
+      meta: { name: 'payload-video-streaming live: direct' },
     })
     created.add(uid)
     const form = new FormData()
@@ -111,7 +112,7 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
     const { location, uid } = await client.createTusUpload({
       creator: CREATOR,
       maxDurationSeconds: 60,
-      name: 'payload-cf-stream live: tus',
+      name: 'payload-video-streaming live: tus',
       uploadLength: LARGE.length,
     })
     created.add(uid)
@@ -127,13 +128,13 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
       }).start()
     })
     const video = await waitReady(uid)
-    expect(video.meta?.name).toBe('payload-cf-stream live: tus')
+    expect(video.meta?.name).toBe('payload-video-streaming live: tus')
   })
 
   it('server-side upload from URL (copy)', async () => {
     const video = await client.uploadFromUrl({
       creator: CREATOR,
-      meta: { name: 'payload-cf-stream live: copy' },
+      meta: { name: 'payload-video-streaming live: copy' },
       url: PUBLIC_SAMPLE,
     })
     created.add(video.uid)
@@ -208,14 +209,14 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
     await client.deleteDownload(readyUID)
   })
 
-  it('webhook configuration is readable (registration only with CF_STREAM_LIVE_ALLOW_WEBHOOK=true)', async () => {
+  it('webhook configuration is readable (registration only with VIDEO_LIVE_ALLOW_WEBHOOK=true)', async () => {
     const existing = await client.getWebhook()
-    if (process.env.CF_STREAM_LIVE_ALLOW_WEBHOOK !== 'true') {
+    if (process.env.VIDEO_LIVE_ALLOW_WEBHOOK !== 'true') {
       expect(existing === null || typeof existing.notificationUrl === 'string').toBe(true)
       return
     }
     // Only one webhook per account: restore whatever was there before.
-    const set = await client.setWebhook('https://example.com/api/cf-stream-videos/webhook')
+    const set = await client.setWebhook('https://example.com/api/videos/webhook/cloudflare')
     expect(set.secret).toBeTruthy()
     if (existing) {
       await client.setWebhook(existing.notificationUrl)
@@ -230,17 +231,13 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 })
 
 describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', () => {
-  let ctx: TestContext
+  let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
 
   beforeAll(async () => {
-    ctx = await setupTestPayload({
-      pluginOptions: {
-        accountId: accountId!,
-        apiBaseUrl: undefined,
-        apiToken: apiToken!,
-        deliveryBaseUrl: undefined,
-        upload: { creator: () => CREATOR, maxDurationSeconds: 60 },
-      },
+    ctx = await setupCloudflarePayload({
+      pluginOptions: { upload: { creator: () => CREATOR } },
+      // The real account instead of the fake.
+      providerOptions: { accountId: accountId!, apiBaseUrl: undefined, apiToken: apiToken!, deliveryBaseUrl: undefined, upload: { maxDurationSeconds: 60 } },
     })
   })
   afterAll(async () => {
@@ -252,54 +249,55 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
   })
 
   it('upload via endpoint → browser upload → sync → signed playback → delete removes it from Cloudflare', async () => {
-    const res = await ctx.api('POST', '/cf-stream-videos/upload', {
+    const res = await ctx.api('POST', `/${SLUG}/upload`, {
       as: 'editor',
-      body: { filename: 'live.mp4', size: SMALL.length, title: 'payload-cf-stream live: plugin' },
+      body: { filename: 'live.mp4', size: SMALL.length, title: 'payload-video-streaming live: plugin' },
     })
     expect(res.status).toBe(201)
-    const upload = (await res.json()) as { id: number | string; method: string; uid: string; uploadURL: string }
+    const result = (await res.json()) as { assetId: string; id: number | string; upload: { protocol: string; url: string } }
+    const upload = { id: result.id, uid: result.assetId }
     created.add(upload.uid)
-    expect(upload.method).toBe('post')
+    expect(result.upload.protocol).toBe('post')
 
     const form = new FormData()
     form.append('file', new Blob([SMALL], { type: 'video/mp4' }), 'live.mp4')
-    expect((await fetch(upload.uploadURL, { body: form, method: 'POST' })).status).toBe(200)
+    expect((await fetch(result.upload.url, { body: form, method: 'POST' })).status).toBe(200)
 
     client ??= new StreamClient({ accountId: accountId!, apiToken: apiToken! })
     await waitReady(upload.uid)
-    const synced = (await (await ctx.api('POST', `/cf-stream-videos/${upload.id}/sync`, { as: 'editor' })).json()) as any
-    expect(synced.doc).toMatchObject({ readyToStream: true, status: 'ready', streamUID: upload.uid })
+    const synced = (await (await ctx.api('POST', `/${SLUG}/${upload.id}/sync`, { as: 'editor' })).json()) as any
+    expect(synced.doc).toMatchObject({ assetId: upload.uid, provider: 'cloudflare', readyToStream: true, status: 'ready' })
     expect(synced.doc.duration).toBeGreaterThan(1)
 
     // Public playback (customer code auto-discovered)
-    const pub = (await (await ctx.api('GET', `/cf-stream-videos/${upload.id}/playback`)).json()) as any
+    const pub = (await (await ctx.api('GET', `/${SLUG}/${upload.id}/playback`)).json()) as any
     expect((await fetch(pub.urls.hls)).status).toBe(200)
 
     // Toggle signed URLs through Payload → pushed to Cloudflare
-    const patch = await ctx.api('PATCH', `/cf-stream-videos/${upload.id}`, { as: 'editor', body: { requireSignedURLs: true } })
+    const patch = await ctx.api('PATCH', `/${SLUG}/${upload.id}`, { as: 'editor', body: { signedPlayback: true } })
     expect(patch.status).toBe(200)
     expect((await client.getVideo(upload.uid)).requireSignedURLs).toBe(true)
     expect([401, 403]).toContain(await pollStatus(pub.urls.hls, [401, 403]))
 
     // Signed playback via the plugin (Cloudflare /token fallback, no signing key configured)
-    const signed = (await (await ctx.api('GET', `/cf-stream-videos/${upload.id}/playback`)).json()) as any
+    const signed = (await (await ctx.api('GET', `/${SLUG}/${upload.id}/playback`)).json()) as any
     expect(signed.signed).toBe(true)
     expect(await pollStatus(signed.urls.hls, [200])).toBe(200)
 
-    // Server API with a self-signing key
+    // A provider with a self-signing key
     const key = await client.createSigningKey()
     try {
-      const service = getCFStream(ctx.payload)
-      ;(service.options as { signingKey?: unknown }).signingKey = { keyId: key.id, pem: key.pem }
+      const signing = cloudflareStream({ accountId: accountId!, apiToken: apiToken!, signingKey: { keyId: key.id, pem: key.pem } })
+      const service = getVideo(ctx.payload)
       const doc = await service.findDoc(upload.id, await (await import('../../src/utils/localReq.js')).createLocalRequest(ctx.payload))
-      const selfSigned = await service.getPlayback(doc)
+      const selfSigned = await signing.playback({ assetId: doc.assetId!, signedPlayback: true }, { allowNetwork: false, expiresIn: 300, sign: true })
       expect(await pollStatus(selfSigned.urls!.hls, [200])).toBe(200)
     } finally {
       await client.deleteSigningKey(key.id)
     }
 
     // Delete the document → video deleted from Cloudflare
-    expect((await ctx.api('DELETE', `/cf-stream-videos/${upload.id}`, { as: 'admin' })).status).toBe(200)
+    expect((await ctx.api('DELETE', `/${SLUG}/${upload.id}`, { as: 'admin' })).status).toBe(200)
     await expect(client.getVideo(upload.uid)).rejects.toMatchObject({ isNotFound: true })
     created.delete(upload.uid)
   })
@@ -307,19 +305,19 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
   it('adoptExisting + syncPending: an untracked Cloudflare video is adopted and settled without webhooks', async () => {
     client ??= new StreamClient({ accountId: accountId!, apiToken: apiToken! })
     const creator = `${CREATOR}-adopt-${Date.now()}`
-    const direct = await client.createDirectUpload({ creator, maxDurationSeconds: 60, meta: { name: 'payload-cf-stream live: adopt' } })
+    const direct = await client.createDirectUpload({ creator, maxDurationSeconds: 60, meta: { name: 'payload-video-streaming live: adopt' } })
     created.add(direct.uid)
     const form = new FormData()
     form.append('file', new Blob([SMALL], { type: 'video/mp4' }), 'adopt.mp4')
     expect((await fetch(direct.uploadURL, { body: form, method: 'POST' })).status).toBe(200)
 
-    const service = getCFStream(ctx.payload)
+    const service = getVideo(ctx.payload)
     expect(await service.adoptExisting({ creator })).toEqual({ created: 1, skipped: 0 })
     expect(await service.adoptExisting({ creator })).toEqual({ created: 0, skipped: 1 })
     const { docs } = await ctx.payload.find({
-      collection: 'cf-stream-videos',
+      collection: SLUG,
       overrideAccess: true,
-      where: { streamUID: { equals: direct.uid } },
+      where: { assetId: { equals: direct.uid } },
     })
     // Title comes from Cloudflare's meta.name (a basic upload sets it to the file name).
     expect(docs[0]).toMatchObject({ title: (await client.getVideo(direct.uid)).meta?.name })
@@ -329,11 +327,11 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
     while (!doc.readyToStream && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 3000))
       await service.syncPending()
-      doc = await ctx.payload.findByID({ id: doc.id, collection: 'cf-stream-videos', overrideAccess: true })
+      doc = await ctx.payload.findByID({ id: doc.id, collection: SLUG, overrideAccess: true })
     }
     expect(doc).toMatchObject({ readyToStream: true, status: 'ready' })
 
-    expect((await ctx.api('DELETE', `/cf-stream-videos/${doc.id}`, { as: 'admin' })).status).toBe(200)
+    expect((await ctx.api('DELETE', `/${SLUG}/${doc.id}`, { as: 'admin' })).status).toBe(200)
     await expect(client.getVideo(direct.uid)).rejects.toMatchObject({ isNotFound: true })
     created.delete(direct.uid)
   })

@@ -4,8 +4,8 @@ import { expect, it } from 'vitest'
 
 const root = path.resolve(import.meta.dirname, '../..')
 
-it('payload-cf-stream-fake starts, serves the Stream API and shuts down on SIGTERM', async () => {
-  const child = spawn(process.execPath, ['--import', 'tsx', path.join(root, 'src/bin/fake-stream.ts'), '--port', '0', '--delay', '10'], {
+it('payload-video-streaming-fake starts the Cloudflare fake, serves its API and shuts down on SIGTERM', async () => {
+  const child = spawn(process.execPath, ['--import', 'tsx', path.join(root, 'src/bin/fake.ts'), '--provider', 'cloudflare', '--port', '0', '--delay', '10'], {
     cwd: root,
     stdio: ['ignore', 'pipe', 'pipe'],
   })

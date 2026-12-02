@@ -1,6 +1,6 @@
 /* eslint-disable no-console -- example scripts print their results */
 /**
- * The `payload-cf-stream/cloudflare` entry point has no Payload dependency, so you can use it in
+ * The `payload-video-streaming/cloudflare` entry point has no Payload dependency, so you can use it in
  * other services (an edge worker, a separate API, a mobile backend…):
  * - verify Cloudflare webhooks,
  * - sign playback tokens locally,
@@ -11,7 +11,7 @@ import {
   signStreamToken,
   verifyWebhookSignature,
   WEBHOOK_SIGNATURE_HEADER,
-} from 'payload-cf-stream/cloudflare'
+} from 'payload-video-streaming/cloudflare'
 
 /** A standard `Request → Response` webhook handler (Next.js route, Hono, Workers, Bun, Deno…). */
 export const handleStreamWebhook = async (request: Request): Promise<Response> => {

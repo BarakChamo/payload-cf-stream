@@ -37,6 +37,9 @@ export type FakeAssetInput = {
 /**
  * The common shape of every in-process fake provider, so provider-neutral tests can drive any of them.
  * Each fake also has provider-specific helpers (e.g. `FakeCloudflareStream.videos`).
+ *
+ * Every fake also answers `POST /__fake/assets/:assetId/status` with `{ status, error?: { code, message } }`
+ * (404 for unknown assets), so tests in another process (E2E) can drive `setStatus` over HTTP.
  */
 export interface FakeProviderServer<TProviderOptions extends object = Record<string, unknown>> {
   /** Creates an asset directly. */
@@ -46,6 +49,8 @@ export interface FakeProviderServer<TProviderOptions extends object = Record<str
   /** A signed webhook for an asset's current state, as the provider would send it. */
   buildWebhook(assetId: string, secret: string): { body: string; headers: Record<string, string> }
   hasAsset(assetId: string): boolean
+  /** Provider options that make the provider sign playback URLs locally, with a key this fake accepts. */
+  localSigningOptions(): Partial<TProviderOptions>
   /** Provider id these fakes stand in for, e.g. `cloudflare`. */
   readonly provider: string
   /** Options to pass to the provider factory so it talks to this fake. */
@@ -56,6 +61,11 @@ export interface FakeProviderServer<TProviderOptions extends object = Record<str
   readonly requests: FakeRequestLog[]
   /** Clears all state. */
   reset(): void
+  /**
+   * Simulates the browser finishing an upload created with `createDirectUpload`: the provider now has
+   * the file (and, for two-step providers such as Mux, an asset). Resolves the asset id.
+   */
+  simulateUpload(ref: { assetId?: null | string; uploadId?: null | string }): { assetId: string }
   /** Forces an asset into a neutral status (optionally with an error). */
   setStatus(assetId: string, status: VideoStatus, error?: { code: string; message: string }): void
   start(): Promise<this>

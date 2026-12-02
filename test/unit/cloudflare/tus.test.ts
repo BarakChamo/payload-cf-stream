@@ -8,7 +8,7 @@ import {
   TUS_DEFAULT_CHUNK_SIZE,
   TUS_MAX_CHUNK_SIZE,
   TUS_MIN_CHUNK_SIZE,
-} from '../../src/cloudflare/tus.js'
+} from '../../../src/providers/cloudflare/tus.js'
 
 describe('encodeTusMetadata', () => {
   it('base64-encodes values and emits flags without values', () => {

@@ -1,7 +1,7 @@
 import { generateKeyPairSync, verify } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 
-import { decodeStreamToken, MAX_TOKEN_TTL_SECONDS, parseSigningKey, signStreamToken } from '../../src/cloudflare/signing.js'
+import { decodeStreamToken, MAX_TOKEN_TTL_SECONDS, parseSigningKey, signStreamToken } from '../../../src/providers/cloudflare/signing.js'
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const pem = privateKey.export({ format: 'pem', type: 'pkcs1' }).toString()

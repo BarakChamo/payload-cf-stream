@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export const metadata = { title: 'payload-cf-stream examples' }
+export const metadata = { title: 'payload-video-streaming examples' }
 
 /** Root layout for the frontend example routes (the admin has its own in app/(payload)). */
 export default function FrontendLayout({ children }: { children: ReactNode }) {

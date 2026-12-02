@@ -6,7 +6,7 @@ import {
   normalizeVideoError,
   parseWebhookSignatureHeader,
   verifyWebhookSignature,
-} from '../../src/cloudflare/webhook.js'
+} from '../../../src/providers/cloudflare/webhook.js'
 
 const secret = 'test-secret'
 const body = JSON.stringify({ status: { state: 'ready' }, uid: 'abc' })

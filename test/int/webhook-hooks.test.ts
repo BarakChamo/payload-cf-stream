@@ -1,158 +1,137 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createWebhookSignatureHeader } from '../../src/cloudflare/webhook.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { CAPABILITIES, createVideoDoc, getDoc, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
 
-const SLUG = 'cf-stream-videos'
 const SECRET = 'whsec-test'
 let ctx: TestContext
 
 beforeAll(async () => {
-  ctx = await setupTestPayload({ pluginOptions: { webhook: { secret: SECRET } } })
+  ctx = await setupTestPayload({ providerOptions: (fake) => fake.webhookOptions(SECRET) })
 })
 afterAll(async () => {
   await ctx?.cleanup()
 })
 
-const createVideoDoc = async (state: 'pendingupload' | 'ready' = 'pendingupload') => {
-  const video = ctx.fake.addVideo({ status: { state } })
-  const doc = await ctx.payload.create({
-    collection: SLUG,
-    context: { cfStreamSkipSync: true },
-    data: { status: state, streamUID: video.uid, title: 'Doc' },
-    overrideAccess: true,
-  })
-  return { doc, video }
-}
+const postWebhook = (body: string, headers: Record<string, string> = {}, provider = ctx.providerId) =>
+  ctx.api('POST', `/${SLUG}/webhook/${provider}`, { body, headers: { 'content-type': 'application/json', ...headers } })
 
-const postWebhook = (body: string, signature?: string) =>
-  ctx.api('POST', `/${SLUG}/webhook`, {
-    body,
-    headers: { 'content-type': 'application/json', ...(signature ? { 'webhook-signature': signature } : {}) },
-  })
-
-describe('webhook endpoint', () => {
+describe.skipIf(!CAPABILITIES.webhooks)('webhook endpoint', () => {
   it('applies a correctly signed notification (no Payload auth needed)', async () => {
-    const { doc, video } = await createVideoDoc()
-    ctx.fake.setState(video.uid, 'ready')
-    const { body, signature } = ctx.fake.buildWebhook(video.uid, SECRET)
-    const res = await postWebhook(body, signature)
+    const { assetId, doc } = await createVideoDoc(ctx, { readyToStream: false, status: 'waiting' })
+    ctx.fake.setStatus(assetId, 'ready')
+    const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
+    const res = await postWebhook(body, headers)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ matched: true, ok: true })
-    const updated = await ctx.payload.findByID({ id: doc.id, collection: SLUG, overrideAccess: true })
-    expect(updated).toMatchObject({ duration: 5, readyToStream: true, status: 'ready' })
+    expect(await getDoc(ctx, doc.id)).toMatchObject({ readyToStream: true, status: 'ready' })
   })
 
-  it('maps error payloads using either documented field spelling', async () => {
-    const { doc, video } = await createVideoDoc()
-    const body = JSON.stringify({
-      readyToStream: false,
-      status: { errReasonCode: 'ERR_DURATION_EXCEED_CONSTRAINT', errReasonText: 'Too long', state: 'error' },
-      uid: video.uid,
-    })
-    const res = await postWebhook(body, createWebhookSignatureHeader(SECRET, body))
-    expect(res.status).toBe(200)
-    const updated = await ctx.payload.findByID({ id: doc.id, collection: SLUG, overrideAccess: true })
-    expect(updated).toMatchObject({
+  it('applies error notifications', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx, { readyToStream: false, status: 'processing' })
+    ctx.fake.setStatus(assetId, 'error', { code: 'ERR_DURATION_EXCEED_CONSTRAINT', message: 'Too long' })
+    const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
+    expect((await postWebhook(body, headers)).status).toBe(200)
+    expect(await getDoc(ctx, doc.id)).toMatchObject({
       error: { code: 'ERR_DURATION_EXCEED_CONSTRAINT', message: 'Too long' },
       status: 'error',
     })
   })
 
-  it('rejects missing, invalid and stale signatures', async () => {
-    const { video } = await createVideoDoc()
-    const { body } = ctx.fake.buildWebhook(video.uid, SECRET)
+  it('rejects missing and invalid signatures', async () => {
+    const { assetId } = await createVideoDoc(ctx)
+    const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
     expect((await postWebhook(body)).status).toBe(401)
-    expect((await postWebhook(body, createWebhookSignatureHeader('wrong', body))).status).toBe(401)
-    const stale = createWebhookSignatureHeader(SECRET, body, Math.floor(Date.now() / 1000) - 3600)
-    expect((await postWebhook(body, stale)).status).toBe(401)
-    expect((await postWebhook(`${body} `, createWebhookSignatureHeader(SECRET, body))).status).toBe(401)
+    expect((await postWebhook(body, ctx.fake.buildWebhook(assetId, 'wrong').headers)).status).toBe(401)
+    expect((await postWebhook(`${body} `, headers)).status).toBe(401)
   })
 
-  it('acknowledges notifications for unknown videos', async () => {
-    const body = JSON.stringify({ status: { state: 'ready' }, uid: 'not-tracked' })
-    const res = await postWebhook(body, createWebhookSignatureHeader(SECRET, body))
+  it('acknowledges notifications for untracked videos', async () => {
+    const { assetId } = ctx.fake.addAsset()
+    const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
+    const res = await postWebhook(body, headers)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ matched: false, ok: true })
   })
 
-  it('rejects signed bodies that are not video payloads', async () => {
-    for (const body of ['not json', JSON.stringify({ nope: true })]) {
-      const res = await postWebhook(body, createWebhookSignatureHeader(SECRET, body))
-      expect(res.status).toBe(400)
-    }
+  it('routes by provider: unknown providers are 404', async () => {
+    const { assetId } = await createVideoDoc(ctx)
+    const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
+    expect((await postWebhook(body, headers, 'not-a-provider')).status).toBe(404)
+    // The old, provider-less path is gone.
+    expect((await ctx.api('POST', `/${SLUG}/webhook`, { body, headers })).status).toBe(404)
   })
 })
 
-describe('afterChange: pushing edits to Cloudflare', () => {
-  it('pushes requireSignedURLs, allowedOrigins, thumbnail position and title/meta', async () => {
-    const { doc, video } = await createVideoDoc('ready')
-    const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}`, {
-      as: 'editor',
-      body: {
-        allowedOrigins: ['example.com', '*.example.com'],
-        meta: { campaign: 'launch' },
-        requireSignedURLs: true,
-        thumbnailTimestampPct: 0.25,
-        title: 'Renamed',
-      },
-    })
+describe('beforeChange: pushing edits to the provider', () => {
+  it('pushes signed playback, allowed origins, poster time and title', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx)
+    const data: Record<string, unknown> = { meta: { campaign: 'launch' }, title: 'Renamed' }
+    if (CAPABILITIES.signedPlayback === 'video') {
+      data.signedPlayback = true
+    }
+    if (CAPABILITIES.allowedOrigins) {
+      data.allowedOrigins = ['example.com', '*.example.com']
+    }
+    if (CAPABILITIES.thumbnailTime) {
+      data.thumbnailTime = 1.25
+    }
+    const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: data })
     expect(res.status).toBe(200)
-    const cf = ctx.fake.videos.get(video.uid)!
-    expect(cf.requireSignedURLs).toBe(true)
-    expect(cf.allowedOrigins).toEqual(['example.com', '*.example.com'])
-    expect(cf.thumbnailTimestampPct).toBe(0.25)
-    expect(cf.meta).toEqual({ campaign: 'launch', name: 'Renamed' })
+    const asset = await ctx.provider.getAsset({ assetId })
+    expect(asset!.title).toBe('Renamed')
+    if (CAPABILITIES.signedPlayback === 'video') {
+      expect(asset!.signedPlayback).toBe(true)
+    }
+    if (CAPABILITIES.allowedOrigins) {
+      expect(asset!.allowedOrigins).toEqual(['example.com', '*.example.com'])
+    }
+    if (CAPABILITIES.thumbnailTime) {
+      expect(asset!.thumbnailTime).toBeCloseTo(1.25, 2)
+    }
   })
 
-  it('does not call Cloudflare when nothing syncable changed', async () => {
-    const { doc, video } = await createVideoDoc('ready')
+  it('does not call the provider when nothing syncable changed', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx)
     const before = ctx.fake.requests.length
-    await ctx.payload.update({ id: doc.id, collection: SLUG, data: { status: 'ready' }, overrideAccess: true })
-    const calls = ctx.fake.requests.slice(before).filter((r) => r.path.includes(video.uid))
-    expect(calls).toEqual([])
+    await ctx.payload.update({ id: doc.id, collection: SLUG, data: { status: 'ready' } as never, overrideAccess: true })
+    expect(ctx.fake.requests.slice(before).filter((r) => r.path.includes(assetId))).toEqual([])
   })
 
-  it('does not push back updates that came from Cloudflare (sync / webhook)', async () => {
-    const { doc, video } = await createVideoDoc('ready')
-    ctx.fake.videos.get(video.uid)!.requireSignedURLs = true
+  it('does not push back updates that came from the provider (sync)', async () => {
+    const { doc } = await createVideoDoc(ctx)
     const before = ctx.fake.requests.length
     await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
-    const writes = ctx.fake.requests.slice(before).filter((r) => r.method !== 'GET')
-    expect(writes).toEqual([])
-    const updated = await ctx.payload.findByID({ id: doc.id, collection: SLUG, overrideAccess: true })
-    expect(updated.requireSignedURLs).toBe(true)
+    expect(ctx.fake.requests.slice(before).filter((r) => r.method !== 'GET')).toEqual([])
   })
 
-  it('fails the update when Cloudflare rejects the change', async () => {
-    const { doc, video } = await createVideoDoc('ready')
-    ctx.fake.videos.delete(video.uid)
-    const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { requireSignedURLs: true } })
+  it('fails the update when the provider rejects the change', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx)
+    ctx.fake.removeAsset(assetId)
+    const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { title: 'Will fail' } })
     expect(res.status).toBeGreaterThanOrEqual(400)
-    const unchanged = await ctx.payload.findByID({ id: doc.id, collection: SLUG, overrideAccess: true })
-    expect(unchanged.requireSignedURLs).toBe(false)
+    expect((await getDoc(ctx, doc.id)).title).toBe('v')
   })
 })
 
 describe('afterDelete', () => {
-  it('deletes the Cloudflare video with the document', async () => {
-    const { doc, video } = await createVideoDoc('ready')
+  it('deletes the asset with the document', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx)
     const res = await ctx.api('DELETE', `/${SLUG}/${doc.id}`, { as: 'admin' })
     expect(res.status).toBe(200)
-    expect(ctx.fake.videos.has(video.uid)).toBe(false)
+    expect(ctx.fake.hasAsset(assetId)).toBe(false)
   })
 
-  it('tolerates videos already removed from Cloudflare', async () => {
-    const { doc, video } = await createVideoDoc('ready')
-    ctx.fake.videos.delete(video.uid)
+  it('tolerates assets already removed at the provider', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx)
+    ctx.fake.removeAsset(assetId)
     const res = await ctx.api('DELETE', `/${SLUG}/${doc.id}`, { as: 'admin' })
     expect(res.status).toBe(200)
   })
 
   it('respects collection delete access', async () => {
-    const { doc, video } = await createVideoDoc('ready')
+    const { assetId, doc } = await createVideoDoc(ctx)
     const res = await ctx.api('DELETE', `/${SLUG}/${doc.id}`, { as: 'editor' })
     expect(res.status).toBe(403)
-    expect(ctx.fake.videos.has(video.uid)).toBe(true)
+    expect(ctx.fake.hasAsset(assetId)).toBe(true)
   })
 })

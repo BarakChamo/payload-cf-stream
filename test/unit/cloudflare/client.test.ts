@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { BASIC_UPLOAD_MAX_BYTES, CloudflareStreamError, StreamClient } from '../../src/cloudflare/client.js'
-import { decodeTusMetadata } from '../../src/cloudflare/tus.js'
+import { BASIC_UPLOAD_MAX_BYTES, CloudflareStreamError, StreamClient } from '../../../src/providers/cloudflare/client.js'
+import { decodeTusMetadata } from '../../../src/providers/cloudflare/tus.js'
 
 type Call = { body?: BodyInit | null; headers: Record<string, string>; method: string; url: string }
 

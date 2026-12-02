@@ -88,14 +88,14 @@ export class CloudflareStreamProvider implements VideoProvider {
       remove: async (ref, type) => this.client.deleteDownload(requireAssetId(ref), type),
     }
 
-    const secret = this.options.webhook.secret
-    if (secret) {
+    if (this.options.webhook.secret) {
       this.webhook = {
         handle: async ({ headers, rawBody }) => {
           const verification = verifyWebhookSignature({
             header: headers.get(WEBHOOK_SIGNATURE_HEADER),
             rawBody,
-            secret,
+            // Read on every call, so the secret can be rotated at runtime.
+            secret: this.options.webhook.secret ?? '',
             toleranceSeconds: this.options.webhook.toleranceSeconds,
           })
           if (!verification.ok) {

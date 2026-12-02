@@ -1,8 +1,8 @@
 import { getPayload } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 
-import { getCFStream } from '../../src/index.js'
-import { setupTestPayload, type TestContext, waitFor } from '../helpers/payload.js'
+import { getVideo } from '../../src/index.js'
+import { setupTestPayload, SLUG, type TestContext, waitFor } from '../helpers/payload.js'
 
 // The documented webhook-free setup: just `syncPendingTask.cron` (the plugin adds the schedule and the
 // jobs.autoRun entry). Every second here to keep the test fast.
@@ -19,11 +19,11 @@ afterAll(async () => {
 })
 
 it('settles processing videos on schedule without webhooks or manual syncs', async () => {
-  const upload = await getCFStream(ctx.payload).createUpload({ filename: 'a.mp4', size: 10 })
-  ctx.fake.setState(upload.uid, 'ready')
+  const upload = await getVideo(ctx.payload).createUpload({ filename: 'a.mp4', size: 10 })
+  ctx.fake.setStatus(ctx.fake.simulateUpload(upload.upload.ref).assetId, 'ready')
   const doc = await waitFor(
     async () => {
-      const d = (await ctx.payload.findByID({ id: upload.id, collection: 'cf-stream-videos', overrideAccess: true })) as any
+      const d = (await ctx.payload.findByID({ id: upload.id, collection: SLUG, overrideAccess: true })) as any
       return d.readyToStream ? d : null
     },
     { interval: 250, timeout: 20_000 },

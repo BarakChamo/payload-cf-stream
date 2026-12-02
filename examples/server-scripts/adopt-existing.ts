@@ -7,12 +7,12 @@
  */
 import config from '@payload-config'
 import { getPayload } from 'payload'
-import { getCFStream } from 'payload-cf-stream'
+import { getVideo } from 'payload-video-streaming'
 
 const creator = process.argv[2]
 const payload = await getPayload({ config })
 
-const { created, skipped } = await getCFStream(payload).adoptExisting({ creator })
+const { created, skipped } = await getVideo(payload).adoptExisting({ creator })
 payload.logger.info(`Adopted ${created} video(s); ${skipped} already tracked.`)
 
 await payload.destroy()
