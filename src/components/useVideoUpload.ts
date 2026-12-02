@@ -73,7 +73,8 @@ export const useVideoUpload = (api: PluginApi) => {
             })
             pausableRef.current = { pause: () => void tus.abort(), resume: () => tus.start() }
             cancelRef.current = () => {
-              void tus.abort(true)
+              // Ask the server to discard the partial upload; not every tus server supports termination.
+              tus.abort(true).catch(() => undefined)
               reject(new Error('Upload cancelled'))
             }
             tus.start()
