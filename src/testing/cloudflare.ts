@@ -349,13 +349,14 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
       return
     }
     const delay = this.options.processingDelayMs
+    // Each automatic step only runs if nothing (e.g. a test's setState) moved the video meanwhile.
     this.schedule(() => {
-      if (!this.videos.has(video.uid)) {
+      if (!this.videos.has(video.uid) || video.status?.state !== 'queued') {
         return
       }
       video.status = { pctComplete: '50.000000', state: 'inprogress' }
       this.schedule(() => {
-        if (!this.videos.has(video.uid)) {
+        if (!this.videos.has(video.uid) || video.status?.state !== 'inprogress') {
           return
         }
         this.markReady(video)
