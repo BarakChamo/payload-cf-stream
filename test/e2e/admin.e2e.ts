@@ -10,6 +10,10 @@ const LIST = '/admin/collections/videos'
 const real = process.env.E2E_REAL_PROVIDER === '1'
 const provider = process.env.VIDEO_PROVIDER || 'cloudflare'
 const READY_TIMEOUT = real ? 480_000 : 30_000
+/** Bunny manages downloads and signing per library, names AI caption tracks `<lang>-auto` and has no DASH. */
+const bunny = provider === 'bunny'
+/** Where the fake's tus server takes uploads. */
+const TUS_ROUTE = bunny ? '**/tusupload/**' : '**/tus/**'
 
 const login = async (page: Page) => {
   await page.goto('/admin')
@@ -47,7 +51,7 @@ const getDoc = async (page: Page, id: number | string): Promise<Doc & Record<str
 const holdTusUploads = async (page: Page) => {
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
-  await page.route('**/tus/**', async (route) => {
+  await page.route(TUS_ROUTE, async (route) => {
     if (route.request().method() === 'PATCH') {
       await gate
     }
@@ -100,11 +104,16 @@ test.describe('Video admin UI', () => {
     await expect(captions.locator('code', { hasText: /^en$/ })).toBeVisible({ timeout: 30_000 })
 
     // Downloads
-    const downloads = page.getByTestId('video-downloads')
-    await downloads.getByTestId('video-enable-default').click()
-    await expect(downloads.getByTestId('video-download-default')).toBeVisible()
-    if (!real) {
-      await expect(downloads.getByTestId('video-download-default')).toHaveText(/ready/, { timeout: 15_000 })
+    if (bunny) {
+      await expect(page.getByText('Downloads are managed in your Bunny Stream library settings.')).toBeVisible()
+      await expect(page.getByTestId('video-downloads')).toHaveCount(0)
+    } else {
+      const downloads = page.getByTestId('video-downloads')
+      await downloads.getByTestId('video-enable-default').click()
+      await expect(downloads.getByTestId('video-download-default')).toBeVisible()
+      if (!real) {
+        await expect(downloads.getByTestId('video-download-default')).toHaveText(/ready/, { timeout: 15_000 })
+      }
     }
 
     // The list shows a thumbnail for ready videos
@@ -189,9 +198,16 @@ test.describe('Video admin UI', () => {
       await page.waitForTimeout(4000)
       await expect(alert).toContainText(/audio/i)
     } else {
-      await expect(row('es')).toContainText('(AI)', { timeout: 30_000 })
-      await row('es').getByRole('button', { name: 'Delete' }).click()
+      const aiTrack = bunny ? 'es-auto' : 'es'
+      await expect(row(aiTrack)).toContainText('(AI)', { timeout: 30_000 })
+      if (bunny) {
+        await expect(row(aiTrack)).toContainText('ready', { timeout: 30_000 })
+      }
+      await row(aiTrack).getByRole('button', { name: 'Delete' }).click()
       await expect(captions.getByText('No captions yet.')).toBeVisible({ timeout: 30_000 })
+    }
+    if (bunny) {
+      return // downloads are a library setting (covered in the first test)
     }
 
     // Cloudflare can't create audio downloads for the audio-less real sample, so use MP4 there.
@@ -212,11 +228,18 @@ test.describe('Video admin UI', () => {
     const fail = (message: string) => (route: import('@playwright/test').Route) =>
       route.fulfill({ body: JSON.stringify({ errors: [{ message }] }), contentType: 'application/json', status: 502 })
     await page.route('**/captions/*/generate', fail('Missing Audio: The video must contain audio'))
+    const captions = page.getByTestId('video-captions')
+    if (bunny) {
+      await captions.getByRole('button', { name: 'Generate with AI' }).click()
+      await expect(captions.getByRole('alert')).toContainText('Missing Audio')
+      await page.waitForTimeout(4000)
+      await expect(captions.getByRole('alert')).toContainText('Missing Audio')
+      return // no per-video downloads
+    }
     await page.route('**/downloads', (route) =>
       route.request().method() === 'POST' ? fail('Downloads are not available')(route) : route.continue(),
     )
 
-    const captions = page.getByTestId('video-captions')
     await captions.getByRole('button', { name: 'Generate with AI' }).click()
     await expect(captions.getByRole('alert')).toContainText('Missing Audio')
     const downloads = page.getByTestId('video-downloads')
@@ -229,7 +252,19 @@ test.describe('Video admin UI', () => {
     await expect(downloads.getByRole('alert')).toContainText('Downloads are not available')
   })
 
+  test('library-wide signing is shown read-only', async ({ page }) => {
+    test.skip(!bunny, 'Bunny only: signing is a library setting')
+    const doc = await openReadyVideo(page, 'e2e library signing')
+    await expect(page.getByTestId('video-library-signing')).toContainText('library-wide setting in Bunny Stream')
+    await expect(page.locator('input[name="signedPlayback"], #field-signedPlayback').first()).toBeDisabled()
+    await expect(page.getByTestId('video-player')).toHaveAttribute('src', new RegExp(`/embed/\\d+/${doc.assetId}\\?autoplay=false`))
+    // Allowed origins are a library setting too, and the poster is chosen at upload.
+    await expect(page.locator('#field-allowedOrigins')).toHaveCount(0)
+    await expect(page.locator('#field-thumbnailTime')).toHaveCount(0)
+  })
+
   test('private videos play through a signed token', async ({ page }) => {
+    test.skip(bunny, 'signing is per library on Bunny (see the test above and test/int/bunny)')
     const doc = await openReadyVideo(page, 'e2e signed')
     const player = page.getByTestId('video-player')
     await expect(player).toHaveAttribute('src', new RegExp(`/${doc.assetId}/iframe`))
@@ -258,7 +293,7 @@ test.describe('Video admin UI', () => {
   })
 
   test('resumable uploads can be paused and resumed', async ({ page }) => {
-    test.skip(real || provider !== 'cloudflare', 'intercepts the fake tus endpoint')
+    test.skip(real, 'intercepts the fake tus endpoint')
     const release = await holdTusUploads(page)
     await page.goto(`${LIST}/create`)
     await page.getByTestId('video-file-input').setInputFiles(LARGE)
@@ -273,7 +308,7 @@ test.describe('Video admin UI', () => {
   })
 
   test('cancelling an upload returns to the dropzone', async ({ page }) => {
-    test.skip(real || provider !== 'cloudflare', 'intercepts the fake tus endpoint')
+    test.skip(real, 'intercepts the fake tus endpoint')
     const release = await holdTusUploads(page)
     await page.goto(`${LIST}/create`)
     await page.getByTestId('video-file-input').setInputFiles(LARGE)
@@ -295,7 +330,7 @@ test.describe('Video admin UI', () => {
       video: { playback: { urls: { hls: string; iframe: string } } }
     }
     expect(read.video.playback.urls.iframe).toContain(doc.assetId)
-    expect(read.video.playback.urls.hls).toMatch(/manifest\/video\.m3u8$/)
+    expect(read.video.playback.urls.hls).toMatch(bunny ? /\/playlist\.m3u8$/ : /manifest\/video\.m3u8$/)
 
     await page.goto(`/admin/collections/posts/${post.id}`)
     await expect(page.getByText('e2e referenced video').first()).toBeVisible({ timeout: 60_000 })
