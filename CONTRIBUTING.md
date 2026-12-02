@@ -8,10 +8,12 @@ You need Node 22.23+, 24.22+ or 26.13+, and [Bun](https://bun.sh) for installs (
 
 ```bash
 bun install
-npm run dev          # admin at http://payload-cf-stream.localhost/admin, against the fake Stream server
+npm run dev          # admin at http://payload-video-streaming.localhost/admin, against the fake provider
 ```
 
-You don't need a Cloudflare account, Docker or a database server. The dev app and the tests use SQLite, an in-memory MongoDB, an embedded Postgres and a built-in fake of the Stream API. See [Local development](./README.md#local-development-no-containers-no-cloudflare-account) for details.
+Use Bun only to install dependencies (`bun install`, `bun add`); run everything else with Node and the npm scripts (Vitest, Playwright, tsx).
+
+You don't need a provider account, Docker or a database server. The dev app and the tests use SQLite, an in-memory MongoDB, an embedded Postgres and built-in fakes of the provider APIs. See [Local development](./README.md#local-development-no-containers-no-provider-account) for details.
 
 ## Before you open a pull request
 
@@ -20,20 +22,25 @@ npm run typecheck
 npm run lint
 npm run test:unit
 npm run test:int                     # TEST_DB=mongodb or TEST_DB=postgres to try other databases
+npm run build && npm run check:dist  # if you changed dependencies or imports
 npm run test:e2e                     # if you changed anything in src/components
 npm run test:payload3                # if you touched anything version-sensitive
 ```
 
-CI runs all of these on Payload 3 and Payload 4 across SQLite, MongoDB and Postgres, and every check must pass before a pull request can merge. [TESTING.md](./TESTING.md) explains what each suite covers.
+CI runs all of these on Payload 3 and Payload 4 across SQLite, MongoDB and Postgres for every provider, and every check must pass before a pull request can merge. [TESTING.md](./TESTING.md) explains what each suite covers.
 
-The live Cloudflare suite (`npm run test:live`) uploads real videos and needs credentials in `.env` (see `.env.example`). It cleans up after itself. Contributors don't need to run it. Maintainers run it before releases.
+The live provider suite (`npm run test:live`) uploads real videos and needs credentials in `.env` (see `.env.example`). It cleans up after itself. Contributors don't need to run it. Maintainers run it before releases.
 
 ## Guidelines
 
 - **Support both Payload versions.** Code goes through the small compatibility helpers in `src/utils` wherever Payload 3 and 4 differ. Never import from `next/*` in the components; use `@payloadcms/ui`.
-- **Add tests with every change.** Unit tests cover pure modules, integration tests cover anything that touches Payload, and E2E tests cover admin UI behaviour. If you add a Cloudflare API call, also teach the fake server (`src/testing/fakeStream.ts`) to handle it.
+- **Add tests with every change.** Unit tests cover pure modules, integration tests cover anything that touches Payload, and E2E tests cover admin UI behaviour. If you add a provider API call, also teach that provider's fake (`src/testing/<provider>.ts`, e.g. `src/testing/cloudflare.ts`) to handle it. Provider-neutral behaviour is tested in `test/int`; provider-specific behaviour in `test/int/<provider>` and `test/unit/<provider>`.
 - **Update the docs.** New options go in the README options table, and user-visible changes get a line under "Unreleased" in [CHANGELOG.md](./CHANGELOG.md).
-- **Keep dependencies light.** The plugin talks to Cloudflare with `fetch`, so please don't add a Cloudflare SDK.
+- **Keep the core provider-neutral.** The core (`src/core`, `src/service.ts`, `src/collection.ts`, `src/endpoints`) never imports a provider. Provider code lives in `src/providers/<provider>` and is reached only through the `VideoProvider` interface and its `capabilities`.
+- **Dependency policy: REST at runtime, SDKs for types only.**
+  - Providers are called through their REST APIs with `fetch`. No provider SDK is a dependency or a peer dependency; `tus-js-client` stays the only runtime dependency, and the browser uploader imports it lazily.
+  - Provider SDKs (`cloudflare`, later `@mux/ts`) may be `devDependencies`, used only with `import type` (see `src/providers/cloudflare/sdk-compat.ts`). An ESLint `no-restricted-imports` rule rejects runtime imports in `src/`, and public types stay the plugin's own.
+  - `npm run check:dist` (after `npm run build`, also in CI) fails if any file in `dist/` references a dev-only provider package, or if the unpacked size from `npm pack --dry-run` grows past the budget in `scripts/check-dist.ts`. Raise the budget only on purpose. New provider SDKs go in `DEV_ONLY_PROVIDER_PACKAGES` there and in `eslint.config.js`.
 
 ## Releasing (maintainers)
 
@@ -43,7 +50,7 @@ Releases run entirely on GitHub Actions. Nobody publishes from their own machine
 2. In the repository's **Actions** tab, run **Prepare release** and choose a bump: `patch`, `minor`, `major`, or a `pre*` bump with an identifier such as `beta`. You can also give an exact version. The workflow bumps `package.json`, moves the "Unreleased" entries under the new version, opens a `Release vX.Y.Z` pull request and starts CI on it.
 3. Review the pull request. Edit `CHANGELOG.md` on the branch if the notes need work.
 4. Merge it once CI passes. The **Release** workflow then:
-   - publishes the package to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), with no token and with a provenance statement. Prereleases go to the dist-tag named by their identifier, e.g. `npm install payload-cf-stream@beta`.
+   - publishes the package to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), with no token and with a provenance statement. Prereleases go to the dist-tag named by their identifier, e.g. `npm install payload-video-streaming@beta`.
    - tags `vX.Y.Z`.
    - creates the GitHub release, using the changelog section as notes and attaching the package tarball.
 
