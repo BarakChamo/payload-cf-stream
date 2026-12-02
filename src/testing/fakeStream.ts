@@ -1,6 +1,9 @@
 import { generateKeyPairSync, randomBytes, verify, type KeyObject } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+
+import nodePath from 'node:path'
 
 import type {
   StreamCaption,
@@ -22,6 +25,12 @@ export type FakeStreamOptions = {
   enforceTusChunkMultiple?: boolean
   /** Port to listen on. Default: random free port. */
   port?: number
+  /**
+   * Directory with a real HLS rendition (master playlist `video.m3u8` plus its media playlist and
+   * segments, e.g. this package's `test/fixtures/hls`) to serve for every ready video, so real players
+   * such as hls.js can load and play media. Default: a minimal stub manifest.
+   */
+  hlsFixtureDir?: string
   /** Delay before a processed video becomes ready, in ms. Default 300. */
   processingDelayMs?: number
   /**
@@ -88,7 +97,8 @@ export class FakeStream {
   webhook: { notificationUrl: string; secret: string } | null = null
   private baseUrl = ''
   private readonly keys = new Map<string, KeyObject>()
-  private readonly options: Required<Omit<FakeStreamOptions, 'accountId' | 'apiToken' | 'port' | 'publicUrl'>> & {
+  private readonly options: Required<Omit<FakeStreamOptions, 'accountId' | 'apiToken' | 'hlsFixtureDir' | 'port' | 'publicUrl'>> & {
+    hlsFixtureDir?: string
     port: number
     publicUrl?: string
   }
@@ -101,6 +111,7 @@ export class FakeStream {
     this.options = {
       autoProcess: options.autoProcess ?? true,
       enforceTusChunkMultiple: options.enforceTusChunkMultiple ?? true,
+      hlsFixtureDir: options.hlsFixtureDir,
       port: options.port ?? 0,
       processingDelayMs: options.processingDelayMs ?? 300,
       publicUrl: options.publicUrl?.replace(/\/+$/, '') || undefined,
@@ -466,6 +477,19 @@ export class FakeStream {
         return
       }
       const asset = deliveryMatch[2]!
+      const fixtureFile = /^manifest\/([\w-]+\.(?:m3u8|m4s|mp4))$/.exec(asset)?.[1]
+      if (fixtureFile && this.options.hlsFixtureDir) {
+        try {
+          const body = await readFile(nodePath.join(this.options.hlsFixtureDir, fixtureFile))
+          const type = fixtureFile.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : fixtureFile.endsWith('.m4s') ? 'video/iso.segment' : 'video/mp4'
+          res.writeHead(200, { ...CORS, 'content-type': type })
+          res.end(body)
+        } catch {
+          res.writeHead(404, CORS)
+          res.end('Not Found')
+        }
+        return
+      }
       if (asset === 'manifest/video.m3u8') {
         res.writeHead(200, { ...CORS, 'content-type': 'application/vnd.apple.mpegurl' })
         res.end('#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-ENDLIST\n')

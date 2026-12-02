@@ -1,21 +1,21 @@
 # Testing report
 
-Final verification run on 2026-12-01. The real-Cloudflare E2E suite was re-run after the last code change. The live API suite last ran (12/12) just before the final change, which added retries for network failures and is unit-tested. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
+Latest verification run on 2026-12-03, after adding the video block, `payload-cf-stream/react` and bring-your-own players. The offline suites below were re-run in full on both Payload versions. The live and real-Cloudflare suites were last run on 2026-12-01: the new code makes no new Cloudflare API calls (it builds on the existing playback URLs and local token signing), and the frontend E2E tests need the fake server's HLS fixture, so they skip on real Cloudflare. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1.
 `dist/` was deleted before the run, so nothing depended on build output. Every step passed (exit 0).
 
 | Suite | Payload 4.0.0-beta.12 | Payload 3.94.2 |
 | --- | --- | --- |
 | Typecheck (`tsc --noEmit`, strict, includes `examples/`) | ✅ | ✅ |
 | Lint (typescript-eslint) | ✅ | n/a |
-| Unit (Vitest) | ✅ 101/101 | ✅ 101/101 |
-| Integration on SQLite (libsql temp file) | ✅ 77/77 | ✅ 77/77 |
-| Integration on MongoDB (`mongodb-memory-server` replica set) | ✅ 77/77 | ✅ 77/77 |
-| Integration on Postgres (`embedded-postgres`) | ✅ 77/77 | ✅ 77/77 |
-| E2E admin UI (Playwright, fake Stream) | ✅ 12/12 (run twice for stability) | ✅ 12/12 |
+| Unit (Vitest) | ✅ 150/150 | ✅ 150/150 |
+| Integration on SQLite (libsql temp file) | ✅ 84/84 | ✅ 84/84 |
+| Integration on MongoDB (`mongodb-memory-server` replica set) | ✅ 84/84 | ✅ 84/84 |
+| Integration on Postgres (`embedded-postgres`) | ✅ 84/84 | ✅ 84/84 |
+| E2E admin UI and frontend pages (Playwright, fake Stream) | ✅ 17/17 | ✅ 17/17 |
 | E2E admin UI against **real Cloudflare** (`E2E_REAL_CLOUDFLARE=1`) | ✅ 8/8 (4 fake-only tests skipped) | ✅ 4/4 (earlier run, before the extra UI tests) |
 | Live Cloudflare API (`npm run test:live`) | ✅ 12/12 | n/a (no Payload-version-specific code) |
 | Live webhook delivery (`CF_STREAM_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | ✅ 1/1 | n/a |
-| Build (`tsc` declarations + SWC) and `npm pack --dry-run` | ✅ 105 files | n/a |
+| Build (`tsc` declarations + SWC) and `npm pack --dry-run` | ✅ 135 files | n/a |
 
 No database ran in a container. Combined unit and integration coverage of the server code is **91% of statements and 85% of branches** (`src/cloudflare` alone: 96–100% of statements). The admin React components are covered by the E2E suite instead.
 
@@ -31,8 +31,15 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - The admin REST client used by the components (`createPluginApi`): every route, JSON and multipart bodies, error messages.
 - The `payload-cf-stream-fake` CLI: start-up, API, clean shutdown.
 - URL builders, option validation (including the sync cron), `cfStreamOptionsFromEnv`, plugin jobs wiring (task, schedule, `autoRun` merging with arrays and functions), and customer-code discovery.
+- Frontend rendering (`payload-cf-stream/react`):
+  - `getStreamSource` for populated docs, playback responses, missing, private and processing videos.
+  - Iframe URLs, aspect ratios, and block options.
+  - `StreamVideo`, `VideoBlock` and `cfStreamJSXConverters` rendered to HTML, with the default and a custom player.
+  - `useStreamSource` in happy-dom: no request for populated docs, fetching by id, browser-side signing through the playback endpoint, 403 and 404 errors, and refreshing tokens that are about to expire.
+- The video block config, `cfStreamBlockReferences` on the installed Payload version, the `videoBlock` and `collection.access` options, and duration-based token lifetimes (including the 24-hour cap).
 
 **Integration** (`test/int`) boots a real Payload instance through `handleEndpoints`, so routing, auth and access control are all real. It uses the fake Stream server and covers:
+- Video blocks: registration in `config.blocks`, slug references in a blocks field and Lexical, an inline block, and stored defaults. Playback URLs are populated inside blocks and rich text at `depth: 1` (Local API and REST), and signed tokens outlast the video. Real query results are rendered with `VideoBlock` and Lexical's `RichText`.
 - Webhook-free status sync: `syncPending()` (settles processing videos, marks vanished ones `error`, skips ready ones, survives API failures, respects `limit`), `POST /sync-pending` access control, the jobs task queued manually, and the `syncPendingTask.cron` shorthand running on its own schedule via the injected `jobs.autoRun`.
 - `adoptExisting()`: paginated, idempotent, `creator` filter, never deletes Cloudflare videos.
 - Basic and tus uploads, including real `tus-js-client` chunking and browser-style multipart POST.
@@ -52,6 +59,12 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - Access control on every endpoint, with unreadable videos returning 404 rather than 403.
 
 **E2E** (`test/e2e`) uses the dev app in a real browser:
+- The frontend example pages (`examples/frontend`, served under `/examples/…`):
+  - Layout blocks render Cloudflare's player with the editor's settings and caption.
+  - Rich text renders video blocks through `cfStreamJSXConverters`.
+  - The hls.js example player plays real HLS media from the fake server's fixture in a video field, a layout block and rich text, with block settings applied.
+  - A private video without a signing key is signed in the browser through the playback endpoint, for both the iframe and the hls.js player.
+  - Admin block rows show the selected video's label.
 - Upload from the list view, then status polling, the player iframe, the synced sidebar fields, caption upload, MP4 download enablement, the list thumbnail, and delete.
 - Resumable tus upload from the create view.
 - Import from URL.
@@ -93,4 +106,5 @@ After the live and real-Cloudflare E2E runs, the Cloudflare account was checked:
 - Webhook delivery runs only when opted in (`CF_STREAM_LIVE_WEBHOOK_TUNNEL=true`), because an account has a single webhook URL and the test needs `cloudflared`. Quick-tunnel provisioning is rate-limited (HTTP 429), so the test retries with backoff.
 - **AI caption quality** isn't asserted: the fixture audio is a sine tone, so the live test only checks that generation is accepted and finishes (`ready` or `error`).
 - **Live streaming (live inputs)** is out of scope for v1.
+- **Third-party players** other than hls.js (Video.js, Vidstack, Shaka, dash.js) are documented snippets in `examples/players/README.md`, not tested code. They only consume the same `source.hls` / `source.dash` URLs that the hls.js test exercises.
 - The Payload 3 suite runs in a copied workspace (`scripts/test-payload3.sh`) with Payload 3.94.2 installed, rather than through aliasing.

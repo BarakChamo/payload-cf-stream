@@ -1,3 +1,5 @@
+export { cfStreamBlockReferences, cfStreamVideoBlock, DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS } from './blocks.js'
+export type { CFStreamVideoBlockArgs } from './blocks.js'
 export { cfStreamPlugin } from './plugin.js'
 export { cfStreamVideoField } from './fields.js'
 export type { CFStreamVideoFieldArgs } from './fields.js'
@@ -14,4 +16,6 @@ export type {
   CreateUploadResult,
   SyncPendingResult,
 } from './types.js'
+export type { StreamPlayerOptions, StreamSource } from './frontend/source.js'
+export { blockPlayerOptions, getStreamSource, isStreamSourceExpired, streamIframeSrc, streamVideoId } from './frontend/source.js'
 export * from './exports/cloudflare.js'

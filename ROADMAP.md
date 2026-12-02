@@ -18,8 +18,6 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
 | [Extra audio tracks](#extra-audio-tracks) | Editing | M | Dubs and other languages ([#4](https://github.com/BarakChamo/payload-cf-stream/issues/4)) |
 | [Watermark profiles](#watermark-profiles) | Editing | M | Today only a watermark ID can be passed at upload ([#3](https://github.com/BarakChamo/payload-cf-stream/issues/3)) |
-| [Rich-text video block](#rich-text-video-block) | Content | M | One block config works in layout blocks and Lexical on both Payload versions ([#5](https://github.com/BarakChamo/payload-cf-stream/issues/5)) |
-| [React player components](#react-player-components) | Frontend | S–M | Promote `examples/frontend` into an export ([#5](https://github.com/BarakChamo/payload-cf-stream/issues/5)) |
 | [Admin translations](#admin-translations) | Editor experience | S–M | Payload's i18n for the plugin's UI strings |
 | [Localized captions](#localized-captions) | Content | M | Map Payload locales to caption languages |
 | [Stream Live](#stream-live) | Live video | L | Live inputs, recordings, restreaming |
@@ -80,20 +78,6 @@ Manage watermark profiles (image, opacity, padding, scale, position) in the admi
 
 ## Content and frontend
 
-### Rich-text video block
-
-A Lexical feature that embeds a video in rich text, with a picker that shows thumbnails and an option to render the player at that point.
-- **Payload 3 and 4:** both versions' `BlocksFeature` accepts the same block config, and the JSX converters have the same runtime shape, so no per-version adapter should be needed. Details in [#5](https://github.com/BarakChamo/payload-cf-stream/issues/5).
-
-### React player components
-
-Export ready-made components from a new `payload-cf-stream/react` entry point:
-- `<StreamPlayer>`, an iframe player
-- `<StreamHlsPlayer>`, using HLS.js
-- `useSignedPlayback()`, which refreshes signed tokens
-
-These would cover the player options (poster, autoplay, muted, loop, start time). The code exists today as [examples](./examples/frontend/).
-
 ### Localized captions
 
 When Payload localization is on, map each locale to a caption language. That would show which locales are missing captions and generate AI captions for them where Cloudflare supports the language.
@@ -120,3 +104,7 @@ Pick the Cloudflare account per request or per tenant, so one Payload app can se
 
 - **Media Transformations** (resizing and trimming MP4s stored elsewhere) is a separate Cloudflare product from Stream. It would fit a different plugin.
 - **A Cloudflare SDK dependency.** The plugin will keep using plain `fetch`.
+
+## Done
+
+- **Video block and players** ([#5](https://github.com/BarakChamo/payload-cf-stream/issues/5)): `cfStreamVideoBlock()` for layout builders and Lexical, and `payload-cf-stream/react` with `StreamVideo`, `VideoBlock`, `cfStreamJSXConverters` and bring-your-own-player support.

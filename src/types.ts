@@ -1,3 +1,4 @@
+import type { CFStreamVideoBlockArgs } from './blocks.js'
 import type { CollectionConfig, PayloadRequest, TaskConfig } from 'payload'
 
 import type { StreamClient } from './cloudflare/client.js'
@@ -87,6 +88,13 @@ export type CFStreamPluginOptions = {
   apiToken: string
   /** Collection customisation. */
   collection?: {
+    /**
+     * Access control for the videos collection, passed straight to Payload. Unset operations use
+     * Payload's defaults (logged-in users only). For example, to show videos to visitors of a public
+     * site: `{ read: () => true }`. Private videos stay protected by `requireSignedURLs` and
+     * `access.playback`.
+     */
+    access?: CollectionConfig['access']
     /** Admin group label. Default: none. */
     adminGroup?: string
     /** Last chance to modify the generated collection config. */
@@ -119,6 +127,13 @@ export type CFStreamPluginOptions = {
     accessRules?: StreamAccessRule[]
     /** Default signed token lifetime in seconds. Default 3600 (max 86400). */
     expiresIn?: number
+    /**
+     * Extend signed tokens so they outlast the video: a video of `duration` seconds gets at least
+     * `duration × factor + marginSeconds` (still capped at 24 hours), so a token never expires while
+     * someone is watching. An explicit `expiresIn` passed to `getPlayback()` or the playback endpoint
+     * takes precedence. Default `{ factor: 2, marginSeconds: 600 }`; `false` always uses `expiresIn`.
+     */
+    coverDuration?: { factor?: number; marginSeconds?: number } | boolean
     /** Default iframe player options. */
     iframe?: IframeOptions
     /**
@@ -130,6 +145,12 @@ export type CFStreamPluginOptions = {
     /** Default thumbnail options. */
     thumbnail?: ThumbnailOptions
   }
+  /**
+   * Register the video block in `config.blocks`, so blocks fields and Lexical can reference it by
+   * slug (`cfStreamBlockReferences('cfStreamVideo')`, `BlocksFeature({ blocks: ['cfStreamVideo'] })`).
+   * Not needed when you use `cfStreamVideoBlock()` inline. Default false.
+   */
+  videoBlock?: boolean | Omit<CFStreamVideoBlockArgs, 'collectionSlug'>
   /** Self-signing key for signed URLs. Without it, tokens are minted via Cloudflare's /token API. */
   signingKey?: CFStreamSigningKey
   /** Upload defaults. */
@@ -200,6 +221,7 @@ export type ResolvedCFStreamOptions = {
   deleteFromCloudflare: boolean
   playback: {
     accessRules?: StreamAccessRule[]
+    coverDuration: { factor: number; marginSeconds: number } | false
     expiresIn: number
     iframe?: IframeOptions
     populateOnRead: boolean

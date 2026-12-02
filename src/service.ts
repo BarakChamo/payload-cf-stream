@@ -601,6 +601,17 @@ export class CFStreamService {
   // Playback
   // ---------------------------------------------------------------------------
 
+  /**
+   * Default lifetime of a playback token for a video, in seconds: `playback.expiresIn`, extended to
+   * outlast the video when `playback.coverDuration` is on (capped at Cloudflare's 24-hour maximum).
+   */
+  tokenLifetime(doc: Pick<CFStreamVideoDoc, 'duration'>): number {
+    const { coverDuration, expiresIn } = this.options.playback
+    const duration = typeof doc.duration === 'number' && doc.duration > 0 ? doc.duration : 0
+    const covering = coverDuration && duration ? Math.ceil(duration * coverDuration.factor + coverDuration.marginSeconds) : 0
+    return Math.min(Math.max(expiresIn, covering), MAX_TOKEN_TTL_SECONDS)
+  }
+
   /** Creates a signed playback token (self-signed when a signing key is configured). */
   async signToken(
     uid: string,
@@ -673,7 +684,7 @@ export class CFStreamService {
     const { expiresAt, token } = await this.signToken(doc.streamUID, {
       accessRules: opts.accessRules,
       downloadable: opts.downloadable ?? mp4Ready,
-      expiresIn: opts.expiresIn,
+      expiresIn: opts.expiresIn ?? this.tokenLifetime(doc),
     })
     const urls = buildPlaybackUrls(code, token, {
       iframe: this.options.playback.iframe,

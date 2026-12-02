@@ -63,6 +63,8 @@ if (useFake) {
     }
   }
   console.log('[dev] No Cloudflare credentials (or CF_STREAM_FAKE=1) – starting the fake Stream server')
+  // Serve real HLS media so custom players (examples/players) can play in the dev app.
+  env.CF_STREAM_FAKE_HLS_DIR ||= path.join(root, 'test/fixtures/hls')
   children.push(spawn(bin('tsx'), [path.join(root, 'src/bin/fake-stream.ts')], { env, stdio: 'inherit' }))
 } else {
   console.log('[dev] Using the real Cloudflare Stream account from .env')

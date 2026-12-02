@@ -74,6 +74,17 @@ export const resolveOptions = (options: CFStreamPluginOptions): ResolvedCFStream
     }
   }
 
+  const coverDurationOption = options.playback?.coverDuration ?? true
+  const coverDuration =
+    coverDurationOption === false
+      ? false
+      : {
+          factor: (coverDurationOption === true ? undefined : coverDurationOption.factor) ?? 2,
+          marginSeconds: (coverDurationOption === true ? undefined : coverDurationOption.marginSeconds) ?? 600,
+        }
+  if (coverDuration && !(coverDuration.factor >= 1 && coverDuration.marginSeconds >= 0)) {
+    fail('`playback.coverDuration` needs `factor >= 1` and `marginSeconds >= 0`')
+  }
   const accessRules = options.playback?.accessRules
   if (accessRules && accessRules.length > 5) {
     fail('`playback.accessRules` supports at most 5 rules')
@@ -114,6 +125,7 @@ export const resolveOptions = (options: CFStreamPluginOptions): ResolvedCFStream
     fetch: options.fetch,
     playback: {
       accessRules,
+      coverDuration,
       expiresIn,
       iframe: options.playback?.iframe,
       populateOnRead: options.playback?.populateOnRead ?? true,
