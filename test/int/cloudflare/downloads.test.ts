@@ -23,7 +23,10 @@ describe('Cloudflare captions', () => {
     const gen = await ctx.api('POST', `/${SLUG}/${doc.id}/captions/fr/generate`, { as: 'editor' })
     // Cloudflare's `inprogress` is `processing` in the neutral shape.
     expect(((await gen.json()) as any).caption).toMatchObject({ generated: true, status: 'processing' })
-    expect(ctx.fake.videos.get(assetId)!.captions.find((c) => c.language === 'fr')?.status).toBe('inprogress')
+    // The fake finishes generating after a short delay, so on a slow machine it may already be ready.
+    const generated = () => ctx.fake.videos.get(assetId)!.captions.find((c) => c.language === 'fr')?.status
+    expect(['inprogress', 'ready']).toContain(generated())
+    await waitFor(() => generated() === 'ready')
   })
 })
 
