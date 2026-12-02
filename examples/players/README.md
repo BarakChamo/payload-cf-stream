@@ -139,3 +139,83 @@ GET /api/videos/:id/playback
 ### Live playback (RTMPS, SRT, WebRTC)
 
 Live playback isn't supported yet. It needs live video support, which is on the [roadmap](../../ROADMAP.md).
+
+## Mux players
+
+Any HLS player above plays Mux videos from `source.hls`. For signed videos the URLs already carry
+their tokens, one per audience (`?token=` on the stream, the poster and the animated preview), so
+nothing else is needed. Mux also maintains two players of its own.
+
+### Video.js with `@videojs/mux-video`
+
+Mux now recommends Video.js for new web players (`npm install @videojs/react @videojs/mux-video`).
+Pass the signed (or public) stream URL as is. The component names follow
+[Mux's guide](https://www.mux.com/docs/guides/playback-videojs-with-mux); check the
+[Video.js docs](https://videojs.org/docs/framework/react/reference/components/mux-video) for the current props.
+
+```tsx
+'use client'
+import '@videojs/react/video/skin.css'
+import { MuxVideo } from '@videojs/react/media/mux-video'
+import { VideoPlayer, VideoSkin } from '@videojs/react/video'
+
+export const MuxVideoJsPlayer = ({ source, options, title }: VideoPlayerProps) => (
+  <VideoPlayer>
+    <VideoSkin style={{ aspectRatio: '16 / 9', width: '100%' }}>
+      <MuxVideo
+        autoPlay={options.autoplay}
+        crossOrigin="anonymous"
+        loop={options.loop}
+        muted={options.muted || options.autoplay}
+        playsInline
+        poster={source.poster}
+        src={source.hls}
+        title={title}
+      />
+    </VideoSkin>
+  </VideoPlayer>
+)
+```
+
+### Mux Player (`@mux/mux-player-react`)
+
+Mux Player is in maintenance mode, but existing sites still use it. It takes a playback id and one
+token per audience, which you can read back from the source's URLs:
+
+```tsx
+'use client'
+import MuxPlayer from '@mux/mux-player-react'
+
+/** `https://stream.mux.com/{playbackId}.m3u8?token=…` → playback id and token. */
+const muxIds = (source: VideoSource) => {
+  const hls = new URL(source.hls)
+  const poster = new URL(source.poster)
+  const player = new URL(source.iframe)
+  return {
+    playbackId: hls.pathname.slice(1).replace(/\.m3u8$/, ''),
+    tokens: {
+      playback: hls.searchParams.get('token') ?? undefined,
+      storyboard: player.searchParams.get('storyboard-token') ?? undefined,
+      thumbnail: poster.searchParams.get('token') ?? undefined,
+    },
+  }
+}
+
+export const MuxPlayerComponent = ({ source, options, title }: VideoPlayerProps) => {
+  const { playbackId, tokens } = muxIds(source)
+  return (
+    <MuxPlayer
+      autoPlay={options.autoplay ? 'muted' : false}
+      loop={options.loop}
+      metadata={{ video_title: title }}
+      muted={options.muted}
+      playbackId={playbackId}
+      startTime={options.startTime}
+      tokens={tokens}
+    />
+  )
+}
+```
+
+Or leave `player` out: the plugin then uses Mux's hosted iframe player (`player.mux.com`), with the
+tokens and player options already in its URL.
