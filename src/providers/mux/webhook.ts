@@ -100,7 +100,9 @@ export const muxEventRef = (event: MuxWebhookEvent): null | ProviderRef => {
     if (!uploadId) {
       return null
     }
-    return { assetId: str(data.asset_id) ?? null, uploadId }
+    // Without an asset yet, leave `assetId` out so it never masks one the document already has.
+    const assetId = str(data.asset_id)
+    return { ...(assetId ? { assetId } : {}), uploadId }
   }
   if (!type.startsWith('video.asset.') || type === 'video.asset.deleted' || type === 'video.asset.live_stream_completed') {
     return null

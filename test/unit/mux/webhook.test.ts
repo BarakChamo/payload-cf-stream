@@ -70,8 +70,8 @@ const event = (type: string, data: Record<string, unknown>, object?: { id: strin
 describe('muxEventRef', () => {
   it('links upload events by upload id (and asset id once created)', () => {
     expect(muxEventRef(event('video.upload.asset_created', { asset_id: 'a1', id: 'u1', status: 'asset_created' }))).toEqual({ assetId: 'a1', uploadId: 'u1' })
-    expect(muxEventRef(event('video.upload.cancelled', { id: 'u1', status: 'cancelled' }))).toEqual({ assetId: null, uploadId: 'u1' })
-    expect(muxEventRef(event('video.upload.errored', {}, { id: 'u2', type: 'upload' }))).toEqual({ assetId: null, uploadId: 'u2' })
+    expect(muxEventRef(event('video.upload.cancelled', { id: 'u1', status: 'cancelled' }))).toEqual({ uploadId: 'u1' })
+    expect(muxEventRef(event('video.upload.errored', {}, { id: 'u2', type: 'upload' }))).toEqual({ uploadId: 'u2' })
   })
 
   it('links asset events by asset id, and by upload id for documents still waiting on their upload', () => {
