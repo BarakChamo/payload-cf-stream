@@ -7,8 +7,23 @@ Video uploads, playback URLs and access control for **Payload CMS 3 and 4 (beta)
 | Provider | Entry point | Status |
 | --- | --- | --- |
 | [Cloudflare Stream](https://developers.cloudflare.com/stream/) | `payload-video-streaming/cloudflare` | Available |
-| [Mux](https://www.mux.com/) | `payload-video-streaming/mux` | Planned, coming in this release line |
-| [Bunny Stream](https://bunny.net/stream/) | `payload-video-streaming/bunny` | Planned, coming in this release line |
+| [Mux](https://www.mux.com/) | `payload-video-streaming/mux` | Available ([guide](./docs/providers/mux.md)) |
+| [Bunny Stream](https://bunny.net/stream/) | `payload-video-streaming/bunny` | Available ([guide](./docs/providers/bunny.md)) |
+
+What each provider supports. The admin shows only what the document's provider can do, and endpoints for unsupported features answer `501`:
+
+| | Cloudflare Stream | Mux | Bunny Stream |
+| --- | --- | --- | --- |
+| Browser upload | POST (≤200 MB) or tus | resumable chunked PUT | tus, signed by your server |
+| Import by URL, server upload, adopt existing | ✓ | ✓ | ✓ |
+| Encoding progress | ✓ | ✓ (while transcoding) | ✓ |
+| Signed playback | per video | per video (playback ID swap) | library-wide (embed and CDN tokens) |
+| Per-video allowed origins | ✓ | — (environment playback restrictions) | — (library referrers) |
+| Poster time | ✓ | ✓ | at creation only |
+| Captions | upload, AI (12 languages) | upload, AI (22 languages + auto) | upload, AI transcription |
+| Downloads | MP4 and audio, per video | MP4 and audio, per video | MP4 fallback, library-wide |
+| HLS / DASH | ✓ / ✓ | ✓ / — | ✓ / — |
+| Webhooks | ✓ | ✓ | ✓ (signed with the library's Read-Only key) |
 
 A streaming provider is not file storage. It ingests a video, encodes it, and serves it as adaptive HLS (and, on Cloudflare, DASH) with a player, thumbnails, captions and downloads, optionally behind signed tokens. This plugin connects Payload to that workflow, with the same collection, admin UI, block and frontend API for every provider:
 
@@ -52,7 +67,7 @@ A streaming provider is not file storage. It ingests a video, encodes it, and se
 | --- | --- |
 | Payload | `^3.94.0` or `^4.0.0-beta.12` (the same package works for both) |
 | Node | Whatever your Payload version requires (v4: `^24.22.3 \|\| >=26.13.1`) |
-| Cloudflare Stream | An account with **Stream** enabled (paid, billed by storage minutes) and an API token |
+| A provider account | **Cloudflare Stream**: Stream enabled and an API token. **Mux**: an environment and an access token (Mux Video read + write). **Bunny Stream**: a video library and its API key |
 
 ## Install
 
@@ -118,9 +133,45 @@ plugins: [videoPlugin(videoOptionsFromEnv({ cloudflare: { upload: { maxDurationS
    ```
    Set `result.secret` as `CLOUDFLARE_STREAM_WEBHOOK_SECRET`. Cloudflare can't call localhost. That's fine, because the admin UI polls for status during development.
 
+## Mux setup
+
+1. In the Mux dashboard, create an **access token** for your environment with **Mux Video: Read and Write** (add **System: Write** if you want the plugin's setup script to create a signing key).
+2. *Optional, for signed playback:* create a **signing key** (Settings → Signing keys, or `examples/server-scripts/setup-mux.ts`) and keep its id and base64 private key. Without one, signed videos have no playback URLs, because Mux has no API that mints tokens.
+3. *Optional:* add a **webhook** pointing at `https://your-site.com/api/videos/webhook/mux` and keep its signing secret.
+
+```ts
+import { muxVideo } from 'payload-video-streaming/mux'
+
+videoPlugin({ providers: [muxVideo({ tokenId: process.env.MUX_TOKEN_ID!, tokenSecret: process.env.MUX_TOKEN_SECRET! })] })
+```
+
+Details, limits and how signed playback works: [docs/providers/mux.md](./docs/providers/mux.md).
+
+## Bunny Stream setup
+
+1. Create a **video library** (Stream → Add video library). From its **API** page, note the **library ID**, the **API key** and the **CDN hostname** (`vz-….b-cdn.net`).
+2. *Optional, for private videos:* turn on **embed view token authentication** (Security) and/or **CDN token authentication** on the library's pull zone, and pass the keys as `embedTokenKey` / `cdnTokenKey`. On Bunny this applies to the whole library, not per video.
+3. *Optional:* set the library's **webhook URL** to `https://your-site.com/api/videos/webhook/bunny` and pass the library's **Read-Only API key** as `webhook.secret` (Bunny signs webhooks with it).
+
+```ts
+import { bunnyStream } from 'payload-video-streaming/bunny'
+
+videoPlugin({
+  providers: [
+    bunnyStream({
+      libraryId: process.env.BUNNY_STREAM_LIBRARY_ID!,
+      apiKey: process.env.BUNNY_STREAM_API_KEY!,
+      cdnHostname: process.env.BUNNY_STREAM_CDN_HOSTNAME!,
+    }),
+  ],
+})
+```
+
+Details, limits and library-wide settings: [docs/providers/bunny.md](./docs/providers/bunny.md).
+
 ## Environment variables
 
-`videoOptionsFromEnv(overrides?, env?)` reads these. Anything passed in `overrides` wins; `overrides.cloudflare` is merged into the Cloudflare options, and `overrides.providers` replaces the detected providers.
+`videoOptionsFromEnv(overrides?, env?)` reads these and sets up every provider whose required variables are present. Anything passed in `overrides` wins; `overrides.cloudflare`, `overrides.mux` and `overrides.bunny` are merged into each provider's options, and `overrides.providers` replaces the detected providers.
 
 **Core:**
 
@@ -147,7 +198,33 @@ plugins: [videoPlugin(videoOptionsFromEnv({ cloudflare: { upload: { maxDurationS
 | `CLOUDFLARE_STREAM_ALLOWED_ORIGINS` (comma-separated) | `upload.allowedOrigins` |
 | `CLOUDFLARE_STREAM_WATERMARK_UID` | `upload.watermarkUID` |
 
-Mux and Bunny will use their own documented variable names when they ship.
+**Mux** (configured when `MUX_TOKEN_ID` and `MUX_TOKEN_SECRET` are set; Mux's own variable names; `muxOptionsFromEnv()` from `payload-video-streaming/mux`):
+
+| Variable | `muxVideo()` option |
+| --- | --- |
+| `MUX_TOKEN_ID` | `tokenId` (required) |
+| `MUX_TOKEN_SECRET` | `tokenSecret` (required) |
+| `MUX_SIGNING_KEY_ID` + `MUX_SIGNING_KEY_PRIVATE` | `signingKey` |
+| `MUX_WEBHOOK_SECRET` | `webhook.secret` |
+| `MUX_API_BASE_URL` | `apiBaseUrl` |
+| `MUX_UPLOAD_CORS_ORIGIN` | `upload.corsOrigin` |
+| `MUX_VIDEO_QUALITY` (`basic`, `plus`, `premium`) | `upload.videoQuality` |
+| `MUX_UPLOAD_TIMEOUT_SECONDS` | `upload.timeoutSeconds` |
+| `MUX_TEST_ASSETS` (`1`/`true`) | `upload.test` |
+| `MUX_PLAYBACK_RESTRICTION_ID` | `playback.playbackRestrictionId` |
+
+**Bunny Stream** (configured when `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` are set; `bunnyOptionsFromEnv()` from `payload-video-streaming/bunny`):
+
+| Variable | `bunnyStream()` option |
+| --- | --- |
+| `BUNNY_STREAM_LIBRARY_ID` | `libraryId` (required) |
+| `BUNNY_STREAM_API_KEY` | `apiKey` (required) |
+| `BUNNY_STREAM_CDN_HOSTNAME` | `cdnHostname` (required) |
+| `BUNNY_STREAM_TOKEN_KEY` | `embedTokenKey` |
+| `BUNNY_CDN_TOKEN_KEY` | `cdnTokenKey` |
+| `BUNNY_STREAM_WEBHOOK_SECRET` (the library's Read-Only API key) | `webhook.secret` |
+| `BUNNY_STREAM_COLLECTION_ID` | `collectionId` |
+| `BUNNY_STREAM_API_BASE_URL` | `apiBaseUrl` |
 
 ## Options
 
@@ -206,12 +283,47 @@ Mux and Bunny will use their own documented variable names when they ship.
 
 Cloudflare stores the poster position as a fraction of the duration. The plugin's `thumbnailTime` is in seconds, so a poster time chosen before the duration is known is applied as soon as the video is ready.
 
+### `muxVideo()`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `tokenId` / `tokenSecret` | (required) | Access token with Mux Video read + write |
+| `id` / `label` | `mux` / `Mux` | Provider id stored on documents, and its admin label. Set `id` to configure two environments |
+| `signingKey` | (none) | `{ keyId, privateKey }` (base64 PEM as Mux returns it) for signed playback. Tokens are signed per audience (video, poster, animated, storyboard) |
+| `webhook.secret` / `.toleranceSeconds` | (none) / `300` | Turns on `POST /api/videos/webhook/mux` |
+| `upload.chunkSize` | 16 MiB | Browser upload chunk size (rounded to a multiple of 256 KiB) |
+| `upload.corsOrigin` | the uploading browser's origin | `cors_origin` of direct uploads |
+| `upload.videoQuality` / `upload.maxResolutionTier` | Mux's defaults | `basic` / `plus` / `premium`; `1080p` / `1440p` / `2160p` |
+| `upload.timeoutSeconds` | `3600` | How long an unused upload URL stays valid |
+| `upload.test` | `false` | Create free, watermarked test assets that Mux deletes after 24 h |
+| `playback.thumbnail` / `.animated` | (none) | Poster and animated preview options (inside the token for signed videos) |
+| `playback.playbackRestrictionId` | (none) | Referrer / user-agent restriction added to every signed token |
+| `delivery` | Mux's hosts | `{ stream, image, player }` base URLs, e.g. for a custom domain |
+| `apiBaseUrl`, `fetch` | Mux's API, global `fetch` | Overrides for proxies and tests |
+
+### `bunnyStream()`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `libraryId` / `apiKey` / `cdnHostname` | (required) | The video library, its API key and its CDN hostname (or a full base URL for a custom hostname) |
+| `id` / `label` | `bunny` / `Bunny Stream` | Provider id stored on documents, and its admin label. Set `id` to configure two libraries |
+| `embedTokenKey` | (none) | Set when the library uses embed view token authentication: iframe URLs are signed |
+| `cdnTokenKey` | (none) | Set when the pull zone uses CDN token authentication: HLS, images and MP4 URLs are signed (directory tokens, so segments inherit them) |
+| `webhook.secret` / `.toleranceSeconds` | (none) / `21600` | The library's Read-Only API key; turns on `POST /api/videos/webhook/bunny`. Events older than the tolerance are ignored |
+| `collectionId` | (none) | Put new videos in this Bunny collection |
+| `upload.tusChunkSize` / `.tusSignatureTtlSeconds` | none / `86400` | tus chunk size; how long the browser's upload signature stays valid (min 3600) |
+| `playback.iframe` | (none) | Default iframe options. `autoplay` is always sent, because Bunny's player autoplays otherwise |
+| `playback.tokenCountries` | (none) | Lock signed CDN URLs to these countries |
+| `apiBaseUrl`, `embedBaseUrl`, `fetch` | Bunny's hosts, global `fetch` | Overrides for proxies and tests |
+
+On Bunny, signed playback and MP4 downloads are library settings, so the admin shows them read-only, and the poster time can only be set when the video is created.
+
 ### Several providers
 
 ```ts
 videoPlugin({
-  providers: [cloudflareStream({ … }), cloudflareStream({ id: 'cloudflare-eu', label: 'Cloudflare (EU account)', … })],
-  defaultProvider: 'cloudflare',
+  providers: [cloudflareStream({ … }), muxVideo({ … }), bunnyStream({ … })],
+  defaultProvider: 'mux',
 })
 ```
 
@@ -245,13 +357,15 @@ videoPlugin({ providers, syncPendingTask: { autoRun: false, cron: '*/5 * * * *',
 
 Every provider's states map to five neutral statuses:
 
-| Status | Meaning | Cloudflare |
-| --- | --- | --- |
-| `waiting` | Waiting for the upload | `pendingupload` |
-| `queued` | Received or being fetched, waiting to be processed | `queued`, `downloading` |
-| `processing` | Encoding; `progress` holds a percentage when the provider reports one | `inprogress`, `live-inprogress` |
-| `ready` | Playable | `ready` |
-| `error` | Processing failed (see the document's `error`) | `error` |
+| Status | Meaning | Cloudflare | Mux | Bunny (API status) |
+| --- | --- | --- | --- | --- |
+| `waiting` | Waiting for the upload | `pendingupload` | upload `waiting` | 0 Created |
+| `queued` | Received or being fetched, waiting to be processed | `queued`, `downloading` | asset `preparing` before transcoding | 1 Uploaded |
+| `processing` | Encoding; `progress` holds a percentage when the provider reports one | `inprogress`, `live-inprogress` | asset `preparing` (transcoding) | 2 Processing, 3 Transcoding, 7/8 JIT |
+| `ready` | Playable | `ready` | asset `ready` | 4 Finished |
+| `error` | Processing failed (see the document's `error`) | `error` | asset `errored`; upload `errored`, `timed_out` or `cancelled` | 5 Error, 6 Upload failed |
+
+Bunny's webhooks use different numbers for the same states; the plugin treats every Bunny webhook as "fetch the current state", so retries and out-of-order deliveries can't move a document backwards.
 
 ### Regions and data localization (Cloudflare)
 
@@ -396,8 +510,10 @@ Other exports: `ClientVideo`, `VideoIframe`, `VideoFrame`, `VideoPlaceholder`, `
 
 When `signedPlayback` is on:
 
-- With **local signing** (Cloudflare: a `signingKey`), `playback` contains freshly signed URLs on every read, as long as the reader passes `access.playback`.
-- Without it, reads return `urls: null`. `Video` and `useVideoSource` then call the playback endpoint, which can use the provider's signing API (Cloudflare's rate-limited `/token`). You can also call it yourself:
+- With **local signing**, `playback` contains freshly signed URLs on every read, as long as the reader passes `access.playback`. Local signing means a `signingKey` on Cloudflare and Mux (Mux signs one token per audience: video, poster, animated preview, storyboard), and the token keys on Bunny.
+- Without it, reads return `urls: null`. `Video` and `useVideoSource` then call the playback endpoint, which can use the provider's signing API (Cloudflare's rate-limited `/token`; Mux and Bunny have none, so configure their keys). You can also call it yourself:
+
+On **Bunny**, signing is a library setting: when the library uses token authentication every video is signed, and the document's `signedPlayback` shows that read-only. On **Mux**, switching a video between public and signed replaces its playback ID, so old public URLs stop working.
 
 ```ts
 const res = await fetch(`/api/videos/${id}/playback?expiresIn=600`, { credentials: 'include' })
@@ -437,8 +553,8 @@ Provider API failures return `502` (or the provider's `404`/`429`) with `{ error
 | `upload.protocol` | Fields | What to do |
 | --- | --- | --- |
 | `post` | `url`, `fieldName?` | One multipart POST of the file (field `fieldName`, default `file`). Cloudflare, files ≤ `directUploadMaxBytes` |
-| `tus` | `uploadUrl?` or `endpoint?`, `headers?`, `metadata?`, `chunkSize?` | Resumable tus upload. Cloudflare, larger files (an existing upload at `uploadUrl`) |
-| `put-chunked` | `url`, `chunkSize`, `headers?` | Sequential PUTs with `Content-Range` headers (`ChunkedUpload` does this) |
+| `tus` | `uploadUrl?` or `endpoint?`, `headers?`, `metadata?`, `chunkSize?` | Resumable tus upload. Cloudflare, larger files (an existing upload at `uploadUrl`); Bunny, every upload (`endpoint` plus the signed `headers` and `metadata`) |
+| `put-chunked` | `url`, `chunkSize`, `headers?` | Sequential PUTs with `Content-Range` headers (`ChunkedUpload` does this). Mux |
 
 In React, `useVideoUpload(api)` handles all three, with pause, resume and cancel:
 
@@ -495,7 +611,7 @@ npm run dev:direct   # same, without portless: http://localhost:3000/admin
 - `PORTLESS=0 npm run dev` (or `npm run dev:direct`) skips portless.
 - The E2E suite doesn't use portless. It picks free ports and its own Next.js build directory, so it can run while `npm run dev` is up.
 
-`npm run dev` starts the Next.js dev app on a **SQLite file**. `VIDEO_PROVIDER` picks the provider (default `cloudflare`). If `.env` has no credentials for it, or you set `VIDEO_FAKE=1`, it also starts the **fake provider**, an in-memory emulator of the provider's API, upload endpoints and delivery. Put real credentials in `.env` (see `.env.example`) to develop against the real service.
+`npm run dev` starts the Next.js dev app on a **SQLite file**. `VIDEO_PROVIDER` picks the provider: `cloudflare` (default), `mux` or `bunny`. If `.env` has no credentials for it, or you set `VIDEO_FAKE=1`, it also starts the **fake provider**, an in-memory emulator of the provider's API, upload endpoints and delivery. Put real credentials in `.env` (see `.env.example`) to develop against the real service.
 
 Use the fake in your own app or tests:
 
@@ -508,17 +624,17 @@ videoPlugin({ providers: [cloudflareStream(fake.providerOptions)] })
 // fake.setStatus(assetId, 'ready'), fake.buildWebhook(assetId, secret), fake.requests, await fake.stop()
 ```
 
-Every fake has the same `FakeProviderServer` shape (`providerOptions`, `addAsset`, `setStatus`, `simulateUpload`, `buildWebhook`, `localSigningOptions`, `requests`, `stop`…), and `startFake('cloudflare')` picks one by id. You can also run one standalone: `npx payload-video-streaming-fake --provider cloudflare --port 4870` (or `npx payload-video-streaming fake …`). It prints the options to pass to the provider factory. Behind a proxy, pass the public URL it should hand out with `--public-url`.
+Every fake has the same `FakeProviderServer` shape (`providerOptions`, `addAsset`, `setStatus`, `simulateUpload`, `buildWebhook`, `localSigningOptions`, `requests`, `stop`…), and `startFake('cloudflare' | 'mux' | 'bunny')` picks one by id. All three can serve real HLS media (`hlsFixtureDir`) so custom players can be tested against them. You can also run one standalone: `npx payload-video-streaming-fake --provider mux --port 4870` (or `npx payload-video-streaming fake …`). It prints the options to pass to the provider factory. Behind a proxy, pass the public URL it should hand out with `--public-url`.
 
 ## Testing
 
 ```bash
 npm run test:unit                    # pure modules (client, signing, webhooks, URLs, options, registry)
-npm run test:int                     # real Payload + fake provider; TEST_DB=sqlite|mongodb|postgres, TEST_PROVIDER=cloudflare
-npm run test:e2e                     # Playwright admin UI against the fake (E2E_REAL_PROVIDER=1 for the real account)
-npm run test:live                    # real Cloudflare API (needs .env); cleans up after itself
-npm run test:payload3                # the whole suite against Payload 3
-npm run cleanup:live                 # delete any leftover live-test videos
+npm run test:int                     # real Payload + fake provider; TEST_DB=sqlite|mongodb|postgres, TEST_PROVIDER=cloudflare|mux|bunny
+npm run test:e2e                     # Playwright admin UI and frontend against the fake; VIDEO_PROVIDER=cloudflare|mux|bunny
+npm run test:live                    # real provider APIs, each only when its credentials are in .env; cleans up after itself
+npm run test:payload3                # the whole suite against Payload 3 (honours TEST_PROVIDER / VIDEO_PROVIDER)
+npm run cleanup:live                 # delete leftover live-test videos (cleanup:live:mux, cleanup:live:bunny for the others)
 ```
 
 MongoDB (`mongodb-memory-server`) and Postgres (`embedded-postgres`) run as local processes, so no Docker is needed. See [TESTING.md](./TESTING.md).
@@ -529,6 +645,9 @@ MongoDB (`mongodb-memory-server`) and Postgres (`embedded-postgres`) run as loca
 - Cloudflare: `maxDurationSeconds` reserves storage minutes until an upload completes or its URL expires.
 - Cloudflare allows **one webhook URL per account**. If several environments share an account, use separate accounts or rely on the sync-pending job.
 - Cloudflare's `/token` API is rate-limited. Configure a `signingKey` for production traffic.
+- Mux fetches uploaded caption files from a URL, so the plugin serves them at a signed, one-hour URL (`GET /api/videos/caption-source/…`). Mux must be able to reach your server, so this doesn't work from localhost.
+- Mux: an asset only exists once the upload finishes, so a video's `assetId` is empty until then (the document links to the upload by `uploadId`).
+- Bunny: there's no file-replace API, so "Replace video" creates a new Bunny video and deletes the old one once the new one is ready (as on the other providers).
 - Replacing a video keeps the original until the replacement is ready, so a cancelled upload never loses the original.
 
 ## Contributing

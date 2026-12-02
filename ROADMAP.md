@@ -6,13 +6,14 @@ Sizes are rough: **S** is about a day, **M** a few days, **L** a week or more. E
 
 ## Providers
 
-The plugin now has a provider-neutral core with Cloudflare Stream as its first provider. Next, in this release line (see [the plan](./docs/plans/multi-provider.md)):
+Cloudflare Stream, Mux and Bunny Stream are supported (see the README's feature table and [docs/providers](./docs/providers)). Items below were first written for Cloudflare; each one notes where Mux and Bunny differ, and work on any of them covers every provider that supports the feature:
 
-- **Mux** (`payload-video-streaming/mux`): planned.
-- **Bunny Stream** (`payload-video-streaming/bunny`): planned.
-- **Several providers polish and 1.0**: per-provider docs and a feature matrix.
-
-The Cloudflare-specific items below will be revisited per provider as Mux and Bunny land.
+- **Watermarks:** Cloudflare watermark profiles, Mux `overlay_settings` per asset, Bunny library-wide watermark settings.
+- **Extra audio tracks:** Cloudflare audio tracks API, Mux audio `tracks`, Bunny library-level multi-audio.
+- **Clipping:** Cloudflare `/stream/clip`, Mux clips from `mux://assets/{id}` with start/end times; Bunny has none.
+- **Viewing stats:** Cloudflare GraphQL analytics, Bunny statistics endpoints, Mux Data (client-side).
+- **Live video:** Cloudflare Stream Live, Mux live streams, Bunny live — to be planned for all three together.
+- **Provider verification:** run each provider's opt-in live suite with real accounts and confirm the behaviours listed as unverified in its guide.
 
 The Cloudflare details below were checked against the [Stream docs](https://developers.cloudflare.com/stream/) and [API reference](https://developers.cloudflare.com/api/resources/stream/) in December 2026. Re-check them when work starts, because the API changes.
 
@@ -30,7 +31,7 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | [Watermark profiles](#watermark-profiles) | Editing | M | Today only a watermark ID can be passed at upload ([#3](https://github.com/BarakChamo/payload-video-streaming/issues/3)) |
 | [Admin translations](#admin-translations) | Editor experience | S–M | Payload's i18n for the plugin's UI strings |
 | [Localized captions](#localized-captions) | Content | M | Map Payload locales to caption languages |
-| [Stream Live](#stream-live) | Live video | L | Live inputs, recordings, restreaming |
+| [Live video](#stream-live) | Live video | L | Live inputs, recordings, restreaming, across all three providers |
 | [Multi-tenant provider selection](#multi-tenant-provider-selection) | Platform | M | Several accounts can be configured already; this picks one per tenant |
 
 ## Editor experience
@@ -119,3 +120,4 @@ Several providers (including two Cloudflare accounts, with different `id`s) can 
 
 - **Video block and players** ([#5](https://github.com/BarakChamo/payload-video-streaming/issues/5)): `videoBlock()` for layout builders and Lexical, and `payload-video-streaming/react` with `Video`, `VideoBlock`, `videoJSXConverters` and bring-your-own-player support.
 - **Provider-neutral core** (`payload-video-streaming`): the `VideoProvider` interface, Cloudflare Stream as `cloudflareStream()`, per-provider webhooks, and a migration from `payload-cf-stream`.
+- **Mux** (`muxVideo()`) and **Bunny Stream** (`bunnyStream()`) providers, with fakes, the full test matrix and setup guides ([plan](./docs/plans/multi-provider.md)).

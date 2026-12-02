@@ -5,11 +5,11 @@
 ```bash
 npm run test:unit                          # pure modules, no Payload
 TEST_DB=sqlite npm run test:int            # real Payload + a fake provider; sqlite | mongodb | postgres
-TEST_PROVIDER=cloudflare npm run test:int  # which provider the provider-neutral suites run against (default cloudflare)
-npm run test:e2e                           # Playwright; starts the dev app against VIDEO_PROVIDER's fake (default cloudflare)
+TEST_PROVIDER=mux npm run test:int         # provider for the provider-neutral suites: cloudflare (default) | mux | bunny
+VIDEO_PROVIDER=bunny npm run test:e2e      # Playwright; starts the dev app against that provider's fake (default cloudflare)
 E2E_REAL_PROVIDER=1 npm run test:e2e       # the same against the account in .env
-npm run test:live                          # real Cloudflare API (opt-in, needs .env)
-scripts/test-payload3.sh all               # typecheck, unit, int on 3 databases and E2E against Payload 3
+npm run test:live                          # real provider APIs, each opt-in when its credentials are in .env
+scripts/test-payload3.sh all               # typecheck, unit, int on 3 databases and E2E against Payload 3 (honours TEST_PROVIDER / VIDEO_PROVIDER)
 npm run build && npm run check:dist        # no provider SDK in dist/, install-size budget
 ```
 
@@ -20,8 +20,10 @@ No database runs in a container: SQLite uses a temp file, MongoDB `mongodb-memor
 - `test/unit`: provider-neutral units (options, registry and capability validation, env builder, frontend sources and components, the admin REST client, the chunked uploader, CLI arguments, migration mapping, the dist/size checks). `test/unit/cloudflare`: the Cloudflare REST client, signing, tus, URL builders, webhooks, options and mapping, and the fake's public URLs.
 - `test/int`: provider-neutral integration suites. They run against whichever provider `TEST_PROVIDER` selects and skip features its `capabilities` don't support (`CAPABILITIES` in `test/helpers/payload.ts`, with `it.skipIf` / `describe.skipIf`). They talk to the fake only through the shared `FakeProviderServer` methods (`addAsset`, `setStatus`, `simulateUpload`, `removeAsset`, `hasAsset`, `buildWebhook`, `webhookOptions`, `localSigningOptions`, `requests`). `test/int/provider-registry.test.ts` uses an in-memory stub provider (`test/helpers/stubProvider.ts`) next to the test provider, for several providers at once, capability gating, webhook routing, provider endpoints and the upload → asset flow.
 - `test/int/cloudflare`: Cloudflare-only behaviour (upload URLs and tus, token claims and the `/token` fallback, Cloudflare webhook payloads, what reaches the Stream API, `adoptExisting` paging) and the `payload-cf-stream` migration (copy and in place). They always use the Cloudflare fake (`setupCloudflarePayload`).
+- `test/int/mux`, `test/unit/mux`: Mux-only behaviour (the upload → asset two-step through webhooks and sync, linking by `uploadId`/`passthrough`, playback ID swaps for signed playback, per-audience tokens, captions fetched from the signed caption-source URL, static renditions, paging, the REST client, signing and webhook verification). They use `setupMuxPayload`.
+- `test/int/bunny`, `test/unit/bunny`: Bunny-only behaviour (create-then-tus with signed headers, webhook → refetch with `EventId` dedupe and stale rejection, library-wide signing in documents and URLs, base64 caption upload, transcription, MP4 fallback URLs, paging, replace as new video + delete; the tus signature, embed token, CDN token checked against vectors from Bunny's reference implementation, and both status tables). They use `setupBunnyPayload`.
 - `test/e2e`: the admin UI and the frontend example pages in a real browser, against the dev app. The fake is driven over HTTP with `POST /__fake/assets/:id/status`, which every fake answers.
-- `test/live`: opt-in, against a real Cloudflare account.
+- `test/live`: opt-in, against real accounts: Cloudflare (`CLOUDFLARE_*`), Mux (`MUX_TOKEN_ID`/`MUX_TOKEN_SECRET`) and Bunny (`BUNNY_STREAM_*`). Each suite tags what it creates and removes it; `npm run cleanup:live`, `cleanup:live:mux` and `cleanup:live:bunny` delete leftovers.
 
 ## Adding a provider to the test harness
 

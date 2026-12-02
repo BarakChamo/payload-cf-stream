@@ -1,6 +1,6 @@
 # Plan: multi-provider video (Cloudflare Stream, Mux, Bunny Stream)
 
-Status: proposed, 2026-12-03. Every decision below is made, and the reasoning is given. The only items left to you are in [What you need to provide](#what-you-need-to-provide).
+Status: implemented on `feat/multi-provider`, 2026-12-03 (Phases 1–4; Phase 0's live checks wait for Mux and Bunny accounts, and each provider guide lists what is still unverified). Every decision below is made, and the reasoning is given. The only items left to you are in [What you need to provide](#what-you-need-to-provide).
 
 The provider facts come from the official docs of Cloudflare, Mux and Bunny, read on 2026-12-03. Items marked *unverified* get checked by a live spike before the code that depends on them is written ([Phase 0](#phase-0-spikes-15-days)).
 

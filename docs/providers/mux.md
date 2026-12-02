@@ -172,31 +172,3 @@ The integration was built from Mux's documentation and OpenAPI spec (read on 202
 | Playback id swap | deleting a playback id stops its URLs promptly; CDN caches may lag | immediate |
 | Upload `cors_origin` | the browser's `Origin` header is the right value | stored, not enforced |
 | Generated captions for `auto` | Mux picks the language; the track then has a real `language_code` | uses the audio track's language |
-
-## For integration
-
-Proposed text for files this change doesn't edit.
-
-### README
-
-> **Mux.** `muxVideo()` from `payload-video-streaming/mux` stores videos on Mux Video: browser uploads with resumable chunks, imports, signed playback by playback id, captions (uploaded and generated), MP4/audio downloads, webhooks and adopting an existing environment. Configure it with Mux's own variables (`MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_KEY_PRIVATE`, `MUX_WEBHOOK_SECRET`). See [docs/providers/mux.md](docs/providers/mux.md).
-
-Feature table row: `| Mux | put-chunked uploads | signed playback per video (playback id swap) | captions upload + generated | MP4/audio per video | no DASH | progress (partial) |`
-
-Local development: `VIDEO_PROVIDER=mux npm run dev` runs the dev app against the Mux fake (`npx payload-video-streaming-fake --provider mux` on its own).
-
-### CHANGELOG
-
-> ### Added
-> - Mux provider: `muxVideo()` and helpers (`MuxClient`, `signMuxToken`, `verifyMuxWebhookSignature`, URL builders) in `payload-video-streaming/mux`; `muxOptionsFromEnv()` and `MUX_*` variables in `videoOptionsFromEnv()`; `FakeMux` in `payload-video-streaming/testing` and `--provider mux` for the fake CLI.
-> - Core: providers can ask for a caption file's public URL (`captions.upload` context `publicUrl()`), served signed and short-lived at `GET /api/<collection>/caption-source/:file` from Payload's KV store.
-> - Core: `resolveUpload()` may report why an upload will never become an asset; the document is marked `error`.
-> - Core: pending uploads are cancelled (`deleteAsset({ uploadId })`) when replaced or when their document is deleted.
-> - Core: a `playbackId` returned by `updateAsset()` is stored on the document.
->
-> ### Fixed
-> - Admin: saving a document after a two-step upload no longer overwrites `assetId`, `playbackId` and `uploadId` with the empty values the form loaded.
-
-### TESTING
-
-`TEST_PROVIDER=mux` runs the provider-neutral integration suites against the Mux fake, and `VIDEO_PROVIDER=mux npx playwright test` the E2E suite. Mux-only suites are in `test/int/mux` and `test/unit/mux`. `npm run test:live` includes `test/live/mux.test.ts` when `MUX_TOKEN_ID` and `MUX_TOKEN_SECRET` are set (it creates free test assets and a signing key unless `MUX_SIGNING_KEY_*` are set, and removes them); `npm run cleanup:live:mux` deletes leftovers.

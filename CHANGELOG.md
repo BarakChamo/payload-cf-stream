@@ -2,10 +2,14 @@
 
 ## Unreleased
 
-**`payload-cf-stream` is now `payload-video-streaming`.** The plugin is split into a provider-neutral core and a Cloudflare Stream provider, so Mux and Bunny Stream (planned, coming in this release line) can be added next to it. Cloudflare behaviour is unchanged. This is a clean break with no compatibility layer: see [Migrating from payload-cf-stream](./docs/migrating-from-payload-cf-stream.md).
+**`payload-cf-stream` is now `payload-video-streaming`**, with **Cloudflare Stream, Mux and Bunny Stream** providers. The plugin is split into a provider-neutral core and one provider per service; Cloudflare behaviour is unchanged. This is a clean break with no compatibility layer: see [Migrating from payload-cf-stream](./docs/migrating-from-payload-cf-stream.md).
 
 ### Features
 
+- **Mux** (`payload-video-streaming/mux`): `muxVideo()` with resumable chunked browser uploads, import by URL, server uploads, signed playback per video (switching swaps the playback ID; tokens are signed per audience: video, poster, animated preview, storyboard), uploaded and generated captions, MP4 and audio downloads, webhooks (`Mux-Signature`) and adopting an existing environment. Standalone helpers: `MuxClient`, `signMuxToken`, `verifyMuxWebhookSignature` and URL builders. Mux's own variables (`MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_KEY_PRIVATE`, `MUX_WEBHOOK_SECRET`, …) via `muxOptionsFromEnv()`. Setup: [docs/providers/mux.md](./docs/providers/mux.md).
+- **Bunny Stream** (`payload-video-streaming/bunny`): `bunnyStream()` with tus uploads straight to Bunny (signed by your server), import by URL, server uploads, library-wide signed playback (embed view tokens and CDN directory tokens, so HLS segments inherit them), MP4 fallback downloads, caption upload and AI transcription, webhooks verified with the library's Read-Only API key, and adopting an existing library. `BUNNY_*` variables via `bunnyOptionsFromEnv()`. Setup: [docs/providers/bunny.md](./docs/providers/bunny.md).
+- **Captions served from a URL** for providers that fetch them (Mux): the plugin keeps the file in Payload's KV store and serves it at a signed, one-hour URL (`GET /api/<collection>/caption-source/:file`).
+- **Admin follows each provider:** "Signed playback" is read-only for providers that sign per library, "Allowed origins" and "Poster time" are hidden where they can't be changed per video, and pending uploads are cancelled when a video is replaced or deleted before its upload finished.
 - **Providers.** `videoPlugin({ providers: [cloudflareStream({ … })] })`. Providers implement the public `VideoProvider` interface and declare `capabilities`; the admin panels and endpoints follow them, and unsupported features answer `501` with a clear message. Several providers can be configured at once (`defaultProvider`, a provider select in the uploader); each document records its provider.
 - **Neutral statuses:** `waiting`, `queued`, `processing` (with `progress` when the provider reports it), `ready`, `error`.
 - **Per-provider webhooks** at `POST /api/videos/webhook/:provider`, with duplicate deliveries dropped by event id. `syncPending`, `sync` and `adoptExisting` work through the provider interface, including providers that create the asset after the upload (pending uploads are resolved first).
@@ -21,12 +25,18 @@
 - **`thumbnailTime`** (seconds) replaces Cloudflare's 0–1 fraction. A poster time chosen before Cloudflare knows the duration is applied once the video is ready.
 - **`videoOptionsFromEnv()`** configures every provider whose variables are present. New core variables `VIDEO_DEFAULT_PROVIDER`, `VIDEO_SIGNED_PLAYBACK`, `VIDEO_TOKEN_TTL_SECONDS` and `VIDEO_SYNC_CRON` (the old `CLOUDFLARE_STREAM_*` names are still read), and `CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES`.
 - **Migration:** `migrateFromCfStream()` and `npx payload-video-streaming migrate-cf-stream` copy `payload-cf-stream` documents into the new collection (`cfStreamLegacyCollection()`), or migrate them in place under the old slug (`cfStreamLegacyFields()`). Idempotent, with a dry run.
-- **Testing:** every fake implements `FakeProviderServer` (`providerOptions`, `addAsset`, `setStatus`, `simulateUpload`, `buildWebhook`, `localSigningOptions`, and `POST /__fake/assets/:id/status`); `startFake(id)` and `FAKE_PROVIDERS` pick one by id. The fake can serve real HLS media (`hlsFixtureDir`, or `--hls-fixture` in the CLI), so players can be tested against it.
+- **Testing:** fakes for all three providers (`FakeCloudflareStream`, `FakeMux`, `FakeBunnyStream`, and `--provider cloudflare|mux|bunny` in the fake CLI). Every fake implements `FakeProviderServer` (`providerOptions`, `addAsset`, `setStatus`, `simulateUpload`, `buildWebhook`, `localSigningOptions`, and `POST /__fake/assets/:id/status`); `startFake(id)` and `FAKE_PROVIDERS` pick one by id. The fake can serve real HLS media (`hlsFixtureDir`, or `--hls-fixture` in the CLI), so players can be tested against it.
 - **Smaller, safer install.** Providers are called through their REST APIs with `fetch`; provider SDKs are dev dependencies used for types only. CI checks that `dist/` never references them and that the unpacked size stays within a budget.
+
+### Fixed
+
+- Browser uploads with tus no longer stall when the provider sets no chunk size (tus-js-client turned an undefined `chunkSize` into `NaN` and sent empty requests).
+- Cancelling a tus upload no longer throws an unhandled rejection when the provider doesn't support tus termination.
+- Saving a document after a two-step upload (Mux) no longer overwrites `assetId`, `playbackId` and `uploadId` with the empty values the form loaded.
 
 ### Breaking changes
 
-- Package `payload-cf-stream` → `payload-video-streaming`; repository `BarakChamo/payload-video-streaming`. Entry points: `.`, `./client`, `./rsc`, `./react`, `./cloudflare`, `./testing`.
+- Package `payload-cf-stream` → `payload-video-streaming`; repository `BarakChamo/payload-video-streaming`. Entry points: `.`, `./client`, `./rsc`, `./react`, `./cloudflare`, `./mux`, `./bunny`, `./testing`.
 - `cfStreamPlugin` → `videoPlugin`, `cfStreamVideoField` → `videoField`, `cfStreamVideoBlock` → `videoBlock` (default slug `video`, interface `VideoBlock`), `cfStreamBlockReferences` → `videoBlockReferences`, `getCFStream` → `getVideo`, `cfStreamOptionsFromEnv` → `videoOptionsFromEnv`.
 - Cloudflare options move into `cloudflareStream()` from `payload-video-streaming/cloudflare`: `accountId`, `apiToken`, `apiBaseUrl`, `customerCode`, `deliveryBaseUrl`, `signingKey`, `webhook`, `fetch`, `upload.maxDurationSeconds`, `upload.directUploadMaxBytes`, `upload.tusChunkSize`, `upload.allowedOrigins`, `upload.expiryMinutes`, `upload.watermarkUID`, `upload.scheduledDeletionDays`, `playback.accessRules`, `playback.iframe` and `playback.thumbnail`. `videoPlugin` requires `providers` unless `disabled`.
 - `deleteFromCloudflare` → `deleteFromProvider`; `upload.requireSignedURLs` → `upload.signedPlayback`; `upload.thumbnailTimestampPct` → `upload.thumbnailTime` (seconds). Per-call access rules: `getPlayback(doc, { providerOptions: { accessRules } })`. The Cloudflare client and `signToken()` live on the provider: `getVideo(payload).provider('cloudflare')`.

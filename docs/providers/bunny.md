@@ -175,27 +175,3 @@ These come from Bunny's docs and OpenAPI spec (read 2026-12-03) but haven't been
 | `dateUploaded` / `Timestamp` time zone | UTC, possibly without a `Z` | Sends dates without a time zone |
 | Rate limits | None published; 429 and 5xx are retried | No rate limiting |
 | `CDN Hostname` format | `vz-<id>-<suffix>.b-cdn.net` or a custom hostname | Uses `<fake>/cdn` |
-
-## For integration
-
-Proposed text for the files this change doesn't edit.
-
-**README.md**, providers section:
-
-> ### Bunny Stream
->
-> ```ts
-> import { bunnyStream } from 'payload-video-streaming/bunny'
->
-> videoPlugin({ providers: [bunnyStream({ libraryId, apiKey, cdnHostname })] })
-> ```
->
-> Uploads go from the browser straight to Bunny with tus, signed by your server. Signed playback and MP4 downloads are library-wide settings on Bunny, so the admin shows them read-only. Set `embedTokenKey` and `cdnTokenKey` when the library uses token authentication, and `webhookSecret` (the library's Read-Only API key) to receive webhooks. Environment variables: `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY`, `BUNNY_STREAM_CDN_HOSTNAME`, `BUNNY_STREAM_TOKEN_KEY`, `BUNNY_CDN_TOKEN_KEY`, `BUNNY_STREAM_WEBHOOK_SECRET`. See [docs/providers/bunny.md](docs/providers/bunny.md).
-
-**CHANGELOG.md**, under "Unreleased":
-
-> - Bunny Stream provider (`payload-video-streaming/bunny`): tus uploads straight to Bunny, import by URL, server uploads, library-wide signed playback (embed view tokens and CDN directory tokens for HLS), MP4 fallback downloads, caption upload and AI transcription, webhooks verified with the Read-Only API key, and `adoptExisting()`. `bunnyOptionsFromEnv()` and `videoOptionsFromEnv()` read the `BUNNY_*` variables.
-> - `FakeBunnyStream` in `payload-video-streaming/testing`, and `npx payload-video-streaming fake --provider bunny`.
-> - Admin: the "Signed playback" field is read-only for providers that sign per library, and "Allowed origins" and "Poster time" are hidden for providers that can't change them per video.
-
-**TESTING.md**: add `bunny` to the `TEST_PROVIDER` / `VIDEO_PROVIDER` values, and mention `test/int/bunny`, `test/unit/bunny`, `test/live/bunny.test.ts` and `npm run cleanup:live:bunny`.
