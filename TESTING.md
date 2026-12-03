@@ -52,7 +52,8 @@ Run on 2026-12-03 with all three providers (Cloudflare Stream, Mux, Bunny Stream
 | E2E, `VIDEO_PROVIDER=bunny` | ✅ 16 passed, 2 skipped (per-video signed playback; Bunny signs per library) | ✅ 16 passed, 2 skipped |
 | E2E admin UI against **real Cloudflare** (`E2E_REAL_PROVIDER=1`) | not re-run since the rename (last: ✅ 8/8 as `payload-cf-stream`) | not re-run |
 | Live Cloudflare API (`npm run test:live`) | compiles; not re-run since the rename (last: ✅ 12/12) | n/a |
-| Live Mux and Bunny APIs (`test/live/mux.test.ts`, `test/live/bunny.test.ts`) | compile; skipped without credentials (never run against real accounts yet) | n/a |
+| Live Mux API (`test/live/mux.test.ts`, with `VIDEO_LIVE_VTT_URL` set) | ✅ 6/6 on 2026-12-03 (test assets; cleanup left 0 assets) | n/a |
+| Live Bunny API (`test/live/bunny.test.ts`) | not yet run: the API was unreachable from the test machine's network | n/a |
 | Live webhook delivery (`VIDEO_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | compiles; not re-run since the rename (last: ✅ 1/1) | n/a |
 | Build (`tsc` declarations + SWC), `npm run check:dist` and `npm pack --dry-run` | ✅ 252 files, 1.62 MB unpacked (budget 2.0 MB); no `cloudflare` or `@mux/ts` reference in `dist/` | n/a |
 
