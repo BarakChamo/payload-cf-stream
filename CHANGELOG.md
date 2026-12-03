@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0-beta.0 (2026-12-03)
+
 **`payload-cf-stream` is now `payload-video-streaming`**, with **Cloudflare Stream, Mux and Bunny Stream** providers. The plugin is split into a provider-neutral core and one provider per service; Cloudflare behaviour is unchanged. This is a clean break with no compatibility layer: see [Migrating from payload-cf-stream](./docs/migrating-from-payload-cf-stream.md).
 
 ### Features
