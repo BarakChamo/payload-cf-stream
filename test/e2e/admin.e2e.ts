@@ -164,15 +164,15 @@ test.describe('Video admin UI', () => {
     await page.getByRole('button', { name: 'Replace video' }).click()
     await expect(page.getByText('Upload a replacement video')).toBeVisible()
     await page.getByTestId('video-file-input').setInputFiles(SMALL)
-    await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
-    await expect(page.getByTestId('video-player')).toBeVisible()
-
+    // Wait for the swap itself: the status still reads "Ready" (the original's) right after picking the file.
     await expect
       .poll(async () => {
         const current = await getDoc(page, doc.id)
         return current.assetId !== doc.assetId && !current.replacedAssetId
       }, { timeout: READY_TIMEOUT })
       .toBe(true)
+    await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
+    await expect(page.getByTestId('video-player')).toBeVisible({ timeout: 60_000 })
     if (!real) {
       // The original is deleted at the provider once the replacement is ready.
       expect((await page.request.post(`${FAKE_URL}/__fake/assets/${doc.assetId}/status`, { data: { status: 'ready' } })).status()).toBe(404)
@@ -192,7 +192,13 @@ test.describe('Video admin UI', () => {
 
     await captions.getByTestId('video-caption-language').fill('es')
     await captions.getByRole('button', { name: 'Generate with AI' }).click()
-    if (real) {
+    if (real && bunny) {
+      // Bunny accepts the request and transcribes in the background (verified on a real library);
+      // the track is listed as pending AI work until Bunny reports it, and can be removed meanwhile.
+      await expect(row('es-auto')).toContainText('(AI)', { timeout: 30_000 })
+      await row('es-auto').getByRole('button', { name: 'Delete' }).click()
+      await expect(captions.getByText('No captions yet.')).toBeVisible({ timeout: 30_000 })
+    } else if (real) {
       // The public sample has no audio track: Cloudflare refuses, and the error must stay visible.
       const alert = captions.getByRole('alert')
       await expect(alert).toContainText(/audio/i, { timeout: 30_000 })

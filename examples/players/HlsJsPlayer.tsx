@@ -20,15 +20,28 @@ export const HlsJsPlayer = ({ className, options, source, title }: VideoPlayerPr
     if (!video) {
       return
     }
-    if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = source.hls // Safari / iOS play HLS natively
-      return
-    }
     let hls: import('hls.js').default | undefined
     let cancelled = false
+    const playNatively = () => {
+      // Safari and iOS without Media Source Extensions play HLS themselves.
+      video.src = source.hls
+      if (options.startTime) {
+        video.addEventListener('loadedmetadata', () => (video.currentTime = options.startTime!), { once: true })
+      }
+    }
+    // Prefer hls.js wherever Media Source Extensions exist: recent Chrome also answers yes to
+    // canPlayType(HLS), but hls.js gives the same adaptive playback and captions in every browser.
+    if (!('MediaSource' in window || 'ManagedMediaSource' in window)) {
+      playNatively()
+      return
+    }
     // Load hls.js only in the browser, only when this player renders.
     void import('hls.js').then(({ default: Hls }) => {
-      if (cancelled || !Hls.isSupported()) {
+      if (cancelled) {
+        return
+      }
+      if (!Hls.isSupported()) {
+        playNatively()
         return
       }
       hls = new Hls({ startPosition: options.startTime ?? -1 })

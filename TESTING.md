@@ -24,6 +24,7 @@ No database runs in a container: SQLite uses a temp file, MongoDB `mongodb-memor
 - `test/int/bunny`, `test/unit/bunny`: Bunny-only behaviour (create-then-tus with signed headers, webhook → refetch with `EventId` dedupe and stale rejection, library-wide signing in documents and URLs, base64 caption upload, transcription, MP4 fallback URLs, paging, replace as new video + delete; the tus signature, embed token, CDN token checked against vectors from Bunny's reference implementation, and both status tables). They use `setupBunnyPayload`.
 - `test/e2e`: the admin UI and the frontend example pages in a real browser, against the dev app. The fake is driven over HTTP with `POST /__fake/assets/:id/status`, which every fake answers.
 - `test/live`: opt-in, against real accounts: Cloudflare (`CLOUDFLARE_*`), Mux (`MUX_TOKEN_ID`/`MUX_TOKEN_SECRET`) and Bunny (`BUNNY_STREAM_*`). Each suite tags what it creates and removes it; `npm run cleanup:live`, `cleanup:live:mux` and `cleanup:live:bunny` delete leftovers.
+  - If your network returns fake or poisoned DNS answers for a provider (some VPNs, fake-IP proxies and filtering resolvers do; requests then hang or reset although the provider is reachable), set `VIDEO_LIVE_DNS_OVER_HTTPS=true`. The live tests then resolve hostnames over DNS-over-HTTPS (`test/helpers/dns-over-https.ts`; `VIDEO_LIVE_DNS_OVER_HTTPS_URL` picks the server). It only affects the test process.
 
 ## Adding a provider to the test harness
 
@@ -43,23 +44,32 @@ Run on 2026-12-03 with all three providers (Cloudflare Stream, Mux, Bunny Stream
 | --- | --- | --- |
 | Typecheck (`tsc --noEmit`, strict, includes `examples/`) | ✅ | ✅ |
 | Lint (typescript-eslint) | ✅ | n/a |
-| Unit (Vitest) | ✅ 316/316 | ✅ 316/316 |
+| Unit (Vitest) | ✅ 318/318 | ✅ 316/316 (before the DoH helper tests) |
 | Integration, `TEST_PROVIDER=cloudflare`, on SQLite / MongoDB / Postgres | ✅ 168/168 each | ✅ 168/168 each |
 | Integration, `TEST_PROVIDER=mux`, on SQLite / MongoDB / Postgres | ✅ 168/168 each | ✅ 168/168 each |
 | Integration, `TEST_PROVIDER=bunny`, on SQLite / MongoDB / Postgres | ✅ 164/168 each (4 skipped: Cloudflare-only downloads and per-video unsigned playback) | ✅ 164/168 each |
-| E2E admin UI and frontend pages, `VIDEO_PROVIDER=cloudflare` | ✅ 17 passed, 1 skipped | ✅ 17 passed, 1 skipped |
-| E2E, `VIDEO_PROVIDER=mux` | ✅ 17 passed, 1 skipped | ✅ 17 passed, 1 skipped |
-| E2E, `VIDEO_PROVIDER=bunny` | ✅ 16 passed, 2 skipped (per-video signed playback; Bunny signs per library) | ✅ 16 passed, 2 skipped |
+| E2E admin UI and frontend pages, `VIDEO_PROVIDER=cloudflare` | ✅ 17 passed, 4 skipped (1 + the 3 real-account playback tests) | ✅ 17 passed, 1 skipped |
+| E2E, `VIDEO_PROVIDER=mux` | ✅ 17 passed, 4 skipped | ✅ 17 passed, 1 skipped |
+| E2E, `VIDEO_PROVIDER=bunny` | ✅ 16 passed, 5 skipped (per-video signed playback, Bunny signs per library; the 3 real-account playback tests) | ✅ 16 passed, 2 skipped |
+| E2E admin UI and real playback against **real Bunny Stream** (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=bunny`) | ✅ 11 passed, 10 skipped (fake-only controls) on 2026-12-04 | n/a |
+| E2E against **real Mux** (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=mux`, test assets) | ✅ 10 passed, 11 skipped (fake-only controls, Bunny-only player) on 2026-12-04 | n/a |
 | E2E admin UI against **real Cloudflare** (`E2E_REAL_PROVIDER=1`) | not re-run since the rename (last: ✅ 8/8 as `payload-cf-stream`) | not re-run |
 | Live Cloudflare API (`npm run test:live`) | compiles; not re-run since the rename (last: ✅ 12/12) | n/a |
 | Live Mux API (`test/live/mux.test.ts`, with `VIDEO_LIVE_VTT_URL` set) | ✅ 6/6 on 2026-12-03 (test assets; cleanup left 0 assets) | n/a |
-| Live Bunny API (`test/live/bunny.test.ts`) | not yet run: the API was unreachable from the test machine's network | n/a |
+| Live Bunny API (`test/live/bunny.test.ts`, with `VIDEO_LIVE_DNS_OVER_HTTPS=true` on the test machine's network) | ✅ 7/7 on 2026-12-04 (Premium encoding on; cleanup left 0 videos) | n/a |
 | Live webhook delivery (`VIDEO_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | compiles; not re-run since the rename (last: ✅ 1/1) | n/a |
 | Build (`tsc` declarations + SWC), `npm run check:dist` and `npm pack --dry-run` | ✅ 252 files, 1.62 MB unpacked (budget 2.0 MB); no `cloudflare` or `@mux/ts` reference in `dist/` | n/a |
 
 No database ran in a container. Coverage was last measured before the multi-provider work (91% of statements, 85% of branches of the server code); the admin React components are covered by the E2E suite instead.
 
-After the live and real-Cloudflare E2E runs, the Cloudflare account was checked: **0 videos, 0 signing keys, and no webhook registered** (the account had none before).
+**Real accounts, 2026-12-03/04.** The Mux and Bunny live suites and E2E runs found and fixed:
+- The admin could show "This document has no video yet" after a fast replacement (Mux).
+- `HlsJsPlayer` skipped hls.js in Chrome, which now reports native HLS support.
+- The Bunny player.js example could miss the player's one-time `ready` message.
+
+They also showed Bunny's slow standard encoding queue and its "Block direct URL file access" behaviour, both now documented. Real-provider E2E runs only see the selected provider's account (`playwright.config.ts` blanks the others), and `test/e2e/real-playback.e2e.ts` checks that real HLS playlists and segments load. Playwright's Chromium can't decode H.264, so it doesn't check decoding. During one run before that isolation existed, four test videos (`sample-2s.mp4`, `e2e replace`, `Big_Buck_Bunny_360_10s_1MB`, `sample-4s-large`, uploaded 2026-12-03 14:15–14:16 UTC) went to the Cloudflare account instead of Bunny and still need deleting.
+
+After the earlier live and real-Cloudflare E2E runs (before the rename), the Cloudflare account was checked: **0 videos, 0 signing keys, and no webhook registered** (the account had none before).
 
 ## What each suite covers
 

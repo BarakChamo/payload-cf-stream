@@ -1,0 +1,108 @@
+# API reference
+
+The REST endpoints, uploading from your own frontend, the server-side API and the video statuses. For rendering videos in React, see the [README](../README.md#rendering-on-your-site).
+
+- [Statuses](#statuses)
+- [REST endpoints](#rest-endpoints)
+- [Uploading from your own frontend](#uploading-from-your-own-frontend)
+- [Server API](#server-api)
+- [Frontend exports](#frontend-exports)
+- [Writing a provider](#writing-a-provider)
+
+## Statuses
+
+Every provider's states map to five neutral statuses:
+
+| Status | Meaning | Cloudflare | Mux | Bunny (API status) |
+| --- | --- | --- | --- | --- |
+| `waiting` | Waiting for the upload | `pendingupload` | upload `waiting` | 0 Created |
+| `queued` | Received or being fetched, waiting to be processed | `queued`, `downloading` | asset `preparing` before transcoding | 1 Uploaded |
+| `processing` | Encoding; `progress` holds a percentage when the provider reports one | `inprogress`, `live-inprogress` | asset `preparing` (transcoding) | 2 Processing, 3 Transcoding, 7/8 JIT |
+| `ready` | Playable | `ready` | asset `ready` | 4 Finished |
+| `error` | Processing failed (see the document's `error`) | `error` | asset `errored`; upload `errored`, `timed_out` or `cancelled` | 5 Error, 6 Upload failed |
+
+Bunny's webhooks use different numbers for the same states; the plugin treats every Bunny webhook as "fetch the current state", so retries and out-of-order deliveries can't move a document backwards.
+
+## REST endpoints
+
+All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection access control always applies, plus the plugin's `access.*` hooks. A feature the document's provider doesn't support answers **501** with a clear message.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/upload` | `{ size, filename?, title?, id?, signedPlayback?, provider? }` → `{ id, provider, assetId?, upload }`. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
+| `POST` | `/import` | `{ url, title?, signedPlayback?, provider? }`: the provider fetches the video from the URL |
+| `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured |
+| `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
+| `POST` | `/:id/sync` | Re-fetch status from the provider |
+| `POST` | `/sync-pending` | Refresh every document that's still processing (needs collection `update` access). Query: `limit` |
+| `GET` | `/:id/captions` | List captions |
+| `PUT` | `/:id/captions/:language` | Upload a WebVTT file (multipart `file`, or a raw `text/vtt` body) |
+| `POST` | `/:id/captions/:language/generate` | Generate captions with AI |
+| `DELETE` | `/:id/captions/:language` | Delete a caption track |
+| `GET`/`POST` | `/:id/downloads` | Read or create downloads (`{ type: 'default' \| 'audio' }`) |
+| `DELETE` | `/:id/downloads/:type` | Remove a download |
+| any | `/providers/:provider/…` | Extra endpoints a provider contributes, if any |
+
+Provider API failures return `502` (or the provider's `404`/`429`) with `{ errors, provider, providerErrors }`.
+
+## Uploading from your own frontend
+
+`upload` is one of three protocols, chosen by the provider:
+
+| `upload.protocol` | Fields | What to do |
+| --- | --- | --- |
+| `post` | `url`, `fieldName?` | One multipart POST of the file (field `fieldName`, default `file`). Cloudflare, files ≤ `directUploadMaxBytes` |
+| `tus` | `uploadUrl?` or `endpoint?`, `headers?`, `metadata?`, `chunkSize?` | Resumable tus upload. Cloudflare, larger files (an existing upload at `uploadUrl`); Bunny, every upload (`endpoint` plus the signed `headers` and `metadata`) |
+| `put-chunked` | `url`, `chunkSize`, `headers?` | Sequential PUTs with `Content-Range` headers (`ChunkedUpload` does this). Mux |
+
+In React, `useVideoUpload(api)` handles all three, with pause, resume and cancel:
+
+```tsx
+import { createPluginApi, useVideoUpload } from 'payload-video-streaming/client'
+
+const api = createPluginApi('/api', 'videos')
+const { start, pause, resume, cancel, state } = useVideoUpload(api)
+await start(file, { title: 'My video' })
+```
+
+[`examples/custom-upload/vanilla-upload.ts`](../examples/custom-upload/vanilla-upload.ts) does the same without React. A webhook, the sync-pending job or `POST /:id/sync` then moves the document to `ready`.
+
+The admin components are exported too: `Uploader`, `ListUploader`, `VideoField`, `CaptionsManager`, `DownloadsPanel`, `ThumbnailCell`, `VideoBlockLabel`, `ChunkedUpload` and the `VideoApiError` class.
+
+## Server API
+
+```ts
+import { getVideo } from 'payload-video-streaming'
+
+const videos = getVideo(payload)
+
+await videos.uploadFile({ file: buffer, filename: 'intro.mp4', data: { title: 'Intro' } })
+await videos.importFromUrl({ url: 'https://example.com/video.mp4' })
+await videos.createUpload({ size, filename, provider: 'cloudflare' })   // a browser upload + document
+await videos.sync(id)                           // refresh from the provider
+await videos.syncPending({ limit: 50 })         // refresh everything still processing → { checked, missing, failed }
+await videos.adoptExisting({ creator })         // create documents for untracked assets → { created, skipped }
+await videos.getPlayback(doc, { expiresIn: 600 })
+await videos.getPlayback(doc, { providerOptions: { accessRules: [{ type: 'ip.geoip.country', action: 'allow', country: ['US'] }] } })
+videos.provider()                               // the default provider; videos.provider('cloudflare') by id
+videos.providers.all                            // every configured provider
+```
+
+Inside hooks and endpoints, pass `req` (for example `videos.sync(id, req)`) so writes join the current transaction.
+
+The Cloudflare provider has its own helpers: `videos.provider<CloudflareStreamProvider>('cloudflare').client` is the typed Stream REST client, and `.signToken(uid, opts)` signs a token. Framework-agnostic helpers with no Payload dependency, such as `StreamClient`, URL builders, `signStreamToken` and `verifyWebhookSignature`, are exported from `payload-video-streaming/cloudflare`.
+
+## Frontend exports
+
+`payload-video-streaming/react`:
+- **Components:** `Video`, `VideoBlock`, `ClientVideo`, `VideoIframe`, `VideoFrame`, `VideoPlaceholder`.
+- **Rich text:** `videoJSXConverters`.
+- **Sources:** `useVideoSource`, `getVideoSource`, `isVideoSourceExpired`.
+- **Helpers:** `videoIframeSrc`, `videoAspectRatio`, `videoDocId`, `blockPlayerOptions`.
+- **Types:** `VideoSource`, `VideoPlayerOptions`, `VideoPlayerProps`, `VideoPlayerComponent`.
+
+Each provider's iframe takes player options in its own format. The mapping is a plain table, `IFRAME_PARAMS`, keyed by provider id.
+
+## Writing a provider
+
+Providers implement the `VideoProvider` interface exported from the package root: uploads, asset reads and updates, playback URLs, and optional captions, downloads and webhooks, with a `capabilities` object that the core reads to gate the admin and endpoints. Cloudflare's implementation (`src/providers/cloudflare/provider.ts`) is the reference.

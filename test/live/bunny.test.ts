@@ -94,11 +94,16 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
       { assetId: readyId, providerData: asset.providerData, signedPlayback: Boolean(asset.signedPlayback) },
       { allowNetwork: true, expiresIn: 600, sign: true },
     )
-    const manifest = await fetch(result.urls!.hls)
+    // Fetch like a page would: libraries with "Block direct URL file access" (verified on a real library)
+    // answer 403 to requests without a Referer, and browsers send one.
+    const page = { headers: { referer: 'https://example.com/watch' } }
+    const manifest = await fetch(result.urls!.hls, page)
     expect(manifest.status).toBe(200)
     expect(await manifest.text()).toContain('#EXTM3U')
-    expect((await fetch(result.urls!.thumbnail)).status).toBe(200)
-    expect((await fetch(result.urls!.iframe)).status).toBe(200)
+    expect((await fetch(result.urls!.thumbnail, page)).status).toBe(200)
+    expect((await fetch(result.urls!.iframe, page)).status).toBe(200)
+    // Without a Referer: 200, or 403 when the library blocks direct access. Anything else is a bug.
+    expect([200, 403]).toContain((await fetch(result.urls!.hls)).status)
   })
 
   it('uploads and deletes a caption track', async () => {
