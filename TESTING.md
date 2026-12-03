@@ -24,6 +24,7 @@ No database runs in a container: SQLite uses a temp file, MongoDB `mongodb-memor
 - `test/int/bunny`, `test/unit/bunny`: Bunny-only behaviour (create-then-tus with signed headers, webhook → refetch with `EventId` dedupe and stale rejection, library-wide signing in documents and URLs, base64 caption upload, transcription, MP4 fallback URLs, paging, replace as new video + delete; the tus signature, embed token, CDN token checked against vectors from Bunny's reference implementation, and both status tables). They use `setupBunnyPayload`.
 - `test/e2e`: the admin UI and the frontend example pages in a real browser, against the dev app. The fake is driven over HTTP with `POST /__fake/assets/:id/status`, which every fake answers.
 - `test/live`: opt-in, against real accounts: Cloudflare (`CLOUDFLARE_*`), Mux (`MUX_TOKEN_ID`/`MUX_TOKEN_SECRET`) and Bunny (`BUNNY_STREAM_*`). Each suite tags what it creates and removes it; `npm run cleanup:live`, `cleanup:live:mux` and `cleanup:live:bunny` delete leftovers.
+  - If your network returns fake or poisoned DNS answers for a provider (some VPNs, fake-IP proxies and filtering resolvers do; requests then hang or reset although the provider is reachable), set `VIDEO_LIVE_DNS_OVER_HTTPS=true`. The live tests then resolve hostnames over DNS-over-HTTPS (`test/helpers/dns-over-https.ts`; `VIDEO_LIVE_DNS_OVER_HTTPS_URL` picks the server). It only affects the test process.
 
 ## Adding a provider to the test harness
 

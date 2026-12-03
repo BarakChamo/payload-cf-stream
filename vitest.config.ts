@@ -41,7 +41,7 @@ export default defineConfig({
           hookTimeout: 600_000,
           testTimeout: 600_000,
           fileParallelism: false,
-          setupFiles: ['test/helpers/env.ts'],
+          setupFiles: ['test/helpers/env.ts', 'test/helpers/dns-over-https.ts'],
         },
       },
     ],
