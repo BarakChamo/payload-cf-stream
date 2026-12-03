@@ -4,6 +4,7 @@
  */
 import { StreamClient } from '../src/providers/cloudflare/client.js'
 import '../test/helpers/env.js'
+import '../test/helpers/dns-over-https.js' // when VIDEO_LIVE_DNS_OVER_HTTPS=true
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_STREAM_API_TOKEN

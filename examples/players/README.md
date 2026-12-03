@@ -219,3 +219,47 @@ export const MuxPlayerComponent = ({ source, options, title }: VideoPlayerProps)
 
 Or leave `player` out: the plugin then uses Mux's hosted iframe player (`player.mux.com`), with the
 tokens and player options already in its URL.
+
+## Bunny Stream players
+
+Any HLS player above plays Bunny videos from `source.hls` (`https://vz-….b-cdn.net/{video}/playlist.m3u8`).
+When the library uses CDN token authentication, the token is part of the URL's path, so the
+player's requests for renditions and segments carry it too and nothing else is needed. If the
+library has **Block direct URL file access** on, the CDN only answers requests with a `Referer`
+header: browsers send one from your pages, but `<meta name="referrer" content="no-referrer">` or
+`referrerPolicy="no-referrer"` on the player breaks playback.
+
+### Bunny's player
+
+Leave `player` out and the plugin renders Bunny's own player (`player.mediadelivery.net`), with the
+block's options (autoplay, muted, loop, start time, captions) in its URL. That needs no JavaScript
+on your page.
+
+### Controlling Bunny's player (`player.js`)
+
+Bunny's player implements [player.js](https://github.com/embedly/player.js), so your page can play,
+pause, seek and listen to events. [`BunnyPlayer.tsx`](./BunnyPlayer.tsx) renders Bunny's iframe and
+hands you a connected player once it's ready (`npm install player.js`). It falls back to the
+provider's iframe for other providers. It's type-checked with the plugin, and it was checked against
+a real library (`ready`, `play`, `pause`, `timeupdate`, `getCurrentTime`).
+
+```tsx
+'use client'
+import type { VideoPlayerProps } from 'payload-video-streaming/react'
+
+import { BunnyPlayer } from './BunnyPlayer'
+
+/** Reports progress to your analytics. */
+export const TrackedBunnyPlayer = (props: VideoPlayerProps) => (
+  <BunnyPlayer
+    {...props}
+    onReady={(player) => {
+      player.on('play', () => track('video_play', props.source.assetId))
+      player.on('ended', () => track('video_complete', props.source.assetId))
+      player.on('timeupdate', ({ seconds, duration }) => saveProgress(props.source.assetId, seconds / duration))
+    }}
+  />
+)
+
+<Video video={post.heroVideo} player={TrackedBunnyPlayer} />
+```

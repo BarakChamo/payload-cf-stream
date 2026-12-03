@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Admin, after replacing a video:** the player and the captions and downloads panels could show "This document has no video yet" until the page was reloaded, when the provider finished the replacement quickly (seen on Mux). The admin now waits for the re-read document before leaving replace mode, and the panels reload when the video changes.
+- **`examples/players/HlsJsPlayer.tsx`** prefers hls.js wherever Media Source Extensions exist and falls back to native HLS only without them. Recent Chrome reports native HLS support, so the example skipped hls.js there.
+
+### Documentation
+
+- **Bunny Stream, verified against a real library:** the live suite and the admin and frontend E2E suite pass against a real Bunny library. The guide now covers what that showed: the standard encoding queue can hold new videos at 0% for a long time (Premium encoding didn't), "Block direct URL file access" answers `403` to requests without a `Referer`, `POST /videos/fetch` returns the new video's id, and MP4 fallback names.
+- **Bunny's player:** [`examples/players/BunnyPlayer.tsx`](./examples/players/BunnyPlayer.tsx) controls Bunny's iframe player with player.js (play, pause, seek, events), checked against a real library, and the players guide has a Bunny section.
+- **Mux, verified against a real environment:** the live suite passes; the guide lists what that confirmed.
+- `.env.example` covers Mux and Bunny.
+
+### Testing
+
+- `VIDEO_LIVE_DNS_OVER_HTTPS=true` resolves provider hosts over DNS-over-HTTPS in live tests, cleanup scripts and real-provider E2E runs, for networks whose DNS returns fake answers (some VPNs and proxies).
+- Real-provider E2E runs (`E2E_REAL_PROVIDER=1`) now only see the selected provider's account, and the dev app uses `VIDEO_PROVIDER` as the default provider when `.env` configures several.
+
 ## 0.2.0-beta.0 (2026-12-03)
 
 **`payload-cf-stream` is now `payload-video-streaming`**, with **Cloudflare Stream, Mux and Bunny Stream** providers. The plugin is split into a provider-neutral core and one provider per service; Cloudflare behaviour is unchanged. This is a clean break with no compatibility layer: see [Migrating from payload-cf-stream](./docs/migrating-from-payload-cf-stream.md).

@@ -17,7 +17,8 @@ process.env.ROOT_DIR ||= dirname
 /**
  * Local development config – no containers needed:
  * - SQLite file database (dev/dev.db)
- * - every provider configured in .env (`CLOUDFLARE_*`, `MUX_*`), unless `VIDEO_FAKE=1`
+ * - every provider configured in .env (`CLOUDFLARE_*`, `MUX_*`, `BUNNY_*`), unless `VIDEO_FAKE=1`;
+ *   `VIDEO_PROVIDER` picks the default for new uploads
  * - otherwise the fake of `VIDEO_PROVIDER` (default `cloudflare`), started by scripts/dev.ts
  */
 const provider = devProvider()
@@ -41,6 +42,10 @@ const fromEnv =
   process.env.VIDEO_FAKE === '1'
     ? null
     : videoOptionsFromEnv({ cloudflare: cloudflareOverrides, collection: publicVideos, mux: muxOverrides, videoBlock: true })
+// With several accounts in .env, VIDEO_PROVIDER picks where new uploads go (the E2E suite relies on it).
+if (fromEnv && process.env.VIDEO_PROVIDER && fromEnv.providers.some((p) => p.id === process.env.VIDEO_PROVIDER)) {
+  fromEnv.defaultProvider = process.env.VIDEO_PROVIDER
+}
 
 export default buildConfig({
   admin: {

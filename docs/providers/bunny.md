@@ -138,11 +138,18 @@ Errors come from the video's last error-level transcoding message: `error.code` 
 ## Limits and behaviour to know
 
 - **No published rate limits.** The client retries `429` and `5xx` responses with exponential backoff, honouring `Retry-After`. Network errors are retried only for idempotent requests.
-- **Imports.** Bunny's documented `POST /videos/fetch` response doesn't include the new video's id. The plugin titles the import with a unique temporary name, finds it by searching the library, then renames it. If Bunny returns an id (`id`, `guid` or `videoId`), that is used directly.
+- **Imports.** Bunny's documented `POST /videos/fetch` response has no video id, but in practice it returns one (`{ "id": "…", "success": true }`, seen 2026-12-03), and the plugin uses it (`id`, `guid` or `videoId`). If a response ever lacks it, the plugin falls back to a unique temporary title, finds the video by searching the library, then renames it.
 - **Imported videos** are reported as `queued` right after the import, while Bunny fetches the file.
 - **AI captions** are listed as `processing` from the moment you request them until Bunny reports the track. That "pending" state lives in the server process's memory: after a restart, the track appears once Bunny has it.
 - **MP4 fallback** files exist only for videos encoded after the library setting was turned on. `downloadMp4` points at the highest of 1080p, 720p, 480p, 360p or 240p that the video has.
 - **Uploads expire.** Bunny drops incomplete tus uploads after about 48 hours of inactivity. Documents left `waiting` are marked `error` (`notFound`) by `syncPending` once Bunny deletes the video.
+
+- **Encoding queue.** On the standard encoding tier, new videos can wait at status `2` (processing) with `encodeProgress: 0` for a long time. On a new library (2026-12-03), uploads and URL imports, including a plain upload through Bunny's API with no plugin involved, sat there for over 15 minutes. With **Premium encoding** turned on for the library, the same files were ready in under a minute. The document stays `processing` meanwhile, and `syncPending` and webhooks pick up the change whenever it comes.
+- **Block direct URL file access.** With this library security setting on, the CDN answers `403` to requests that carry no `Referer`: HLS playlists, thumbnails, previews and MP4 files. The iframe player isn't affected. Any `Referer` passes, so players on web pages work. Server-side fetches, native apps and pages served with `referrer-policy: no-referrer` don't. Turn the setting off for those, or protect videos with token authentication instead.
+
+## Player
+
+Leaving `player` out renders Bunny's player (`player.mediadelivery.net/embed/{library}/{video}`) with the block's options mapped to its parameters: `autoplay` (always sent, since Bunny's player otherwise autoplays), `muted`, `loop`, `t`, `preload` and `captions`. To drive the player from your page (play, pause, seek, events such as `ended` and `timeupdate`), use [`examples/players/BunnyPlayer.tsx`](../../examples/players/BunnyPlayer.tsx). [`examples/frontend/bunny-player`](../../examples/frontend/bunny-player/page.tsx) shows a page with play, pause and seek buttons and the playback position. Bunny's player implements [player.js](https://github.com/embedly/player.js), which was checked against a real library (`ready`, `play`, `pause`, `timeupdate` and `getCurrentTime`). Any HLS player also works with `source.hls`; see [examples/players](../../examples/players/README.md#bunny-stream-players).
 
 ## Testing without an account
 
@@ -157,21 +164,28 @@ VIDEO_PROVIDER=bunny npm run test:e2e                 # admin and frontend E2E a
 
 The live suite (`test/live/bunny.test.ts`) runs when `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` are set. It titles every video `payload-video-streaming live: …` and deletes them afterwards; `npm run cleanup:live:bunny` is a safety net.
 
-## Unverified items
+## Live verification
 
-These come from Bunny's docs and OpenAPI spec (read 2026-12-03) but haven't been confirmed against a real library yet (plan Phase 0). The fake models them as described; the live suite should confirm them.
+The live suite (`test/live/bunny.test.ts`, 7 tests) passed against a real library on 2026-12-03, as did the admin and frontend E2E suite run against it (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=bunny npm run test:e2e`). That confirmed:
+
+- tus uploads with the server-signed headers (`AuthorizationSignature`, `AuthorizationExpire`, `VideoId`, `LibraryId`), and the `creator` meta tag.
+- `POST /videos/fetch` returns the new video's `id` (the plugin uses it), and imports encode like uploads.
+- Title and meta tag updates; caption upload, listing and deletion; listing the library page by page; deleting videos.
+- CDN URLs on the `vz-<id>-<suffix>.b-cdn.net` hostname: `playlist.m3u8`, `thumbnail.jpg`, `preview.webp` and MP4 fallback files named `play_<height>p.mp4` (only the heights the source reaches: a 240p source has `play_240p.mp4` only).
+- The embed player at `player.mediadelivery.net` and its player.js API.
+- `dateUploaded` comes without a time zone (`2026-12-03T14:14:59.718`) and is UTC.
+- The encoding queue and "Block direct URL file access" behaviour described under [Limits](#limits-and-behaviour-to-know).
+
+Still unverified (the test library has no webhook or token authentication configured):
 
 | Item | What the plugin assumes | How the fake models it |
 |---|---|---|
 | Webhook signing key | The Read-Only API key (Bunny's docs). A `resetWebhookSigningSecret` endpoint suggests it may become a separate secret, so it's a separate option | Signs with whatever `webhookOptions(secret)` set, by default its read-only key |
-| `POST /videos/fetch` response | No video id (per the spec); found by a unique temporary title | Returns a status model without an id |
+| CDN token for Stream pull zones | Bunny's advanced (`HS256-`) token with `token_path`, checked against vectors from Bunny's reference implementation | Verifies tokens with the same algorithm |
+| Embed view token | Hex SHA256 of key + video id + expiry, as `?token=&expires=` | Verifies it the same way |
 | Replacing a file with a second `PUT` | Not relied on: replace uploads a new video | Rejects a second `PUT` with 400 |
 | Moving the poster after creation | Not possible (only `thumbnail_1..5.jpg` or an image URL) | Accepts `thumbnailUrl=thumbnail_N.jpg` |
 | AI caption language tags | `<lang>-auto` (from the player's `captions` parameter docs) | Creates `<lang>-auto` tracks |
 | Player `t` format | `<seconds>s` (docs list `30s`, `1h20m45s`, `hh:mm:ss` and plain seconds) | Echoes parameters; doesn't play |
 | Player `responsive` parameter | Supported (appears in Bunny's examples, not in its parameter table); only sent when you set it | Ignored |
-| MP4 fallback file names | `play_{240,360,480,720,1080}p.mp4` | Serves the ones in `availableResolutions` when the library has MP4 fallback on |
-| CDN token for Stream pull zones | Bunny's advanced (`HS256-`) token with `token_path`, checked against vectors from Bunny's reference implementation | Verifies tokens with the same algorithm |
-| `dateUploaded` / `Timestamp` time zone | UTC, possibly without a `Z` | Sends dates without a time zone |
 | Rate limits | None published; 429 and 5xx are retried | No rate limiting |
-| `CDN Hostname` format | `vz-<id>-<suffix>.b-cdn.net` or a custom hostname | Uses `<fake>/cdn` |

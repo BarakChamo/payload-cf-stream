@@ -153,6 +153,11 @@ Details, limits and how signed playback works: [docs/providers/mux.md](./docs/pr
 2. *Optional, for private videos:* turn on **embed view token authentication** (Security) and/or **CDN token authentication** on the library's pull zone, and pass the keys as `embedTokenKey` / `cdnTokenKey`. On Bunny this applies to the whole library, not per video.
 3. *Optional:* set the library's **webhook URL** to `https://your-site.com/api/videos/webhook/bunny` and pass the library's **Read-Only API key** as `webhook.secret` (Bunny signs webhooks with it).
 
+Two library settings affect what you'll see:
+
+- **Encoding can wait in a slow queue.** On Bunny's standard encoding tier, new videos can sit at "processing, 0%" for a long time before encoding starts. In our tests on a new library (2026-12-03), uploads and URL imports stayed there for over 15 minutes. After switching the library to **Premium encoding** (paid), the same files were ready in under a minute. The plugin just reports what Bunny says, so a video stuck at 0% is waiting for Bunny, not failing. Check the library's encoding tier before you go live.
+- **"Block direct URL file access"** (library security) makes the CDN answer `403` to requests without a `Referer` header. Players on your web pages are unaffected because browsers send one. Server-side fetches, native apps, and pages with `referrer-policy: no-referrer` get `403` for the HLS URL, poster and MP4 files. For those, turn the setting off or use token authentication instead.
+
 ```ts
 import { bunnyStream } from 'payload-video-streaming/bunny'
 

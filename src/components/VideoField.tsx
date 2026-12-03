@@ -46,6 +46,9 @@ const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string
 
   useEffect(() => {
     let cancelled = false
+    // A new asset (e.g. after a replacement) gets a fresh attempt: drop the previous result.
+    setError(null)
+    setPlayback(null)
     api
       .playback(id)
       .then((p) => !cancelled && setPlayback(p))
@@ -220,10 +223,11 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
           api={api}
           id={id}
           label={replacing ? 'Upload a replacement video' : 'Upload a video'}
-          onComplete={() => {
+          onComplete={async () => {
+            // Leave replace mode only once the document is re-read: the form still holds the
+            // original video's fields, which would briefly show the panels for a video that's gone.
+            await sync()
             setReplacing(false)
-            setSynced(null)
-            void sync()
           }}
         />
       </div>
@@ -285,10 +289,10 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
       )}
 
       {ready && caps?.captions && (
-        <CaptionsManager api={api} canGenerate={caps.captions.generate} canUpload={caps.captions.upload} id={id} />
+        <CaptionsManager api={api} canGenerate={caps.captions.generate} canUpload={caps.captions.upload} id={id} key={`captions-${uid}`} />
       )}
       {ready && caps?.downloads && caps.downloads.managed === 'video' && (
-        <DownloadsPanel api={api} id={id} types={caps.downloads.types} />
+        <DownloadsPanel api={api} id={id} key={`downloads-${uid}`} types={caps.downloads.types} />
       )}
       {ready && caps?.downloads && caps.downloads.managed === 'library' && (
         <span style={styles.muted}>Downloads are managed in your {providerLabel} library settings.</span>
