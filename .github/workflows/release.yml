@@ -58,6 +58,8 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
           if [ "$PUBLISH$TAG$RELEASE" = "falsefalsefalse" ]; then NEEDED=false; else NEEDED=true; fi
+          # 0.0.0 is the placeholder before the first release, never a real version.
+          if [ "$VERSION" = "0.0.0" ]; then NEEDED=false; fi
           echo "needed=$NEEDED" >> "$GITHUB_OUTPUT"
           echo "$NAME@$VERSION from $REF: npm publish=$PUBLISH, tag=$TAG, GitHub release=$RELEASE" >> "$GITHUB_STEP_SUMMARY"
 
