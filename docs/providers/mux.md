@@ -155,20 +155,24 @@ Generated captions use `POST /video/v1/assets/:id/tracks/:audioTrackId/generate-
 - `passthrough` holds at most 255 characters, so a document's `meta` must fit in 255 characters of JSON. Titles are cut at 512 characters, `creator` at 128.
 - The plugin keeps one playback id per policy and ignores DRM playback ids.
 
-## Not verified against a live account
+## Live verification
 
-The integration was built from Mux's documentation and OpenAPI spec (read on 2026-12-03), tested against the in-process fake, and type-checked against `@mux/ts` 16.4. The live suite (`test/live/mux.test.ts`) exercises the items below but hasn't run yet, for lack of credentials:
+The integration was built from Mux's documentation and OpenAPI spec (read on 2026-12-03) and type-checked against `@mux/ts` 16.4. The live suite (`test/live/mux.test.ts`, 6 tests) passed against a real Mux environment on 2026-12-03, which confirmed:
+
+- Chunked uploads: Mux answers each chunk with `308` and a `Range` header, and the uploader continues from it; the asset resolves from the upload id.
+- Signed playback: switching swaps the playback id, the old public URLs stop working, and tokens are checked per audience (a thumbnail token is rejected for HLS).
+- Static renditions are created and removed; caption tracks are added from a URL and deleted.
+- Import by URL, sync to `ready` and delete, end to end through Payload.
+
+Still unverified (the suite doesn't reach them):
 
 | Item | What the plugin assumes | How the fake models it |
 | --- | --- | --- |
 | Maximum upload size and duration | size not documented, duration 12 hours; the plugin enforces neither | no limits |
 | Resent chunks | bytes sent twice (a chunk resent after a pause) are ignored, as in Google Cloud Storage resumable uploads, which back Mux's upload URLs | ignores overlaps, rejects gaps with 400 |
-| `308` `Range` header | reports the bytes received so far; the uploader continues from there | sends it on every `308` |
 | `PATCH` `meta` | replaces the whole object, so the plugin sends `creator_id`/`external_id` back with a new title | replaces it |
 | Clearing `passthrough` | an empty string is accepted | accepted |
-| Captions by URL | Mux fetches our signed URL soon after `POST …/tracks` (well within the hour) | doesn't fetch; records the URL (`trackSources`) and marks the track ready after a delay |
-| Token claims | `kid` in the JWT header and claims; image options as claims | checks `alg`, `kid`, signature, `exp`, `sub` and `aud` |
+| Captions by URL | Mux fetches *our signed caption-source URL* soon after `POST …/tracks` (the live test used a public file, since it needs a public `serverURL`) | doesn't fetch; records the URL (`trackSources`) and marks the track ready after a delay |
 | Webhook timestamps | rejected when more than `toleranceSeconds` in the past *or* future (Mux's SDK checks only the past) | signs with the current time |
-| Playback id swap | deleting a playback id stops its URLs promptly; CDN caches may lag | immediate |
 | Upload `cors_origin` | the browser's `Origin` header is the right value | stored, not enforced |
 | Generated captions for `auto` | Mux picks the language; the track then has a real `language_code` | uses the audio track's language |
