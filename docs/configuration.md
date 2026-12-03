@@ -1,0 +1,178 @@
+# Configuration reference
+
+Everything `videoPlugin()` and the provider factories accept, and the environment variables `videoOptionsFromEnv()` reads. For a first setup, start with the [README](../README.md#quick-start).
+
+- [Environment variables](#environment-variables)
+- [`videoPlugin()`](#videoplugin)
+- [`cloudflareStream()`](#cloudflarestream)
+- [`muxVideo()`](#muxvideo)
+- [`bunnyStream()`](#bunnystream)
+- [Several providers](#several-providers)
+- [Regions and data localization (Cloudflare)](#regions-and-data-localization-cloudflare)
+
+## Environment variables
+
+`videoOptionsFromEnv(overrides?, env?)` reads these and sets up every provider whose required variables are present. Anything passed in `overrides` wins; `overrides.cloudflare`, `overrides.mux` and `overrides.bunny` are merged into each provider's options, and `overrides.providers` replaces the detected providers.
+
+**Core:**
+
+| Variable | Option |
+| --- | --- |
+| `VIDEO_DEFAULT_PROVIDER` | `defaultProvider` |
+| `VIDEO_SIGNED_PLAYBACK` (or `CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS`) | `upload.signedPlayback` |
+| `VIDEO_TOKEN_TTL_SECONDS` (or `CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS`) | `playback.expiresIn` |
+| `VIDEO_SYNC_CRON` (or `CLOUDFLARE_STREAM_SYNC_CRON`) | `syncPendingTask.cron` (e.g. `*/5 * * * *`) |
+
+**Cloudflare Stream** (configured when `CLOUDFLARE_ACCOUNT_ID` is set; `cloudflareOptionsFromEnv()` from `payload-video-streaming/cloudflare` reads the same variables):
+
+| Variable | `cloudflareStream()` option |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | `accountId` (required) |
+| `CLOUDFLARE_STREAM_API_TOKEN` (or `CLOUDFLARE_API_TOKEN`) | `apiToken` (required) |
+| `CLOUDFLARE_STREAM_CUSTOMER_CODE` | `customerCode` |
+| `CLOUDFLARE_STREAM_DELIVERY_BASE_URL` | `deliveryBaseUrl` |
+| `CLOUDFLARE_STREAM_API_BASE_URL` | `apiBaseUrl` |
+| `CLOUDFLARE_STREAM_WEBHOOK_SECRET` | `webhook.secret` |
+| `CLOUDFLARE_STREAM_SIGNING_KEY_ID` + `CLOUDFLARE_STREAM_SIGNING_KEY_PEM` (or `_JWK`) | `signingKey` |
+| `CLOUDFLARE_STREAM_MAX_DURATION_SECONDS` | `upload.maxDurationSeconds` |
+| `CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES` | `upload.directUploadMaxBytes` |
+| `CLOUDFLARE_STREAM_ALLOWED_ORIGINS` (comma-separated) | `upload.allowedOrigins` |
+| `CLOUDFLARE_STREAM_WATERMARK_UID` | `upload.watermarkUID` |
+
+**Mux** (configured when `MUX_TOKEN_ID` and `MUX_TOKEN_SECRET` are set; Mux's own variable names; `muxOptionsFromEnv()` from `payload-video-streaming/mux`):
+
+| Variable | `muxVideo()` option |
+| --- | --- |
+| `MUX_TOKEN_ID` | `tokenId` (required) |
+| `MUX_TOKEN_SECRET` | `tokenSecret` (required) |
+| `MUX_SIGNING_KEY_ID` + `MUX_SIGNING_KEY_PRIVATE` | `signingKey` |
+| `MUX_WEBHOOK_SECRET` | `webhook.secret` |
+| `MUX_API_BASE_URL` | `apiBaseUrl` |
+| `MUX_UPLOAD_CORS_ORIGIN` | `upload.corsOrigin` |
+| `MUX_VIDEO_QUALITY` (`basic`, `plus`, `premium`) | `upload.videoQuality` |
+| `MUX_UPLOAD_TIMEOUT_SECONDS` | `upload.timeoutSeconds` |
+| `MUX_TEST_ASSETS` (`1`/`true`) | `upload.test` |
+| `MUX_PLAYBACK_RESTRICTION_ID` | `playback.playbackRestrictionId` |
+
+**Bunny Stream** (configured when `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` are set; `bunnyOptionsFromEnv()` from `payload-video-streaming/bunny`):
+
+| Variable | `bunnyStream()` option |
+| --- | --- |
+| `BUNNY_STREAM_LIBRARY_ID` | `libraryId` (required) |
+| `BUNNY_STREAM_API_KEY` | `apiKey` (required) |
+| `BUNNY_STREAM_CDN_HOSTNAME` | `cdnHostname` (required) |
+| `BUNNY_STREAM_TOKEN_KEY` | `embedTokenKey` |
+| `BUNNY_CDN_TOKEN_KEY` | `cdnTokenKey` |
+| `BUNNY_STREAM_WEBHOOK_SECRET` (the library's Read-Only API key) | `webhook.secret` |
+| `BUNNY_STREAM_COLLECTION_ID` | `collectionId` |
+| `BUNNY_STREAM_API_BASE_URL` | `apiBaseUrl` |
+
+## `videoPlugin()`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `providers` | (required unless `disabled`) | The providers, e.g. `[cloudflareStream({ … })]`. Each needs a unique `id` |
+| `defaultProvider` | the first provider | Provider for new uploads when several are configured |
+| `collection.slug` | `videos` | Collection slug |
+| `collection.adminGroup` | (none) | Admin sidebar group |
+| `collection.access` | Payload defaults (logged-in users) | Access functions for the videos collection, e.g. `{ read: () => true }` for public sites. See [Who can see videos](../README.md#who-can-see-videos) |
+| `collection.override` | (none) | `(collection) => collection`: last chance to change the generated collection (access, fields, hooks…) |
+| `access.upload` | collection `create` (or `update` when replacing) | Extra check for creating uploads and imports |
+| `access.playback` | collection `read` | Extra check before handing out signed playback tokens |
+| `access.manage` | collection `update` | Extra check for captions, downloads and sync |
+| `upload.signedPlayback` | `false` | Default for new videos |
+| `upload.thumbnailTime` | (none) | Default poster frame, in seconds |
+| `upload.creator` | uploading user's ID | `(req) => string` stored as the asset's `creator` |
+| `playback.expiresIn` | `3600` | Signed token lifetime in seconds (at most the providers' maximum; Cloudflare's is 86400) |
+| `playback.coverDuration` | `{ factor: 2, marginSeconds: 600 }` | Extends tokens to `duration × factor + marginSeconds` so they outlast the video (still capped). `false` always uses `expiresIn` |
+| `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |
+| `videoBlock` | `false` | `true` (or `{ slug, defaults, fields, … }`) registers the video block in `config.blocks`, so fields and Lexical can reference it by slug |
+| `syncPendingTask` | `false` | `true` registers the `videoSyncPending` Payload jobs task (queue or run it yourself) |
+| `syncPendingTask.cron` | (none) | How often to sync pending videos, e.g. `'*/5 * * * *'` (5 fields, or 6 with seconds). Adds the schedule and a `jobs.autoRun` entry, so nothing else is needed |
+| `syncPendingTask.queue` | `videos` | Jobs queue for the schedule and autoRun entry |
+| `syncPendingTask.autoRun` | `true` with `cron` | Set `false` if you run jobs yourself (a worker or `/api/payload-jobs/run`) |
+| `syncPendingTask.schedule` | (none) | Full Payload jobs `schedule` array; overrides `cron`/`queue` |
+| `syncPendingTask.batchSize` / `.slug` | `50` / `videoSyncPending` | Documents per run / task slug |
+| `deleteFromProvider` | `true` | Delete the provider asset when its document is deleted |
+| `disabled` | `false` | Keeps the schema but turns off endpoints, hooks and UI. `providers` may be empty |
+
+## `cloudflareStream()`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `accountId` | (required) | Cloudflare account ID |
+| `apiToken` | (required) | API token with Stream:Edit |
+| `id` / `label` | `cloudflare` / `Cloudflare Stream` | Provider id stored on documents, and its admin label. Set `id` to configure two accounts |
+| `customerCode` | auto | `customer-<code>.cloudflarestream.com` |
+| `deliveryBaseUrl` | (none) | Base URL for playback URLs, e.g. a custom or regional hostname. Overrides `customerCode` |
+| `apiBaseUrl` | `https://api.cloudflare.com/client/v4` | Override for API gateways or proxies (or the fake server) |
+| `signingKey` | (none) | `{ keyId, pem \| jwk }` for local token signing. Without it, tokens come from Cloudflare's rate-limited `/token` API |
+| `webhook.secret` | (none) | Turns on `POST /api/videos/webhook/cloudflare` |
+| `webhook.toleranceSeconds` | `300` | Maximum signature age |
+| `upload.maxDurationSeconds` | `3600` | Cloudflare rejects longer videos (max 36000). Storage is reserved for this duration until the upload completes |
+| `upload.directUploadMaxBytes` | 200 MB | Files above this use resumable tus uploads |
+| `upload.tusChunkSize` | 50 MiB | Normalised to Cloudflare's rules (5–200 MiB, multiple of 256 KiB) |
+| `upload.allowedOrigins` | `[]` | Hostnames allowed to embed new videos |
+| `upload.expiryMinutes` | `360` | How long an upload URL stays valid |
+| `upload.watermarkUID` | (none) | Watermark profile applied to new uploads |
+| `upload.scheduledDeletionDays` | (none) | Auto-delete new videos after N days |
+| `playback.accessRules` | (none) | Default [access rules](https://developers.cloudflare.com/stream/viewing-videos/securing-your-stream/) embedded in tokens (at most 5) |
+| `playback.iframe` / `playback.thumbnail` | (none) | Default iframe player and thumbnail options |
+| `fetch` | global `fetch` | Custom fetch (tests) |
+
+Cloudflare stores the poster position as a fraction of the duration. The plugin's `thumbnailTime` is in seconds, so a poster time chosen before the duration is known is applied as soon as the video is ready.
+
+## `muxVideo()`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `tokenId` / `tokenSecret` | (required) | Access token with Mux Video read + write |
+| `id` / `label` | `mux` / `Mux` | Provider id stored on documents, and its admin label. Set `id` to configure two environments |
+| `signingKey` | (none) | `{ keyId, privateKey }` (base64 PEM as Mux returns it) for signed playback. Tokens are signed per audience (video, poster, animated, storyboard) |
+| `webhook.secret` / `.toleranceSeconds` | (none) / `300` | Turns on `POST /api/videos/webhook/mux` |
+| `upload.chunkSize` | 16 MiB | Browser upload chunk size (rounded to a multiple of 256 KiB) |
+| `upload.corsOrigin` | the uploading browser's origin | `cors_origin` of direct uploads |
+| `upload.videoQuality` / `upload.maxResolutionTier` | Mux's defaults | `basic` / `plus` / `premium`; `1080p` / `1440p` / `2160p` |
+| `upload.timeoutSeconds` | `3600` | How long an unused upload URL stays valid |
+| `upload.test` | `false` | Create free, watermarked test assets that Mux deletes after 24 h |
+| `playback.thumbnail` / `.animated` | (none) | Poster and animated preview options (inside the token for signed videos) |
+| `playback.playbackRestrictionId` | (none) | Referrer / user-agent restriction added to every signed token |
+| `delivery` | Mux's hosts | `{ stream, image, player }` base URLs, e.g. for a custom domain |
+| `apiBaseUrl`, `fetch` | Mux's API, global `fetch` | Overrides for proxies and tests |
+
+## `bunnyStream()`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `libraryId` / `apiKey` / `cdnHostname` | (required) | The video library, its API key and its CDN hostname (or a full base URL for a custom hostname) |
+| `id` / `label` | `bunny` / `Bunny Stream` | Provider id stored on documents, and its admin label. Set `id` to configure two libraries |
+| `embedTokenKey` | (none) | Set when the library uses embed view token authentication: iframe URLs are signed |
+| `cdnTokenKey` | (none) | Set when the pull zone uses CDN token authentication: HLS, images and MP4 URLs are signed (directory tokens, so segments inherit them) |
+| `webhook.secret` / `.toleranceSeconds` | (none) / `21600` | The library's Read-Only API key; turns on `POST /api/videos/webhook/bunny`. Events older than the tolerance are ignored |
+| `collectionId` | (none) | Put new videos in this Bunny collection |
+| `upload.tusChunkSize` / `.tusSignatureTtlSeconds` | none / `86400` | tus chunk size; how long the browser's upload signature stays valid (min 3600) |
+| `playback.iframe` | (none) | Default iframe options. `autoplay` is always sent, because Bunny's player autoplays otherwise |
+| `playback.tokenCountries` | (none) | Lock signed CDN URLs to these countries |
+| `apiBaseUrl`, `embedBaseUrl`, `fetch` | Bunny's hosts, global `fetch` | Overrides for proxies and tests |
+
+On Bunny, signed playback and MP4 downloads are library settings, so the admin shows them read-only, and the poster time can only be set when the video is created.
+
+## Several providers
+
+```ts
+videoPlugin({
+  providers: [cloudflareStream({ … }), muxVideo({ … }), bunnyStream({ … })],
+  defaultProvider: 'mux',
+})
+```
+
+New uploads go to `defaultProvider`; with more than one provider the admin uploader shows a select. Existing documents keep playing from the provider that stores them, and a replacement upload stays on the same provider. Moving videos between providers isn't supported.
+
+## Regions and data localization (Cloudflare)
+
+Cloudflare Stream has **no per-video region or jurisdiction setting** in its API. Videos are stored and delivered from Cloudflare's global network. The provider exposes every endpoint it talks to, so it works with any regional or proxied setup:
+
+- `apiBaseUrl`: route API calls through a gateway or proxy.
+- `deliveryBaseUrl`: serve playback from a custom or regional hostname.
+
+Account-level data localization (Cloudflare's [Customer Metadata Boundary](https://developers.cloudflare.com/data-localization/metadata-boundary/get-started/), EU/US) is configured in the Cloudflare dashboard, not through Stream. Cloudflare's [GraphQL datasets reference](https://developers.cloudflare.com/data-localization/metadata-boundary/graphql-datasets/) lists the Stream analytics datasets as **US only**. Check Cloudflare's current documentation for your compliance needs.

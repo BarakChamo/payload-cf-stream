@@ -13,7 +13,7 @@ npm run dev          # admin at http://payload-video-streaming.localhost/admin, 
 
 Use Bun only to install dependencies (`bun install`, `bun add`); run everything else with Node and the npm scripts (Vitest, Playwright, tsx).
 
-You don't need a provider account, Docker or a database server. The dev app and the tests use SQLite, an in-memory MongoDB, an embedded Postgres and built-in fakes of the provider APIs. See [Local development](./README.md#local-development-no-containers-no-provider-account) for details.
+You don't need a provider account, Docker or a database server. The dev app and the tests use SQLite, an in-memory MongoDB, an embedded Postgres and built-in fakes of the provider APIs. See [Local development](./README.md#local-development) for details.
 
 ## Before you open a pull request
 
