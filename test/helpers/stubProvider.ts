@@ -117,8 +117,15 @@ export class StubProvider implements VideoProvider {
     return upload.error ? { error: upload.error, uploadId } : { assetId: upload.assetId ?? null, uploadId }
   }
 
+  /** Makes the next `getAsset` throw, like a provider outage. */
+  failNextGetAsset = false
+
   async getAsset(ref: ProviderRef): Promise<NeutralAsset | null> {
     this.calls.push('getAsset')
+    if (this.failNextGetAsset) {
+      this.failNextGetAsset = false
+      throw Object.assign(new Error('provider unavailable'), { status: 503 })
+    }
     return (ref.assetId && this.assets.get(ref.assetId)) || null
   }
 

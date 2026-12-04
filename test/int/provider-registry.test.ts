@@ -128,6 +128,36 @@ describe('several providers', () => {
     expect((await post('unknown')).status).toBe(404)
   })
 
+  it('applies a retried delivery when the first attempt failed', async () => {
+    const onStub = await uploadTo('stub')
+    const uploadId = onStub.upload.ref.uploadId!
+    const assetId = stub.completeUpload(uploadId)
+    stub.setStatus(assetId, 'ready')
+    const body = JSON.stringify({ assetId, eventId: 'evt-retry', uploadId })
+    const post = () => ctx.api('POST', `/${SLUG}/webhook/stub`, { body, headers: { 'content-type': 'application/json', 'x-stub-signature': STUB_SECRET } })
+    stub.failNextGetAsset = true
+    expect((await post()).status).toBeGreaterThanOrEqual(500)
+    // The provider retries the same event: it must not be dropped as a duplicate.
+    expect(await (await post()).json()).toEqual({ matched: true, ok: true })
+    expect(await getDoc(ctx, onStub.id)).toMatchObject({ assetId, status: 'ready' })
+  })
+
+  it('marks a video whose asset was deleted at the provider', async () => {
+    const onStub = await uploadTo('stub')
+    const uploadId = onStub.upload.ref.uploadId!
+    const assetId = stub.completeUpload(uploadId)
+    stub.setStatus(assetId, 'ready')
+    const post = (eventId: string) =>
+      ctx.api('POST', `/${SLUG}/webhook/stub`, {
+        body: JSON.stringify({ assetId, eventId, uploadId }),
+        headers: { 'content-type': 'application/json', 'x-stub-signature': STUB_SECRET },
+      })
+    await post('evt-ready')
+    stub.assets.delete(assetId)
+    expect(await (await post('evt-deleted')).json()).toEqual({ matched: true, ok: true })
+    expect(await getDoc(ctx, onStub.id)).toMatchObject({ error: { code: 'notFound' }, readyToStream: false, status: 'error' })
+  })
+
   it('mounts endpoints contributed by providers', async () => {
     const res = await ctx.api('GET', `/${SLUG}/providers/stub/ping`)
     expect(res.status).toBe(200)

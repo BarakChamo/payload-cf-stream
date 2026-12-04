@@ -128,7 +128,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `upload.allowedOrigins` | `[]` | Hostnames allowed to embed new videos |
 | `upload.expiryMinutes` | `360` | How long an upload URL stays valid |
 | `upload.watermarkUID` | (none) | Watermark profile applied to new uploads |
-| `upload.scheduledDeletionDays` | (none) | Auto-delete new videos after N days |
+| `upload.scheduledDeletionDays` | (none) | Auto-delete new videos after N days (30 to 1096, Cloudflare's limits) |
 | `playback.accessRules` | (none) | Default [access rules](https://developers.cloudflare.com/stream/viewing-videos/securing-your-stream/) embedded in tokens (at most 5) |
 | `playback.iframe` / `playback.thumbnail` | (none) | Default iframe player and thumbnail options |
 | `fetch` | global `fetch` | Custom fetch (tests) |

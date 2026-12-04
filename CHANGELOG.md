@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+Fixes from a review against the Payload, Mux, Bunny and Cloudflare docs.
+
+### Package
+
+- The published package no longer includes source maps, which were over half its size and pointed at sources that aren't published. It's now about 0.9 MB unpacked.
+
+### Fixed
+
+- **Webhooks:** a delivery that failed (e.g. a provider or database error) is no longer dropped as a duplicate when the provider retries it.
+- **Deleted assets:** a video deleted at the provider (e.g. in its dashboard) is marked `error` (`notFound`) when its webhook arrives. Before, only unsettled videos were re-checked.
+- **Lifecycle hooks:** edits made in `onReady`, `onError` or `afterStatusChange` (e.g. a title change) are pushed to the provider. Before, they inherited the plugin's internal "don't sync" flag.
+- **`disabled: true`** keeps the `syncPendingTask` job registered (without schedule or autoRun), so disabling the plugin doesn't change the jobs collection's schema.
+- **Poster images** resolve with the editor's own access to the image collection.
+- **Mux:**
+  - The poster time is only sent once the asset is ready, and kept below the duration. Before, Mux answered with a 400 and the save failed.
+  - Generating captions again for a language replaces the earlier generated track (Mux needs unique track names).
+  - Events that change nothing (`*.created`) no longer trigger an asset read.
+  - Server uploads poll for the asset at most once a second.
+- **Cloudflare:**
+  - `upload.scheduledDeletionDays` must be 30 to 1096, Cloudflare's limits. Other values made every upload fail.
+  - Imports send `input` instead of the deprecated `url`. `StreamClient.uploadFromUrl({ url })` still works.
+  - The watermark (`upload.watermarkUID`) is applied to server uploads over 200 MB too.
+  - POSTs aren't retried on 5xx (other than 503), which could create duplicate videos.
+  - Caption generation checks the language against the ones Cloudflare supports.
+  - Signed tokens expire at most 24h minus a minute ahead, allowing for clock skew.
+- **Bunny:**
+  - Webhooks need the signature version and algorithm headers, as Bunny's docs require.
+  - The MP4 fallback picks the single resolution of libraries that encode only above 1080p.
+  - `signCdnUrl` rejects URLs that already have query parameters, which Bunny would include in the signature.
+
 ## 0.3.0 (2026-12-04)
 
 ### Changed

@@ -85,8 +85,14 @@ describe('muxEventRef', () => {
     expect(muxEventRef(event('video.asset.static_rendition.ready', { id: 'r1' }, { id: 'a2', type: 'asset' }))).toEqual({ assetId: 'a2' })
   })
 
+  it('resolves deleted assets, so the document is marked missing', () => {
+    expect(muxEventRef(event('video.asset.deleted', { id: 'a1' }))).toEqual({ assetId: 'a1' })
+  })
+
   it('ignores events the plugin has no use for', () => {
-    expect(muxEventRef(event('video.asset.deleted', { id: 'a1' }))).toBeNull()
+    expect(muxEventRef(event('video.asset.track.created', { asset_id: 'a1', id: 't1' }))).toBeNull()
+    expect(muxEventRef(event('video.asset.static_rendition.created', { asset_id: 'a1', id: 'r1' }))).toBeNull()
+    expect(muxEventRef(event('video.upload.created', { id: 'u1' }))).toBeNull()
     expect(muxEventRef(event('video.live_stream.active', { id: 'l1' }))).toBeNull()
     expect(muxEventRef(event('video.asset.ready', {}))).toBeNull()
     expect(muxEventRef(event('video.upload.created', {}))).toBeNull()

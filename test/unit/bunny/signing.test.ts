@@ -79,9 +79,9 @@ describe('CDN advanced token authentication', () => {
     expect(cdnToken(KEY, '/x', { expires: 1, userIp: '2001:db8:1:2:9:9:9:9' }).token).toBe(a)
   })
 
-  it('rejects query parameters in directory tokens and keeps them for file tokens', () => {
+  it('rejects URLs with query parameters, which Bunny would include in the signature', () => {
     expect(() => signCdnUrl('https://h/x/a.m3u8?v=1', KEY, { directory: true, expires: 1 })).toThrow(/query/)
-    expect(signCdnUrl('https://h/x/a.jpg?width=10', KEY, { expires: 5 })).toMatch(/^https:\/\/h\/x\/a\.jpg\?width=10&token=HS256-/)
+    expect(() => signCdnUrl('https://h/x/a.jpg?width=10', KEY, { expires: 5 })).toThrow(/query/)
   })
 
   it('verifies tokens like the CDN: expiry, path scope, tampering', () => {

@@ -86,13 +86,26 @@ export const verifyMuxWebhookSignature = ({
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
 
 /**
+ * Events that never change what the plugin stores. Skipping them saves an asset read per event (Mux
+ * gives each delivery 5 seconds, and rate-limits asset reads).
+ */
+const IGNORED_EVENTS = new Set([
+  'video.asset.static_rendition.created',
+  'video.asset.track.created',
+  'video.upload.created',
+])
+
+/**
  * The asset (or pending upload) a Mux notification is about, or `null` for events the plugin ignores
- * (live streams, deleted assets…). Asset state is never taken from the payload: Mux may deliver events
+ * (live streams, events that change nothing…). Deleted assets resolve to the asset, whose read then comes back empty. Asset state is never taken from the payload: Mux may deliver events
  * twice or out of order, so the core re-reads the asset (`getAsset`) instead.
  */
 export const muxEventRef = (event: MuxWebhookEvent): null | ProviderRef => {
   const { data, type } = event
   if (!data || typeof data !== 'object' || typeof type !== 'string') {
+    return null
+  }
+  if (IGNORED_EVENTS.has(type)) {
     return null
   }
   if (type.startsWith('video.upload.')) {
@@ -104,7 +117,7 @@ export const muxEventRef = (event: MuxWebhookEvent): null | ProviderRef => {
     const assetId = str(data.asset_id)
     return { ...(assetId ? { assetId } : {}), uploadId }
   }
-  if (!type.startsWith('video.asset.') || type === 'video.asset.deleted' || type === 'video.asset.live_stream_completed') {
+  if (!type.startsWith('video.asset.') || type === 'video.asset.live_stream_completed' || IGNORED_EVENTS.has(type)) {
     return null
   }
   // Track and static rendition events carry the asset id in `data.asset_id`; asset events in `data.id`.

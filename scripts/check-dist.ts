@@ -17,10 +17,10 @@ export const DEV_ONLY_PROVIDER_PACKAGES = ['cloudflare', '@mux/ts'] as const
 
 /**
  * Unpacked size budget in bytes, about 25% above the size when it was set. Raise it deliberately.
- * Last raised when Mux and Bunny joined Cloudflare (1.62 MB unpacked with all three providers,
- * source maps included).
+ * Last set when source maps were dropped from the build (they were over half the package and pointed
+ * at sources that aren't published): 0.89 MB unpacked.
  */
-export const UNPACKED_SIZE_BUDGET = 2_000_000
+export const UNPACKED_SIZE_BUDGET = 1_100_000
 
 export type DistFile = { content: string; path: string }
 export type ForbiddenImport = { path: string; specifier: string }

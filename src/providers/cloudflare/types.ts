@@ -109,8 +109,18 @@ export type TusUploadResult = {
   uid: string
 }
 
-export type CopyFromUrlRequest = {
-  url: string
+export type CopyFromUrlRequest = (
+  | {
+      /** The video's URL. */
+      input: string
+      url?: never
+    }
+  | {
+      input?: never
+      /** @deprecated Cloudflare deprecated `url` in favor of `input`; the client sends it as `input`. */
+      url: string
+    }
+) & {
   watermark?: { uid: string }
 } & StreamVideoSettings
 
@@ -181,3 +191,6 @@ export type StreamStorageUsage = {
   totalStorageMinutesLimit: number
   videoCount: number
 }
+
+/** Languages Cloudflare generates captions for, from https://developers.cloudflare.com/stream/edit-videos/adding-captions/. */
+export const CLOUDFLARE_GENERATED_CAPTION_LANGUAGES = ['cs', 'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru'] as const

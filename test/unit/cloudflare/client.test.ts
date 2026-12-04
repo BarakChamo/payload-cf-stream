@@ -163,10 +163,13 @@ describe('StreamClient', () => {
   })
 
   it('copies from URL', async () => {
-    const { calls, client } = setup(ok({ status: { state: 'downloading' }, uid: 'c' }))
-    await client.uploadFromUrl({ meta: { name: 'n' }, url: 'https://x/y.mp4' })
+    const { calls, client } = setup(ok({ status: { state: 'downloading' }, uid: 'c' }), ok({ status: { state: 'downloading' }, uid: 'd' }))
+    await client.uploadFromUrl({ input: 'https://x/y.mp4', meta: { name: 'n' } })
     expect(calls[0]!.url).toBe(`${BASE}/copy`)
-    expect(JSON.parse(calls[0]!.body as string)).toEqual({ meta: { name: 'n' }, url: 'https://x/y.mp4' })
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ input: 'https://x/y.mp4', meta: { name: 'n' } })
+    // The deprecated `url` is sent as `input`.
+    await client.uploadFromUrl({ url: 'https://x/z.mp4' })
+    expect(JSON.parse(calls[1]!.body as string)).toEqual({ input: 'https://x/z.mp4' })
   })
 
   it('uploads small files with multipart then applies settings', async () => {
@@ -180,6 +183,16 @@ describe('StreamClient', () => {
     expect(calls[0]!.body).toBeInstanceOf(FormData)
     expect(calls[0]!.headers['Upload-Creator']).toBe('c')
     expect(JSON.parse(calls[1]!.body as string)).toEqual({ meta: { name: 'a.mp4' }, requireSignedURLs: true })
+  })
+
+  it('retries 5xx for idempotent requests only (a POST may already have created the video)', async () => {
+    const fail = () => new Response('oops', { status: 502 })
+    const get = setup(fail, ok({ uid: 'v' }))
+    expect(await get.client.getVideo('v')).toMatchObject({ uid: 'v' })
+    expect(get.fetchMock).toHaveBeenCalledTimes(2)
+    const post = setup(fail, ok({ uid: 'v' }))
+    await expect(post.client.uploadFromUrl({ input: 'https://x/a.mp4' })).rejects.toThrow()
+    expect(post.fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('retries network failures for idempotent requests and reports them clearly', async () => {

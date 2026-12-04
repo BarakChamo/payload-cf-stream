@@ -47,7 +47,7 @@ export const BUNNY_CAPABILITIES: ProviderCapabilities = {
   posterFrame: 'choices',
   // Bunny's own animated preview (preview.webp); its range can't be chosen.
   animatedPoster: 'preview',
-  // Bunny's seek sprites have an undocumented layout, so there's no WebVTT track to point players at.
+  // Bunny's seek sprites (`/seek/_N.jpg`) come without a WebVTT track; the plugin doesn't build one yet.
   storyboard: false,
   uploadProtocols: ['tus'],
   webhooks: true,

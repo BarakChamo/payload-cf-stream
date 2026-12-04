@@ -66,8 +66,8 @@ export type CloudflareStreamOptions = {
     /** Max video duration Cloudflare will accept (storage is reserved for it). Default 3600 (1h). Max 36000. */
     maxDurationSeconds?: number
     /**
-     * Automatically delete new videos after this many days (Cloudflare `scheduledDeletion`, min 30 days
-     * per Cloudflare's limits). Default: never.
+     * Automatically delete new videos after this many days (Cloudflare `scheduledDeletion`): 30 to 1096,
+     * Cloudflare's limits. Default: never.
      */
     scheduledDeletionDays?: number
     /** tus chunk size in bytes. Default 50MiB (normalised to Cloudflare's constraints). */
@@ -140,8 +140,8 @@ export const resolveCloudflareOptions = (options: CloudflareStreamOptions): Reso
     }
   }
   const scheduledDeletionDays = options.upload?.scheduledDeletionDays
-  if (scheduledDeletionDays !== undefined && !(scheduledDeletionDays >= 1)) {
-    fail('`upload.scheduledDeletionDays` must be a positive number of days')
+  if (scheduledDeletionDays !== undefined && !(scheduledDeletionDays >= 30 && scheduledDeletionDays <= 1096)) {
+    fail('`upload.scheduledDeletionDays` must be between 30 and 1096 days (Cloudflare rejects uploads otherwise)')
   }
   for (const [key, value] of [
     ['apiBaseUrl', options.apiBaseUrl],

@@ -43,7 +43,7 @@ const header = (headers: HeaderSource, name: string): null | string => {
 /**
  * Verifies a Bunny Stream webhook.
  * @param rawBody the exact request body string; do not re-serialise parsed JSON.
- * @param secret the library's Read-Only API key (or the webhook signing secret, if Bunny gave you one).
+ * @param secret the library's Read-Only API key (Bunny signs webhooks with it; there's no separate secret).
  */
 export const verifyBunnyWebhook = ({
   headers,
@@ -58,12 +58,16 @@ export const verifyBunnyWebhook = ({
   if (!signature) {
     return { ok: false, reason: 'missing_header' }
   }
+  // Bunny's docs: always check both before computing the signature.
   const version = header(headers, BUNNY_SIGNATURE_VERSION_HEADER)
-  if (version && version.toLowerCase() !== 'v1') {
+  const algorithm = header(headers, BUNNY_SIGNATURE_ALGORITHM_HEADER)
+  if (!version || !algorithm) {
+    return { ok: false, reason: 'missing_header' }
+  }
+  if (version.toLowerCase() !== 'v1') {
     return { ok: false, reason: 'unsupported_version' }
   }
-  const algorithm = header(headers, BUNNY_SIGNATURE_ALGORITHM_HEADER)
-  if (algorithm && algorithm.toLowerCase() !== 'hmac-sha256') {
+  if (algorithm.toLowerCase() !== 'hmac-sha256') {
     return { ok: false, reason: 'unsupported_algorithm' }
   }
   return hexEquals(signature.trim(), computeBunnyWebhookSignature(secret, rawBody)) ? { ok: true } : { ok: false, reason: 'invalid_signature' }

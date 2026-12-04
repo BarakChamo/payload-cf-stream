@@ -134,8 +134,8 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
   it('server-side upload from URL (copy)', async () => {
     const video = await client.uploadFromUrl({
       creator: CREATOR,
+      input: PUBLIC_SAMPLE,
       meta: { name: 'payload-video-streaming live: copy' },
-      url: PUBLIC_SAMPLE,
     })
     created.add(video.uid)
     expect(['downloading', 'queued', 'inprogress', 'ready']).toContain(video.status?.state)

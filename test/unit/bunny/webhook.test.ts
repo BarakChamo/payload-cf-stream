@@ -32,8 +32,16 @@ describe('verifyBunnyWebhook', () => {
     })
     expect(verifyBunnyWebhook({ headers: new Headers(headers), rawBody: body, secret: SECRET })).toEqual({ ok: true })
     // Plain objects with any header case work too.
-    expect(verifyBunnyWebhook({ headers: { 'X-BunnyStream-Signature': expected.toUpperCase() }, rawBody: body, secret: SECRET })).toEqual({
-      ok: true,
+    const mixedCase = {
+      'X-BunnyStream-Signature': expected.toUpperCase(),
+      'X-BunnyStream-Signature-Algorithm': 'HMAC-SHA256',
+      'X-BunnyStream-Signature-Version': 'V1',
+    }
+    expect(verifyBunnyWebhook({ headers: mixedCase, rawBody: body, secret: SECRET })).toEqual({ ok: true })
+    // Bunny's docs: the version and algorithm headers are required.
+    expect(verifyBunnyWebhook({ headers: { 'X-BunnyStream-Signature': expected }, rawBody: body, secret: SECRET })).toEqual({
+      ok: false,
+      reason: 'missing_header',
     })
   })
 

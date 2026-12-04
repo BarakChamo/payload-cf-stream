@@ -104,8 +104,9 @@ export const cdnToken = (key: string, path: string, options: CdnTokenOptions): {
  */
 export const signCdnUrl = (url: string, key: string, options: { directory?: boolean } & CdnTokenOptions): string => {
   const parsed = new URL(url)
-  if (options.directory && parsed.search) {
-    throw new Error('Directory tokens do not support query parameters')
+  // Bunny signs every query parameter of the URL; pass extra ones as `token_*` options instead.
+  if (parsed.search) {
+    throw new Error('signCdnUrl: the URL must not have query parameters (Bunny would reject the token)')
   }
   const { params, token } = cdnToken(key, parsed.pathname, options)
   const tail = params.map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('')
@@ -113,8 +114,7 @@ export const signCdnUrl = (url: string, key: string, options: { directory?: bool
   if (options.directory) {
     return `${base}/bcdn_token=${token}${tail}&expires=${options.expires}${parsed.pathname}`
   }
-  const existing = parsed.search ? `${parsed.search}&` : '?'
-  return `${base}${parsed.pathname}${existing}token=${token}${tail}&expires=${options.expires}`
+  return `${base}${parsed.pathname}?token=${token}${tail}&expires=${options.expires}`
 }
 
 /** Splits a path signed in directory form (`/bcdn_token=…&expires=…/rest`) into its token parameters and real path. */

@@ -18,6 +18,8 @@ import type {
 import type { CloudflareStreamOptions, ResolvedCloudflareStreamOptions } from './options.js'
 import type { StreamAccessRule, StreamVideo, StreamVideoSettings } from './types.js'
 
+import { CLOUDFLARE_GENERATED_CAPTION_LANGUAGES } from './types.js'
+
 import { CloudflareStreamError, StreamClient } from './client.js'
 import { captionToNeutral, downloadsToNeutral, secondsToPct, videoToAsset } from './mapping.js'
 import { MAX_TOKEN_TTL_SECONDS, resolveCloudflareOptions } from './options.js'
@@ -99,7 +101,12 @@ export class CloudflareStreamProvider implements VideoProvider {
     })
 
     this.captions = {
-      generate: async (ref, language) => captionToNeutral(await this.client.generateCaption(requireAssetId(ref), language)),
+      generate: async (ref, language) => {
+        if (!(CLOUDFLARE_GENERATED_CAPTION_LANGUAGES as readonly string[]).includes(language)) {
+          throw new CloudflareStreamError(`Cloudflare generates captions in ${CLOUDFLARE_GENERATED_CAPTION_LANGUAGES.join(', ')} (got "${language}")`, 400)
+        }
+        return captionToNeutral(await this.client.generateCaption(requireAssetId(ref), language))
+      },
       list: async (ref) => (await this.client.listCaptions(requireAssetId(ref))).map(captionToNeutral),
       remove: async (ref, language) => this.client.deleteCaption(requireAssetId(ref), language),
       upload: async (ref, language, vtt) => captionToNeutral(await this.client.uploadCaption(requireAssetId(ref), language, vtt)),
@@ -242,7 +249,7 @@ export class CloudflareStreamProvider implements VideoProvider {
       meta: { ...input.meta, name: input.title },
       requireSignedURLs: input.signedPlayback,
       scheduledDeletion: this.scheduledDeletion(),
-      url: input.url,
+      input: input.url,
       ...(this.options.upload.watermarkUID ? { watermark: { uid: this.options.upload.watermarkUID } } : {}),
     })
     return this.asset(video)
@@ -258,6 +265,7 @@ export class CloudflareStreamProvider implements VideoProvider {
       meta: { ...input.meta, name: input.title },
       requireSignedURLs: input.signedPlayback,
       scheduledDeletion: this.scheduledDeletion(),
+      watermarkUID: this.options.upload.watermarkUID,
     })
     return this.asset(video)
   }

@@ -713,8 +713,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
     }
 
     if (first === 'copy' && method === 'POST') {
-      if (typeof body.url !== 'string') {
-        return json(res, 400, failure(10005, 'url is required'))
+      if (typeof body.input !== 'string') {
+        return json(res, 400, failure(10005, 'input is required'))
       }
       const video = this.newVideo('downloading')
       this.applySettings(video, body)
