@@ -15,7 +15,8 @@ export type BunnyStreamOptions = {
   cdnHostname: string
   /**
    * CDN token authentication key of the library's pull zone. Set it exactly when token authentication
-   * is enabled on that pull zone: HLS, thumbnails, previews and MP4 files then get signed URLs.
+   * is enabled on that pull zone: HLS, thumbnails, previews and MP4 files then get signed URLs. It's
+   * usually the same key as `embedTokenKey` (the library's token authentication key).
    */
   cdnTokenKey?: string
   /** Put new videos in this collection (its GUID). */
@@ -54,8 +55,8 @@ export type BunnyStreamOptions = {
   /** Webhook verification. Without a secret the provider's webhook endpoint is disabled. */
   webhook?: {
     /**
-     * The library's Read-Only API key, which Bunny uses to sign webhooks (or a separate webhook signing
-     * secret, if your library has one).
+     * The library's Read-Only API key, which Bunny uses to sign webhooks. Rotating it fails retries of
+     * earlier notifications, which are signed with the new key.
      */
     secret?: string
     /** Reject notifications whose `Timestamp` is older than this many seconds. Default 21600 (6h, longer than Bunny's retries). 0 disables. */

@@ -128,7 +128,8 @@ export const MP4_FALLBACK_HEIGHTS = [1080, 720, 480, 360, 240] as const
 
 /**
  * The best MP4 fallback file for a video: the highest available resolution Bunny makes MP4s for
- * (`play_720p.mp4`…), or `play_720p.mp4` when the resolutions aren't known.
+ * (`play_720p.mp4`…). A library encoding only above 1080p gets an MP4 of that resolution. Falls back
+ * to `play_720p.mp4` when the resolutions aren't known.
  */
 export const mp4FallbackFile = (video: Pick<BunnyVideo, 'availableResolutions' | 'height'> | null | undefined): string => {
   const available = new Set(
@@ -137,6 +138,6 @@ export const mp4FallbackFile = (video: Pick<BunnyVideo, 'availableResolutions' |
       .map((r) => Number.parseInt(r.trim(), 10))
       .filter(Number.isFinite),
   )
-  const height = MP4_FALLBACK_HEIGHTS.find((h) => available.has(h))
+  const height = MP4_FALLBACK_HEIGHTS.find((h) => available.has(h)) ?? (available.size === 1 ? [...available][0] : undefined)
   return `play_${height ?? 720}p.mp4`
 }

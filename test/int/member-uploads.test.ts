@@ -22,8 +22,12 @@ const calls: { hook: string; previous: null | string; status: string }[] = []
 let failHooks = false
 const ids: Record<'admin' | 'editor' | 'viewer', number | string> = {} as never
 
-const record = (hook: string) => (args: VideoStatusChangeArgs) => {
+let renameOnReady = false
+const record = (hook: string) => async (args: VideoStatusChangeArgs) => {
   calls.push({ hook, previous: args.previousStatus, status: args.status })
+  if (renameOnReady && hook === 'onReady') {
+    await args.req.payload.update({ id: args.doc.id, collection: SLUG, data: { title: 'Renamed by onReady' }, overrideAccess: true, req: args.req })
+  }
   if (failHooks) {
     throw new Error(`${hook} failed on purpose`)
   }
@@ -242,6 +246,18 @@ describe('lifecycle hooks', () => {
     expect(doc.error).toMatchObject({ code: 'ERR_TEST' })
     expect(calls.filter((c) => c.hook === 'onError')).toHaveLength(1)
     expect(calls.some((c) => c.hook === 'onReady')).toBe(false)
+  })
+
+  it("pushes the hooks' own edits to the provider", async () => {
+    renameOnReady = true
+    try {
+      const { body } = await upload('admin')
+      const doc = await settle(body.id, body.upload.ref, 'ready')
+      expect(doc.title).toBe('Renamed by onReady')
+      expect((await ctx.provider.getAsset({ assetId: doc.assetId! }))!.title).toBe('Renamed by onReady')
+    } finally {
+      renameOnReady = false
+    }
   })
 
   it('logs hook errors without failing the change', async () => {

@@ -239,7 +239,8 @@ export class MuxVideoProvider implements VideoProvider {
     const blob = input.file instanceof Blob ? input.file : new Blob([input.file as Uint8Array<ArrayBuffer>])
     await this.client.putFile(upload.url!, blob, this.options.upload.chunkSize)
     const deadline = Date.now() + this.options.upload.serverUploadTimeoutMs
-    let delay = 200
+    // Mux asks clients not to poll more than once a second.
+    let delay = 1000
     for (;;) {
       const resolved = await this.resolveUpload(upload.id)
       if (resolved?.assetId) {
@@ -307,8 +308,11 @@ export class MuxVideoProvider implements VideoProvider {
         body.passthrough = passthrough ?? ''
       }
     }
-    if (patch.thumbnailTime !== undefined) {
-      body.thumbnail_time = patch.thumbnailTime
+    // Mux only takes a poster time on a ready asset, below its duration (400 otherwise). Until it's
+    // ready, the time is applied when the asset becomes ready (the core pushes it then).
+    if (patch.thumbnailTime !== undefined && patch.thumbnailTime !== null && asset.status === 'ready') {
+      const duration = asset.duration
+      body.thumbnail_time = duration ? Math.min(Math.max(0, patch.thumbnailTime), Math.max(0, duration - 0.1)) : Math.max(0, patch.thumbnailTime)
     }
     if (Object.keys(body).length) {
       asset = await this.client.updateAsset(assetId, body)
@@ -488,6 +492,10 @@ export class MuxVideoProvider implements VideoProvider {
     const source = audio.find((t) => t.primary) ?? audio[0]
     if (!source) {
       throw httpError(400, 'Missing audio: the video has no audio track to generate captions from')
+    }
+    // Track names must be unique: generating again replaces the language's earlier generated track.
+    for (const track of this.textTracks(asset, language).filter((t) => t.text_source?.startsWith('generated'))) {
+      await this.client.deleteTrack(asset.id, track.id)
     }
     const name = `${language === 'auto' ? 'Captions' : languageName(language)} (auto-generated)`
     const created = await this.client.generateSubtitles(asset.id, source.id, [{ language_code: language, name }])

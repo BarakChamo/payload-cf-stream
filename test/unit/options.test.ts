@@ -124,9 +124,11 @@ describe('videoPlugin jobs wiring', () => {
     expect(tasksOf(manual)).toEqual(['videoSyncPending'])
   })
 
-  it('does not register the task when disabled', () => {
-    const config = apply({ disabled: true, providers: [], syncPendingTask: { cron: '* * * * *' } })
-    expect(config.jobs).toBeUndefined()
+  it('keeps the task (for the jobs schema) but no schedule or autoRun when disabled', () => {
+    const config = apply({ disabled: true, providers: [], syncPendingTask: { autoRun: true, cron: '* * * * *' } })
+    expect(config.jobs?.tasks?.map((t) => t.slug)).toHaveLength(1)
+    expect(config.jobs?.tasks?.[0]?.schedule).toBeUndefined()
+    expect(config.jobs?.autoRun).toBeUndefined()
   })
 })
 

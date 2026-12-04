@@ -36,6 +36,8 @@ describe('resolveCloudflareOptions', () => {
     [{ signingKey: { keyId: '' } }, /keyId/],
     [{ signingKey: { keyId: 'k' } }, /pem.*jwk/],
     [{ upload: { scheduledDeletionDays: 0 } }, /scheduledDeletionDays/],
+    [{ upload: { scheduledDeletionDays: 29 } }, /scheduledDeletionDays/],
+    [{ upload: { scheduledDeletionDays: 1097 } }, /scheduledDeletionDays/],
     [{ apiBaseUrl: 'not a url' }, /apiBaseUrl/],
     [{ deliveryBaseUrl: '/relative' }, /deliveryBaseUrl/],
     [{ playback: { accessRules: Array.from({ length: 6 }, () => ({ action: 'allow', type: 'any' })) } }, /5 rules/],

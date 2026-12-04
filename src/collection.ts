@@ -121,7 +121,15 @@ const resolvePosterImage = async (service: VideoService, poster: VideoDoc['poste
   const media = (typeof image === 'object'
     ? image
     : await req.payload
-        .findByID({ id: image, collection: imageCollection as never, depth: 0, overrideAccess: true, req })
+        .findByID({
+          id: image,
+          collection: imageCollection as never,
+          depth: 0,
+          // An editor may only use images they can read; internal writes (no user) aren't limited.
+          overrideAccess: !req.user,
+          req,
+          ...(req.user ? { user: req.user } : {}),
+        })
         .catch(() => null)) as null | { url?: null | string }
   const url = media?.url
   if (!url) {
@@ -517,14 +525,24 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
     }
     const args: VideoStatusChangeArgs = { doc: video, previousDoc: previous, previousStatus, req, status: video.status }
     const hooks = [afterStatusChange, video.status === 'ready' ? onReady : undefined, video.status === 'error' ? onError : undefined]
-    for (const hook of hooks) {
-      if (!hook) {
-        continue
+    // Status changes mostly come from the plugin's own silent writes. Their "don't push" flag must not
+    // reach writes the hooks make (e.g. a title change), or those would never reach the provider.
+    const skipSync = req.context[SKIP_SYNC_CONTEXT_KEY]
+    delete req.context[SKIP_SYNC_CONTEXT_KEY]
+    try {
+      for (const hook of hooks) {
+        if (!hook) {
+          continue
+        }
+        try {
+          await hook(args)
+        } catch (err) {
+          req.payload.logger.error({ err, msg: `[${PKG}] a lifecycle hook failed for video ${String(video.id)}` })
+        }
       }
-      try {
-        await hook(args)
-      } catch (err) {
-        req.payload.logger.error({ err, msg: `[${PKG}] a lifecycle hook failed for video ${String(video.id)}` })
+    } finally {
+      if (skipSync !== undefined) {
+        req.context[SKIP_SYNC_CONTEXT_KEY] = skipSync
       }
     }
     return doc

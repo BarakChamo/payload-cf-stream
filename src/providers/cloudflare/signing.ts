@@ -2,8 +2,8 @@ import { createPrivateKey, createSign, type JsonWebKey as NodeJsonWebKey, type K
 
 import type { StreamAccessRule } from './types.js'
 
-/** Cloudflare rejects tokens that expire more than 24h in the future. */
-export const MAX_TOKEN_TTL_SECONDS = 24 * 60 * 60
+/** Cloudflare rejects tokens that expire more than 24h in the future: a minute short of it allows for clock skew. */
+export const MAX_TOKEN_TTL_SECONDS = 24 * 60 * 60 - 60
 
 export type StreamSigningKeyInput = {
   /** Key id returned by `POST /stream/keys`. */

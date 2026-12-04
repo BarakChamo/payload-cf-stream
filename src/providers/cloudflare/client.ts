@@ -148,7 +148,8 @@ export class StreamClient {
         const detail = cause.cause?.code ?? cause.cause?.message ?? cause.message
         throw new CloudflareStreamError(`Could not reach the Cloudflare Stream API (${method} ${url.pathname}): ${detail}`, 0)
       }
-      const retryable = response.status === 429 || response.status >= 500
+      // 5xx is retried only when repeating is safe: a POST may have created the video already.
+      const retryable = response.status === 429 || (response.status >= 500 && (idempotent || response.status === 503))
       if (retryable && attempt < this.maxRetries) {
         attempt++
         const retryAfter = Number(response.headers.get('retry-after'))
@@ -275,8 +276,8 @@ export class StreamClient {
   }
 
   /** Asks Cloudflare to fetch a video from a public URL. */
-  uploadFromUrl(body: CopyFromUrlRequest): Promise<StreamVideo> {
-    return this.request<StreamVideo>('/copy', { json: body, method: 'POST' })
+  uploadFromUrl({ input, url, ...rest }: CopyFromUrlRequest): Promise<StreamVideo> {
+    return this.request<StreamVideo>('/copy', { json: { ...rest, input: input ?? url }, method: 'POST' })
   }
 
   /**
@@ -284,7 +285,7 @@ export class StreamClient {
    */
   async uploadFile(
     file: Blob | Uint8Array,
-    options: { chunkSize?: number; filename?: string } & StreamVideoSettings = {},
+    options: { chunkSize?: number; filename?: string; watermarkUID?: string } & StreamVideoSettings = {},
   ): Promise<StreamVideo> {
     const blob = file instanceof Blob ? file : new Blob([file as Uint8Array<ArrayBuffer>])
     const name = options.filename ?? (options.meta?.name as string | undefined) ?? 'upload'
@@ -299,6 +300,7 @@ export class StreamClient {
         scheduledDeletion: options.scheduledDeletion,
         thumbnailTimestampPct: options.thumbnailTimestampPct,
         uploadLength: blob.size,
+        watermarkUID: options.watermarkUID,
       })
       await this.tusPatchAll(location, blob, options.chunkSize)
       return this.getVideo(uid)

@@ -60,23 +60,25 @@ export const videoPlugin =
     }
 
     const task = options.syncPendingTask
-    if (enabled && task) {
+    // Registered even when disabled: the task slug is part of the jobs collection's schema.
+    if (task) {
       const syncTask: TaskConfig<{ input: object; output: SyncPendingResult }> = {
         slug: task.slug,
-        handler: async ({ req }) => ({ output: await service.syncPending({ limit: task.batchSize, req }) }),
+        handler: async ({ req }) => ({
+          output: enabled ? await service.syncPending({ limit: task.batchSize, req }) : { checked: 0, failed: 0, missing: 0 },
+        }),
         label: 'Videos: sync pending videos',
         retries: 0,
-        ...(task.schedule ? { schedule: task.schedule } : {}),
+        ...(enabled && task.schedule ? { schedule: task.schedule } : {}),
       }
       config.jobs = { ...config.jobs, tasks: [...(config.jobs?.tasks ?? []), syncTask as unknown as TaskConfig] }
-      if (task.autoRun && task.cron) {
-        const entry = { cron: task.cron, queue: task.queue }
-        const existing = config.jobs.autoRun
-        config.jobs.autoRun =
-          typeof existing === 'function'
-            ? async (payload) => [...(await existing(payload)), entry]
-            : [...(existing ?? []), entry]
-      }
+    }
+    if (enabled && task?.autoRun && task.cron && config.jobs) {
+      const jobs = config.jobs
+      const entry = { cron: task.cron, queue: task.queue }
+      const existing = jobs.autoRun
+      jobs.autoRun =
+        typeof existing === 'function' ? async (payload) => [...(await existing(payload)), entry] : [...(existing ?? []), entry]
     }
 
     return config

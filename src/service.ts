@@ -741,16 +741,7 @@ export class VideoService {
         const asset = await this.fetchAsset(provider, doc, req)
         if (asset === null) {
           result.missing++
-          await this.updateDocSilently(
-            doc.id,
-            {
-              error: { code: 'notFound', message: `The video no longer exists on ${provider.label}` },
-              lastSyncedAt: new Date().toISOString(),
-              readyToStream: false,
-              status: 'error',
-            },
-            req,
-          )
+          await this.markMissing(provider, doc, req)
         } else if (asset) {
           await this.applyAsset(provider, asset, req, doc)
         }
@@ -760,6 +751,20 @@ export class VideoService {
       }
     }
     return result
+  }
+
+  /** Marks a document whose asset no longer exists at its provider (e.g. deleted in the provider's dashboard). */
+  private async markMissing(provider: VideoProvider, doc: VideoDoc, req: PayloadRequest): Promise<void> {
+    await this.updateDocSilently(
+      doc.id,
+      {
+        error: { code: 'notFound', message: `The video no longer exists on ${provider.label}` },
+        lastSyncedAt: new Date().toISOString(),
+        readyToStream: false,
+        status: 'error',
+      },
+      req,
+    )
   }
 
   /**
@@ -878,23 +883,26 @@ export class VideoService {
     const seen = this.seenWebhookEvents.get(provider.id) ?? new Set<string>()
     this.seenWebhookEvents.set(provider.id, seen)
     for (const event of result.events) {
-      if (event.eventId) {
-        if (seen.has(event.eventId)) {
-          continue
+      if (event.eventId && seen.has(event.eventId)) {
+        continue
+      }
+      const doc = await this.findDocByAsset(provider.id, event.ref, req)
+      if (doc) {
+        matched = true
+        const asset = event.asset ?? (await this.fetchAsset(provider, { ...doc, ...refOf({ ...doc, ...event.ref }) }, req))
+        if (asset) {
+          await this.applyAsset(provider, asset, req, doc, event.ref)
+        } else if (asset === null && doc.status !== 'error') {
+          // Deleted at the provider (e.g. in its dashboard): settled videos aren't re-checked otherwise.
+          await this.markMissing(provider, doc, req)
         }
+      }
+      // Only once applied: if applying throws, the provider's retry of this event must not be skipped.
+      if (event.eventId) {
         seen.add(event.eventId)
         if (seen.size > WEBHOOK_DEDUPE_SIZE) {
           seen.delete(seen.values().next().value!)
         }
-      }
-      const doc = await this.findDocByAsset(provider.id, event.ref, req)
-      if (!doc) {
-        continue
-      }
-      matched = true
-      const asset = event.asset ?? (await this.fetchAsset(provider, { ...doc, ...refOf({ ...doc, ...event.ref }) }, req))
-      if (asset) {
-        await this.applyAsset(provider, asset, req, doc, event.ref)
       }
     }
     await this.recordWebhook(provider.id, { lastDelivery: { at: new Date().toISOString(), matched } }, req)
