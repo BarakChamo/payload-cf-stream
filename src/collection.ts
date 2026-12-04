@@ -188,6 +188,8 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
           {
             name: 'mode',
             type: 'select',
+            // Set by the picker's tabs.
+            admin: { hidden: true },
             defaultValue: 'frame',
             options: imageCollection ? [...POSTER_MODES] : POSTER_MODES.filter((m) => m.value !== 'image'),
             validate: validateMode as never,
@@ -195,10 +197,8 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
           {
             name: 'choice',
             type: 'number',
-            admin: {
-              condition: (data) => mode(data) === 'frame' && posterSupport(service, data).posterFrame === 'choices',
-              description: "Which of the provider's generated thumbnails to show (1 to 5).",
-            },
+            // Set by the picker's thumbnail grid.
+            admin: { hidden: true },
             label: 'Thumbnail',
             max: 5,
             min: 1,
@@ -347,10 +347,11 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
     {
       name: 'signedPlayback',
       type: 'checkbox',
-      // Read-only for providers where signing is a library-wide setting (it mirrors that setting).
+      // Read-only: it mirrors the provider's `signedPlayback` setting, the same for all of its videos
+      // (editable only for custom providers that sign per video).
       access: { update: ({ doc }) => perVideoSigning(doc) },
       admin: {
-        description: 'Only allow playback with a signed token.',
+        description: "Playback needs a signed token. Set for all of the provider's videos in its configuration (`signedPlayback`).",
         position: 'sidebar',
       },
       defaultValue: service.options.upload.signedPlayback,
@@ -370,7 +371,15 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       type: 'collapsible',
       admin: { initCollapsed: true, position: 'sidebar' },
       fields: [
-        { name: 'duration', type: 'number', admin: { ...readOnly, description: 'Seconds' } },
+        {
+          name: 'duration',
+          type: 'number',
+          admin: {
+            ...readOnly,
+            ...(enabled ? { components: { Cell: `${PKG}/client#DurationCell` } } : {}),
+            description: 'Seconds',
+          },
+        },
         {
           type: 'row',
           fields: [
@@ -464,7 +473,20 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
       const poster = { ...(originalDoc as VideoDoc | undefined)?.poster, ...data.poster } as NonNullable<VideoDoc['poster']>
       data = { ...data, poster: { ...data.poster, imageUrl: await resolvePosterImage(service, poster, req) } }
     }
-    if (operation !== 'update' || !originalDoc || context?.[SKIP_SYNC_CONTEXT_KEY] || req.context?.[SKIP_SYNC_CONTEXT_KEY]) {
+    const internal = context?.[SKIP_SYNC_CONTEXT_KEY] || req.context?.[SKIP_SYNC_CONTEXT_KEY]
+    // Signing is set by the provider's configuration (`signedPlayback`), the same for all its videos:
+    // editors and API clients can't change it per video.
+    if (!internal && (operation === 'create' || operation === 'update') && data) {
+      const providerId = (data.provider ?? (originalDoc as VideoDoc | undefined)?.provider ?? service.providers.defaultId) as string | undefined
+      const provider = providerId && service.providers.has(providerId) ? service.providers.get(providerId) : undefined
+      if (provider && provider.capabilities.signedPlayback !== 'video') {
+        data = {
+          ...data,
+          signedPlayback: operation === 'create' || !originalDoc ? service.signedFor(provider) : (originalDoc as VideoDoc).signedPlayback,
+        }
+      }
+    }
+    if (operation !== 'update' || !originalDoc || internal) {
       return data
     }
     const next = { ...originalDoc, ...data } as VideoDoc

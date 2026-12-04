@@ -1,4 +1,5 @@
 import type { CloudflareStreamOptions } from './options.js'
+import { envFlag } from '../../utils/envFlag.js'
 
 type Env = Record<string, string | undefined>
 
@@ -24,6 +25,7 @@ const stripUndefined = <T extends object>(o: T): T =>
  * | `CLOUDFLARE_STREAM_CUSTOMER_CODE` | `customerCode` |
  * | `CLOUDFLARE_STREAM_DELIVERY_BASE_URL` | `deliveryBaseUrl` |
  * | `CLOUDFLARE_STREAM_WEBHOOK_SECRET` | `webhook.secret` |
+ * | `CLOUDFLARE_STREAM_SIGNED_PLAYBACK` | `signedPlayback` |
  * | `CLOUDFLARE_STREAM_SIGNING_KEY_ID` + `_PEM` or `_JWK` | `signingKey` |
  * | `CLOUDFLARE_STREAM_MAX_DURATION_SECONDS` | `upload.maxDurationSeconds` |
  * | `CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES` | `upload.directUploadMaxBytes` |
@@ -52,6 +54,7 @@ export const cloudflareOptionsFromEnv = (env: Env = process.env): CloudflareStre
     apiToken: env.CLOUDFLARE_STREAM_API_TOKEN || env.CLOUDFLARE_API_TOKEN || '',
     customerCode: env.CLOUDFLARE_STREAM_CUSTOMER_CODE || undefined,
     deliveryBaseUrl: env.CLOUDFLARE_STREAM_DELIVERY_BASE_URL || undefined,
+    signedPlayback: envFlag(env.CLOUDFLARE_STREAM_SIGNED_PLAYBACK),
     signingKey: keyId && (pem || jwk) ? stripUndefined({ jwk: jwk || undefined, keyId, pem: pem || undefined }) : undefined,
     upload: Object.keys(upload).length ? upload : undefined,
     webhook: env.CLOUDFLARE_STREAM_WEBHOOK_SECRET ? { secret: env.CLOUDFLARE_STREAM_WEBHOOK_SECRET } : undefined,

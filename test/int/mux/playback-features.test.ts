@@ -27,29 +27,40 @@ const playback = async (id: number | string) =>
 const token = (url: string, param = 'token') => decodeMuxToken(new URL(url).searchParams.get(param)!).payload
 
 describe('signed playback', () => {
-  it('turns signing on and off by swapping the playback id', async () => {
+  it('turns signing on and off for every video by swapping the playback id (provider setting)', async () => {
     const { assetId, doc } = await createVideoDoc(ctx)
     const publicId = doc.playbackId!
     const open = await playback(doc.id)
     expect(open).toMatchObject({ playbackId: publicId, signed: false })
     expect((await fetch(open.urls.hls)).status).toBe(200)
 
+    // Editors can't sign a single video.
     expect((await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { signedPlayback: true } })).status).toBe(200)
-    const signedDoc = await getDoc(ctx, doc.id)
-    expect(signedDoc.signedPlayback).toBe(true)
-    expect(signedDoc.playbackId).not.toBe(publicId)
-    expect(ctx.fake.assets.get(assetId)!.playback_ids).toEqual([{ id: signedDoc.playbackId, policy: 'signed' }])
+    expect((await getDoc(ctx, doc.id)).signedPlayback).toBe(false)
 
-    const signed = await playback(doc.id)
-    expect(signed).toMatchObject({ playbackId: signedDoc.playbackId, signed: true })
-    expect((await fetch(signed.urls.hls)).status).toBe(200)
-    expect((await fetch(open.urls.hls)).status).toBe(404) // the old public id is gone
-    expect((await fetch(signed.urls.hls.split('?')[0])).status).toBe(403) // no token
+    const options = ctx.provider.options as { signedPlayback?: boolean }
+    options.signedPlayback = true
+    try {
+      expect((await getVideo(ctx.payload).applySigning()).updated).toBeGreaterThanOrEqual(1)
+      const signedDoc = await getDoc(ctx, doc.id)
+      expect(signedDoc.signedPlayback).toBe(true)
+      expect(signedDoc.playbackId).not.toBe(publicId)
+      expect(ctx.fake.assets.get(assetId)!.playback_ids).toEqual([{ id: signedDoc.playbackId, policy: 'signed' }])
 
-    expect((await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { signedPlayback: false } })).status).toBe(200)
-    const reopened = await getDoc(ctx, doc.id)
-    expect(reopened.playbackId).not.toBe(signedDoc.playbackId)
-    expect((await playback(doc.id)).signed).toBe(false)
+      const signed = await playback(doc.id)
+      expect(signed).toMatchObject({ playbackId: signedDoc.playbackId, signed: true })
+      expect((await fetch(signed.urls.hls)).status).toBe(200)
+      expect((await fetch(open.urls.hls)).status).toBe(404) // the old public id is gone
+      expect((await fetch(signed.urls.hls.split('?')[0])).status).toBe(403) // no token
+
+      options.signedPlayback = false
+      await getVideo(ctx.payload).applySigning()
+      const reopened = await getDoc(ctx, doc.id)
+      expect(reopened.playbackId).not.toBe(signedDoc.playbackId)
+      expect((await playback(doc.id)).signed).toBe(false)
+    } finally {
+      options.signedPlayback = undefined
+    }
   })
 
   it('signs one token per audience, for as long as the video plus a margin', async () => {

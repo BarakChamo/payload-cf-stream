@@ -13,6 +13,9 @@ export class VideoApiError extends Error {
   }
 }
 
+/** Reads in flight, shared by every client instance: components that load the same data at once make one request. */
+const inflight = new Map<string, Promise<unknown>>()
+
 /** Minimal typed client for the plugin's REST endpoints, used by the admin components. */
 export const createPluginApi = (apiBase: string, collectionSlug: string) => {
   const base = `${apiBase.replace(/\/+$/, '')}/${collectionSlug}`
@@ -36,6 +39,18 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
     return json as T
   }
 
+  /** A GET shared with identical requests already in flight. */
+  const read = <T,>(path: string): Promise<T> => {
+    const key = `${base}${path}`
+    const pending = inflight.get(key)
+    if (pending) {
+      return pending as Promise<T>
+    }
+    const request = call<T>(path).finally(() => inflight.delete(key))
+    inflight.set(key, request)
+    return request
+  }
+
   return {
     captions: (id: number | string) => call<{ captions: CaptionTrack[] }>(`/${id}/captions`),
     createDownload: (id: number | string, type: DownloadType) =>
@@ -53,11 +68,11 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
       call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}/generate`, { method: 'POST' }),
     importFromUrl: (url: string, title?: string, provider?: string) =>
       call<{ doc: VideoDoc }>('/import', { body: JSON.stringify({ provider, title, url }), method: 'POST' }),
-    playback: (id: number | string) => call<VideoPlayback>(`/${id}/playback`),
+    playback: (id: number | string) => read<VideoPlayback>(`/${id}/playback`),
     /** Generated thumbnails editors can choose as the poster (providers with `posterFrame: 'choices'`). */
-    posterChoices: (id: number | string) => call<{ choices: string[] }>(`/${id}/poster-choices`),
+    posterChoices: (id: number | string) => read<{ choices: string[] }>(`/${id}/poster-choices`),
     sync: (id: number | string) => call<{ doc: VideoDoc }>(`/${id}/sync`, { method: 'POST' }),
-    webhookStatus: () => call<{ providers: WebhookStatus[] }>('/webhooks/status'),
+    webhookStatus: () => read<{ providers: WebhookStatus[] }>('/webhooks/status'),
     uploadCaption: (id: number | string, language: string, file: File) => {
       const form = new FormData()
       form.append('file', file, file.name)

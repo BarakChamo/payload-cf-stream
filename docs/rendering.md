@@ -47,7 +47,30 @@ The video documents themselves stay as private as your collection access says. V
 
 ## Signed (private) videos
 
-Turn on `signedPlayback` for a video (or `upload.signedPlayback` for every new one). Then:
+Signed playback is optional, off by default, and **one setting per provider**: every video a provider stores is signed, or none is.
+- **Turning it on:** set it with the provider's `signedPlayback` option, or for every provider with the plugin's `upload.signedPlayback`.
+- **In the admin:** editors see the setting but can't change it for a single video.
+
+```ts
+cloudflareStream({ accountId, apiToken, signedPlayback: true, signingKey })
+muxVideo({ tokenId, tokenSecret, signedPlayback: true, signingKey })
+bunnyStream({ libraryId, apiKey, cdnHostname, signedPlayback: true, embedTokenKey, cdnTokenKey })
+```
+
+| Provider | Environment variable | Needs |
+| --- | --- | --- |
+| Cloudflare Stream | `CLOUDFLARE_STREAM_SIGNED_PLAYBACK` | Nothing more. A `signingKey` is optional: without one, the playback endpoint asks Cloudflare's rate-limited `/token` API |
+| Mux | `MUX_SIGNED_PLAYBACK` | A `signingKey`: Mux has no token API (startup fails without one) |
+| Bunny Stream | `BUNNY_STREAM_SIGNED_PLAYBACK` | The library's token authentication turned on in Bunny, and its token keys. On by default when a token key is set |
+
+**Public and signed videos side by side:** configure the provider twice, with different `id`s and one of them signed. Editors then choose the provider when they upload.
+
+**Changing the setting:**
+- New videos follow the new setting.
+- Existing videos update when they next sync. To update them all at once, run `getVideo(payload).applySigning()`.
+- On Mux, switching replaces a video's playback ID, so old URLs stop working.
+
+When a provider signs its videos:
 - **With a signing key**, every read includes freshly signed URLs, for readers that pass `access.playback`. That means `signingKey` on Cloudflare and Mux, and the token keys on Bunny.
 - **Without one**, reads return `urls: null`. `Video` then calls the playback endpoint, which can only sign through Cloudflare's rate-limited `/token` API. Mux and Bunny have no such API, so configure their keys.
 
@@ -61,7 +84,6 @@ const { urls, expiresAt } = await res.json()
 - By default a token lasts `max(playback.expiresIn, duration × 2 + 10 minutes)`, capped at the provider's maximum.
 
 **How it differs by provider:**
-- **Bunny:** signing is a library setting, so the admin shows `signedPlayback` read-only.
 - **Mux:** switching a video between public and signed replaces its playback ID, so old public URLs stop working.
 - **Downloads of signed videos:** the token must allow them. That happens automatically once an MP4 download is ready, or pass `?downloadable=true`.
 

@@ -41,7 +41,8 @@ export const CLOUDFLARE_CAPABILITIES: ProviderCapabilities = {
   importFromUrl: true,
   progress: true,
   serverUpload: true,
-  signedPlayback: 'video',
+  // One setting for every video (`signedPlayback` option).
+  signedPlayback: 'library',
   thumbnailTime: true,
   posterFrame: 'time',
   animatedPoster: 'clip',
@@ -350,6 +351,14 @@ export class CloudflareStreamProvider implements VideoProvider {
     }
     const token = await this.client.createToken(uid, { accessRules, downloadable: opts.downloadable, exp: now + expiresIn })
     return { expiresAt, token }
+  }
+
+  /**
+   * Whether every video of this provider is signed (the `signedPlayback` option). Unset: the plugin's
+   * `upload.signedPlayback` applies.
+   */
+  get signsPlayback(): boolean | undefined {
+    return this.options.signedPlayback
   }
 
   frameUrl(thumbnailUrl: string, seconds: number, size?: { height?: number; width?: number }): string {

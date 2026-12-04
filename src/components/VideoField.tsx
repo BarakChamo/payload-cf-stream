@@ -1,6 +1,6 @@
 'use client'
 
-import { useDocumentInfo, useForm, useFormFields } from '@payloadcms/ui'
+import { CopyToClipboard, ShimmerEffect, useDocumentInfo, useForm, useFormFields } from '@payloadcms/ui'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ClientProviderInfo } from '../core/provider.js'
@@ -9,7 +9,8 @@ import type { PluginApi } from './api.js'
 
 import { CaptionsManager } from './CaptionsManager.js'
 import { DownloadsPanel } from './DownloadsPanel.js'
-import { formatBytes, formatDuration, STATUS_TEXT, statusTone, styles } from './styles.js'
+import { formatBytes, formatDuration, STATUS_TEXT } from './format.js'
+import { Notice, Progress, PvsButton, StatusPill } from './ui.js'
 import { Uploader } from './Uploader.js'
 import { usePluginApi } from './usePluginApi.js'
 
@@ -59,44 +60,59 @@ const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string
   }, [api, id, refreshKey])
 
   if (error) {
-    return <span style={styles.error}>Could not load the player: {error}</span>
+    return <Notice tone="danger">Could not load the player: {error}</Notice>
   }
   if (!playback) {
-    return <span style={styles.muted}>Loading player…</span>
+    return (
+      <div aria-busy="true" className="pvs-media" style={{ background: 'none', overflow: 'hidden' }}>
+        <ShimmerEffect height="100%" width="100%" />
+      </div>
+    )
   }
   if (!playback.urls) {
-    return <span style={styles.muted}>This video requires signed URLs and you are not allowed to play it.</span>
+    return <Notice>This video requires signed URLs and you are not allowed to play it.</Notice>
   }
+  const urls = playback.urls
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div className="pvs-stack">
       <iframe
         allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
         allowFullScreen
+        className="pvs-media"
         data-testid="video-player"
-        src={playback.urls.iframe}
-        style={styles.player}
+        loading="lazy"
+        src={urls.iframe}
         title="Video player"
       />
-      <details>
-        <summary style={styles.muted}>Playback URLs{playback.signed ? ` (signed, expires ${new Date(playback.expiresAt!).toLocaleString()})` : ''}</summary>
-        <table style={styles.table}>
-          <tbody>
-            {(['hls', 'dash', 'iframe', 'watch', 'thumbnail'] as const)
-              .filter((key) => playback.urls![key])
-              .map((key) => (
-                <tr key={key}>
-                  <td style={{ ...styles.td, width: 90 }}>{key.toUpperCase()}</td>
-                  <td style={{ ...styles.td, wordBreak: 'break-all' }}>
-                    <code>{playback.urls![key]}</code>
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
+      <details className="pvs-disclosure">
+        <summary>
+          Playback URLs{playback.signed && playback.expiresAt ? ` (signed, expires ${new Date(playback.expiresAt).toLocaleString()})` : ''}
+        </summary>
+        <ul className="pvs-list">
+          {URL_KEYS.filter(([key]) => urls[key]).map(([key, label]) => (
+            <li className="pvs-list__item pvs-list__item--two" key={key}>
+              <span className="pvs-muted">{label}</span>
+              <span className="pvs-actions" style={{ flexWrap: 'nowrap', minWidth: 0 }}>
+                <code style={{ minWidth: 0 }}>{urls[key]}</code>
+                <CopyToClipboard successMessage="Copied" value={urls[key]} />
+              </span>
+            </li>
+          ))}
+        </ul>
       </details>
     </div>
   )
 }
+
+const URL_KEYS = [
+  ['hls', 'HLS'],
+  ['dash', 'DASH'],
+  ['iframe', 'Player'],
+  ['watch', 'Watch page'],
+  ['poster', 'Poster'],
+  ['thumbnail', 'Thumbnail'],
+  ['storyboard', 'Storyboard'],
+] as const
 
 /**
  * The main admin UI for a video document: upload / replace, processing status, player preview,
@@ -193,8 +209,8 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
   // Create view: upload first, then open the created document.
   if (!id) {
     return (
-      <div data-testid="video-video-field" style={styles.card}>
-        <h3 style={styles.heading}>Video</h3>
+      <div className="pvs pvs-container pvs-card" data-testid="video-video-field">
+        <h3 className="pvs-title">Video</h3>
         <Uploader
           api={api}
           onComplete={(result) => {
@@ -203,21 +219,17 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
           provider={defaultProvider}
           providers={providers}
         />
-        <span style={styles.muted}>The video document is created automatically when you upload.</span>
+        <span className="pvs-muted">The video document is created automatically when you upload.</span>
       </div>
     )
   }
 
   if (!(uid || pendingUpload) || replacing) {
     return (
-      <div data-testid="video-video-field" style={styles.card}>
-        <div style={styles.row}>
-          <h3 style={styles.heading}>{replacing ? 'Replace video' : 'Video'}</h3>
-          {replacing && (
-            <button onClick={() => setReplacing(false)} style={styles.button} type="button">
-              Cancel
-            </button>
-          )}
+      <div className="pvs pvs-container pvs-card" data-testid="video-video-field">
+        <div className="pvs-row">
+          <h3 className="pvs-title">{replacing ? 'Replace video' : 'Video'}</h3>
+          {replacing && <PvsButton onClick={() => setReplacing(false)}>Cancel</PvsButton>}
         </div>
         <Uploader
           api={api}
@@ -236,56 +248,71 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
 
   const pct = caps?.progress ? (synced?.progress ?? null) : null
   const error = info.error
+  const busy = status === 'waiting' || status === 'queued' || status === 'processing'
   return (
-    <div data-testid="video-video-field" style={styles.card}>
-      <div style={styles.row}>
-        <div style={{ alignItems: 'center', display: 'flex', gap: 8 }}>
-          <h3 style={styles.heading}>Video</h3>
-          <span data-testid="video-status" style={styles.badge(statusTone(status))}>
+    <div className="pvs pvs-container pvs-card" data-testid="video-video-field">
+      <div className="pvs-row">
+        <h3 className="pvs-title">
+          Video
+          <StatusPill status={status} testId="video-status">
             {STATUS_TEXT[status ?? ''] ?? status ?? 'Unknown'}
             {status === 'processing' && pct !== null ? ` ${Math.round(pct)}%` : ''}
-          </span>
-        </div>
-        <div style={styles.actions}>
-          <button data-testid="video-sync" onClick={() => void sync()} style={styles.button} type="button">
+          </StatusPill>
+        </h3>
+        <div className="pvs-actions">
+          <PvsButton onClick={() => void sync()} testId="video-sync">
             Refresh status
-          </button>
-          <button onClick={() => setReplacing(true)} style={styles.button} type="button">
-            Replace video
-          </button>
+          </PvsButton>
+          <PvsButton onClick={() => setReplacing(true)}>Replace video</PvsButton>
         </div>
       </div>
 
-      {status === 'processing' && pct !== null && (
-        <div style={styles.progressOuter}>
-          <div style={styles.progressInner(pct)} />
-        </div>
-      )}
+      {status === 'processing' && pct !== null && <Progress label="Encoding progress" value={pct} />}
       {status === 'error' && (
-        <span role="alert" style={styles.error}>
+        <Notice tone="danger">
           {providerLabel} could not process this video{error?.code ? ` (${error.code})` : ''}
           {error?.message ? `: ${error.message}` : '.'} Try replacing it with another file.
-        </span>
+        </Notice>
       )}
-      {syncError && <span style={styles.error}>Status refresh failed: {syncError}</span>}
-      {(status === 'waiting' || status === 'queued' || status === 'processing') && (
-        <span style={styles.muted}>{providerLabel} is processing the video. This page updates automatically.</span>
-      )}
+      {syncError && <Notice tone="danger">Status refresh failed: {syncError}</Notice>}
+      {busy && <Notice>{providerLabel} is processing the video. This page updates automatically.</Notice>}
 
       {ready && <Player api={api} id={id} refreshKey={`${uid}-${String(info.signedPlayback ?? '')}`} />}
 
       {ready && (
-        <span style={styles.muted}>
-          {formatDuration(info.duration)} · {info.width && info.height ? `${info.width}×${info.height} · ` : ''}
-          {formatBytes(info.size)} · <code>{uid}</code>
-        </span>
+        <dl className="pvs-facts">
+          <div>
+            <dt>Length</dt>
+            <dd>{formatDuration(info.duration)}</dd>
+          </div>
+          {info.width && info.height ? (
+            <div>
+              <dt>Size</dt>
+              <dd>
+                {info.width}×{info.height}
+              </dd>
+            </div>
+          ) : null}
+          {info.size ? (
+            <div>
+              <dt>File</dt>
+              <dd>{formatBytes(info.size)}</dd>
+            </div>
+          ) : null}
+          <div>
+            <dt>{provider?.label ?? 'Provider'} ID</dt>
+            <dd>
+              <code>{uid}</code>
+            </dd>
+          </div>
+        </dl>
       )}
 
       {caps?.signedPlayback === 'library' && (
-        <span data-testid="video-library-signing" style={styles.muted}>
-          Signed playback is {info.signedPlayback ? 'on' : 'off'}. It is a library-wide setting in {providerLabel} (token
-          authentication), so it can't be changed for a single video.
-        </span>
+        <Notice testId="video-library-signing">
+          Signed playback is {info.signedPlayback ? 'on' : 'off'} for every {providerLabel} video. It&apos;s set in the provider&apos;s configuration
+          (<code>signedPlayback</code>), so it can&apos;t be changed for a single video.
+        </Notice>
       )}
 
       {ready && caps?.captions && (
@@ -295,7 +322,10 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
         <DownloadsPanel api={api} id={id} key={`downloads-${uid}`} types={caps.downloads.types} />
       )}
       {ready && caps?.downloads && caps.downloads.managed === 'library' && (
-        <span style={styles.muted}>Downloads are managed in your {providerLabel} library settings.</span>
+        <section className="pvs-section">
+          <h4 className="pvs-subtitle">Downloads</h4>
+          <span className="pvs-muted">Downloads are managed in your {providerLabel} library settings.</span>
+        </section>
       )}
     </div>
   )

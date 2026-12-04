@@ -22,7 +22,7 @@
 
 - **One `videos` collection, any provider.** Cloudflare Stream, Mux and Bunny Stream behind the same fields, admin and API. Configure one or several.
 - **Uploads skip your server.** Files go from the browser straight to the provider, large ones resume after interruptions, and editors can upload many at once.
-- **A real admin for video.** Upload, processing status, preview, replace, import from URL, a poster picker (any frame, an animated clip or an image), captions (uploaded or AI) and downloads. Editors can also upload straight from any video field.
+- **A real admin for video.** Upload, processing status, preview, replace, import from URL, a poster picker (any frame, an animated clip or an image), captions (uploaded or AI) and downloads. It's built from Payload's own components and design tokens, so it fits the admin in light and dark themes on Payload 3 and 4. Editors can also upload straight from any video field.
 - **Play it anywhere.** React components for video fields, blocks and rich text, with the provider's player or yours (hls.js, Video.js, Vidstack, Mux Player…).
 - **Public or private.** Visitors watch the videos your pages embed. Signed playback and access hooks decide who sees private ones.
 - **Member uploads.** Let your site's users upload, with ownership, review before publishing, limits and a drop-in form.
@@ -116,7 +116,7 @@ The admin shows only what a video's provider can do, and endpoints for anything 
 | Browser upload | POST (≤200 MB) or tus | resumable chunked PUT | tus, signed by your server |
 | Import by URL, server upload, adopt existing | ✓ | ✓ | ✓ |
 | Encoding progress | ✓ | ✓ (while transcoding) | ✓ |
-| Signed playback | per video | per video | library-wide |
+| Signed playback (optional, off by default; one setting per provider) | signing key optional | signing key required | match the library's token authentication |
 | Per-video allowed origins | ✓ | — | — |
 | Poster | any frame, GIF clip, image | any frame, WebP clip, image | 1 of 5 thumbnails, preview, image |
 | Seek previews (storyboard) | ✓ (generated) | ✓ | — |
@@ -187,7 +187,11 @@ videoJSXConverters()                                     // video blocks in rich
 
 - **Video documents** follow your collection access. By default, only logged-in users can read them.
 - **Embedded videos** play for anyone who can read the page they're on. Signed videos, unapproved member uploads and anything `access.playback` denies are excluded.
-- **Signed playback:** turn on `signedPlayback` per video (or for every upload). Readers who pass `access.playback` get tokens that outlast the video.
+- **Signed playback** is optional, off by default, and one setting per provider: every video a provider stores is signed or none is.
+  - Turn it on with the provider's `signedPlayback` option (e.g. `cloudflareStream({ signedPlayback: true, … })`), or for every provider with `upload.signedPlayback`.
+  - Readers who pass `access.playback` get tokens that outlast the video.
+  - Mux needs a signing key. Bunny needs the library's token keys, with token authentication turned on in Bunny. Cloudflare works without a key, through its rate-limited token API.
+  - To have both public and signed videos, configure the provider twice with different `id`s, one of them signed.
 
 → [Who can watch](./docs/rendering.md#who-can-watch) and [signed videos](./docs/rendering.md#signed-private-videos)
 
@@ -283,7 +287,7 @@ await videos.getPlayback(doc, { expiresIn: 600 })
 ## Good to know
 
 - **Playback starts once the provider is done:** `readyToStream` turns `true`. That usually takes seconds to a few minutes.
-- **Edits sync to the provider.** Changing signed playback, allowed origins, the poster time, the title or `meta` updates the provider. Deleting a document deletes its video there too (`deleteFromProvider`).
+- **Edits sync to the provider.** Changing allowed origins, the poster, the title or `meta` updates the provider. Signing follows the provider's `signedPlayback` setting: after changing it, existing videos update when they next sync, or all at once with `getVideo(payload).applySigning()`. Deleting a document deletes its video there too (`deleteFromProvider`).
 - **Databases:** SQLite, Postgres and MongoDB work, and the plugin's writes join your transaction when you pass `req`.
 - **One provider per video.** Replacements stay on the same provider; moving videos between providers isn't supported.
 - **Provider quirks**, such as Cloudflare's single webhook URL, Mux's caption fetching and Bunny's replace behaviour, are listed in each [provider guide](#providers).

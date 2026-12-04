@@ -34,13 +34,19 @@ describe('Cloudflare direct uploads', () => {
     expect(video.uploadExpiry).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
   })
 
-  it('uses tus for files above directUploadMaxBytes', async () => {
-    const { body, res } = await uploadJson({ filename: 'big.mov', signedPlayback: true, size: 6 * 1024 * 1024 })
-    expect(res.status).toBe(201)
-    expect(body.upload).toMatchObject({ chunkSize: 5 * 1024 * 1024, protocol: 'tus', uploadUrl: `${ctx.fake.url}/tus/${body.assetId}` })
-    const video = ctx.fake.videos.get(body.assetId)!
-    expect(video.requireSignedURLs).toBe(true)
-    expect(video.meta).toEqual({ name: 'big' })
+  it('uses tus for files above directUploadMaxBytes, signed when the provider is', async () => {
+    const options = ctx.provider.options as { signedPlayback?: boolean }
+    options.signedPlayback = true
+    try {
+      const { body, res } = await uploadJson({ filename: 'big.mov', size: 6 * 1024 * 1024 })
+      expect(res.status).toBe(201)
+      expect(body.upload).toMatchObject({ chunkSize: 5 * 1024 * 1024, protocol: 'tus', uploadUrl: `${ctx.fake.url}/tus/${body.assetId}` })
+      const video = ctx.fake.videos.get(body.assetId)!
+      expect(video.requireSignedURLs).toBe(true)
+      expect(video.meta).toEqual({ name: 'big' })
+    } finally {
+      options.signedPlayback = undefined
+    }
   })
 
   it('end-to-end: browser POST upload → processing → sync to ready', async () => {

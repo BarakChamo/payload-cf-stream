@@ -51,7 +51,8 @@ export const MUX_CAPABILITIES: ProviderCapabilities = {
   importFromUrl: true,
   progress: true,
   serverUpload: true,
-  signedPlayback: 'video',
+  // One setting for every video (`signedPlayback` option).
+  signedPlayback: 'library',
   thumbnailTime: true,
   posterFrame: 'time',
   animatedPoster: 'clip',
@@ -402,6 +403,14 @@ export class MuxVideoProvider implements VideoProvider {
       return fromStored
     }
     return currentPlaybackId(await this.client.getAsset(asset.assetId))
+  }
+
+  /**
+   * Whether every video of this provider is signed (the `signedPlayback` option). Unset: the plugin's
+   * `upload.signedPlayback` applies.
+   */
+  get signsPlayback(): boolean | undefined {
+    return this.options.signedPlayback
   }
 
   frameUrl(thumbnailUrl: string, seconds: number, size?: { height?: number; width?: number }): string {

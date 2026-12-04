@@ -94,6 +94,24 @@ if (fromEnv && process.env.VIDEO_PROVIDER && fromEnv.providers.some((p) => p.id 
   fromEnv.defaultProvider = process.env.VIDEO_PROVIDER
 }
 
+/**
+ * With the fake: the provider under test, plus (except Bunny, which signs per library) a second instance
+ * of it whose videos are all signed, `<provider>-private`, since signing is one setting per provider.
+ */
+const fakeProviders = async () => [
+  await fakeProvider(provider, providerOverrides),
+  ...(provider === 'bunny'
+    ? []
+    : [
+        await fakeProvider(provider, {
+          ...providerOverrides,
+          id: `${provider}-private`,
+          label: `${provider === 'mux' ? 'Mux' : 'Cloudflare Stream'} (private)`,
+          signedPlayback: true,
+        }),
+      ]),
+]
+
 export default buildConfig({
   admin: {
     autoLogin: process.env.DEV_AUTOLOGIN === '0' ? false : { email: devUser.email, password: devUser.password },
@@ -163,7 +181,7 @@ export default buildConfig({
     videoPlugin(
       fromEnv?.providers.length
         ? fromEnv
-        : { ...memberUploads, providers: [await fakeProvider(provider, providerOverrides)], videoBlock: true },
+        : { ...memberUploads, providers: await fakeProviders(), videoBlock: true },
     ),
   ],
   secret: process.env.PAYLOAD_SECRET || 'dev-secret-change-me',

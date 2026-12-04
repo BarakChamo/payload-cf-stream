@@ -30,8 +30,8 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/upload` | `{ size, filename?, title?, id?, signedPlayback?, provider? }` → `{ id, provider, assetId?, upload }`. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
-| `POST` | `/import` | `{ url, title?, signedPlayback?, provider? }`: the provider fetches the video from the URL |
+| `POST` | `/upload` | `{ size, filename?, title?, id?, provider?, type? }` → `{ id, provider, assetId?, upload }`. Signing follows the provider's `signedPlayback` setting. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
+| `POST` | `/import` | `{ url, title?, provider? }`: the provider fetches the video from the URL |
 | `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured. See [Webhooks](./webhooks.md) |
 | `GET` | `/webhooks/status` | Per provider: whether webhooks are configured, the URL to register, setup steps, and the last delivery and rejection. Needs unrestricted `update` access |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
@@ -82,7 +82,22 @@ await start(file, { title: 'My video' })
 
 [`examples/custom-upload/vanilla-upload.ts`](../examples/custom-upload/vanilla-upload.ts) handles the protocols by hand, without the package's client code. A webhook, the sync-pending job or `POST /:id/sync` then moves the document to `ready`.
 
-The admin components are exported from `payload-video-streaming/client`: `Uploader`, `BulkUploader`, `ListUploader`, `VideoField`, `VideoRelationshipField` (the `videoField()` input), `CaptionsManager`, `DownloadsPanel`, `ThumbnailCell`, `VideoBlockLabel`, `ChunkedUpload` and the `VideoApiError` class.
+The admin components are exported from `payload-video-streaming/client`:
+- **Uploading:** `Uploader`, `BulkUploader`, `ListUploader` and `VideoRelationshipField` (the `videoField()` input).
+- **The video panel:** `VideoField`, `CaptionsManager`, `DownloadsPanel` and `PosterPicker`.
+- **List cells and labels:** `ThumbnailCell`, `DurationCell` and `VideoBlockLabel`.
+- **Webhooks:** `WebhookStatusPanel`.
+- **Lower level:** `ChunkedUpload` and the `VideoApiError` class.
+
+### Admin styling
+
+The admin components use Payload's own `Button`, `Pill`, `CopyToClipboard` and `ShimmerEffect`, so they look like the rest of the admin.
+
+Everything else is styled by one stylesheet, `styles.css`, which ships with the components:
+- **Class names:** all start with `pvs-`.
+- **Colors and radii:** they come from the admin's design tokens. Payload 4's `--color-*` and `--radius-*` come first, then Payload 3's `--theme-*` and `--style-radius-*`. So light, dark and high-contrast themes apply on both versions.
+- **Plugin variables:** the tokens are mapped to `--pvs-*` variables (`--pvs-text`, `--pvs-bg-2`, `--pvs-border`, `--pvs-radius`…). Override them in your admin CSS to restyle the plugin.
+- **Layout:** panels use container queries, so they adapt to the width they're placed in.
 
 ## Access helpers
 
@@ -109,6 +124,7 @@ await videos.createUpload({ size, filename, provider: 'cloudflare' })   // a bro
 await videos.sync(id)                           // refresh from the provider
 await videos.syncPending({ limit: 50 })         // refresh everything still processing → { checked, missing, failed }
 await videos.adoptExisting({ creator })         // create documents for untracked assets → { created, skipped }
+await videos.applySigning()                     // after changing a provider's signedPlayback → { updated, failed }
 await videos.webhookStatus(req, 'https://example.com') // per provider: URL to register, setup, last delivery/rejection
 await videos.getPlayback(doc, { expiresIn: 600 })
 await videos.getPlayback(doc, { providerOptions: { accessRules: [{ type: 'ip.geoip.country', action: 'allow', country: ['US'] }] } })

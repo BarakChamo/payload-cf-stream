@@ -1,11 +1,12 @@
 'use client'
 
+import { CopyToClipboard } from '@payloadcms/ui'
 import React, { useEffect, useState } from 'react'
 
 import type { WebhookStatus } from '../types.js'
 import type { PluginApi } from './api.js'
 
-import { colors, styles } from './styles.js'
+import './styles.css'
 
 const ago = (iso: string): string => {
   const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))
@@ -26,7 +27,7 @@ type Tone = 'error' | 'muted' | 'success' | 'warning'
 const withCode = (text: string): React.ReactNode =>
   text.split(/(`[^`]+`)/).map((part, i) =>
     part.startsWith('`') && part.endsWith('`') ? (
-      <code key={i} style={{ fontSize: '0.95em' }}>
+      <code className="pvs-mono" key={i}>
         {part.slice(1, -1)}
       </code>
     ) : (
@@ -73,32 +74,26 @@ export const WebhookStatusPanel: React.FC<{ api: PluginApi }> = ({ api }) => {
   }
 
   return (
-    <div data-testid="video-webhook-status" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <div className="pvs-stack" data-testid="video-webhook-status" style={{ gap: 'calc(var(--pvs-space) * 0.4)' }}>
       {statuses.map((s) => {
         const { text, tone } = describe(s)
         return (
-          <details data-provider={s.provider} data-tone={tone} key={s.provider}>
-            <summary style={{ ...styles.muted, cursor: 'pointer' }}>
-              <span style={{ color: tone === 'muted' ? colors.muted : colors[tone] }}>
+          <details className="pvs-webhook" data-provider={s.provider} data-tone={tone} key={s.provider}>
+            <summary>
+              <span className={tone === 'muted' ? 'pvs-muted' : `pvs-webhook__state--${tone}`}>
                 {s.label} webhook: {withCode(text)}
               </span>{' '}
-              {s.configured ? 'Details' : 'Set up'}
+              <span className="pvs-muted">{s.configured ? 'Details' : 'Set up'}</span>
             </summary>
-            <div style={{ ...styles.muted, display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 0 6px 16px' }}>
-              <div style={styles.actions}>
+            <div className="pvs-webhook__body pvs-muted">
+              <div className="pvs-actions">
                 <span>URL to register:</span>
                 <code data-testid="video-webhook-url">{s.url}</code>
-                <button
-                  onClick={() => void navigator.clipboard?.writeText(s.url).catch(() => undefined)}
-                  style={{ ...styles.button, padding: '2px 8px' }}
-                  type="button"
-                >
-                  Copy
-                </button>
+                <CopyToClipboard successMessage="Copied" value={s.url} />
               </div>
               {s.url.startsWith('/') && <span>{withCode('Set `serverURL` in your Payload config to see the full URL.')}</span>}
               {s.setup && (
-                <ol style={{ margin: 0, paddingLeft: 18 }}>
+                <ol className="pvs-webhook__steps">
                   {s.setup.steps.map((step) => (
                     <li key={step}>{withCode(step)}</li>
                   ))}

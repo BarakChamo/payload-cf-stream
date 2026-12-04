@@ -83,7 +83,7 @@ The first five are the names Mux's own SDKs read.
 | Import from URL | yes | `POST /video/v1/assets` with `inputs[].url` |
 | Server uploads | yes | a direct upload sent from the server, then the plugin waits for the asset |
 | Encoding progress | yes | Mux reports `progress` while transcoding non-standard input and while optimizing; while ingesting it's 0, so the admin shows no percentage |
-| Signed playback per video | yes | by swapping playback ids (below) |
+| Signed playback | yes, optional (off by default), for all videos | `signedPlayback` (`MUX_SIGNED_PLAYBACK`); needs a signing key; switching swaps playback ids (below) |
 | Allowed origins per video | no | use a [playback restriction](https://www.mux.com/docs/guides/secure-video-playback) (`playback.playbackRestrictionId`) for the whole environment |
 | Poster frame | yes | any frame; the asset's `thumbnail_time`, set once the video is ready |
 | Animated poster | yes | the editor's clip as animated WebP (`animated.webp?start=&end=`, up to 10 s), signed into the `g` token for private videos |
@@ -116,7 +116,9 @@ Webhooks only say *which* asset changed: the plugin then reads the asset from th
 
 ### Signed playback
 
-Mux decides public or signed per *playback id*, not per asset, and a playback id's policy can't change. Turning *Signed playback* on for a video adds a playback id with the `signed` policy and deletes the public one (and the reverse when it's turned off). The document's `playbackId` follows. Old URLs stop working right away: that's the point.
+Signed playback is one setting for all videos: `muxVideo({ signedPlayback: true, signingKey })` (or `MUX_SIGNED_PLAYBACK=true`). New videos get a playback id with that policy.
+
+Mux decides public or signed per *playback id*, not per asset, and a playback id's policy can't change. When you change the setting, each existing video is updated when it next syncs (or all at once with `getVideo(payload).applySigning()`): it gets a playback id with the new policy, and the old one is deleted. The document's `playbackId` follows. Old URLs stop working right away: that's the point.
 
 Signed playback ids need a token per kind of request. `playback()` signs four RS256 JWTs with your signing key (`node:crypto`, no JWT library):
 

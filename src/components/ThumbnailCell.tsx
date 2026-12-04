@@ -4,16 +4,31 @@ import React from 'react'
 
 import type { VideoPlayback } from '../types.js'
 
-import { STATUS_TEXT, statusTone, styles } from './styles.js'
+import { sizedThumbnail, StatusPill } from './ui.js'
 
-/** List-view cell: poster thumbnail (from the virtual `playback` field) or the processing status. */
+/** List-view cell: the video's still thumbnail (from the virtual `playback` field), or its status. */
 export const ThumbnailCell: React.FC<{ rowData?: Record<string, unknown> }> = ({ rowData }) => {
-  const playback = rowData?.playback as VideoPlayback | null | undefined
+  const playback = rowData?.playback as null | undefined | VideoPlayback
   const status = rowData?.status as string | undefined
   const thumb = playback?.readyToStream ? playback.urls?.thumbnail : undefined
   if (thumb) {
-    const src = `${thumb}${thumb.includes('?') ? '&' : '?'}height=80`
-    return <img alt="" height={45} src={src} style={{ borderRadius: 3, objectFit: 'cover' }} width={80} />
+    return (
+      <span className="pvs" style={{ display: 'inline-block' }}>
+        <img
+          alt=""
+          className="pvs-thumb pvs-cell-thumb"
+          decoding="async"
+          height={45}
+          loading="lazy"
+          src={sizedThumbnail(thumb, playback?.provider, 90)}
+          width={80}
+        />
+      </span>
+    )
   }
-  return <span style={styles.badge(statusTone(status))}>{STATUS_TEXT[status ?? ''] ?? '—'}</span>
+  return (
+    <span className="pvs">
+      <StatusPill status={status} />
+    </span>
+  )
 }

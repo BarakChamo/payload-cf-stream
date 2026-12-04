@@ -63,6 +63,13 @@ export type BunnyStreamOptions = {
   }
   /** Shorthand for `webhook.secret`. */
   webhookSecret?: string
+  /**
+   * Signed playback for every video in the library. On Bunny it's the library's token authentication
+   * (Stream → your library → Security), so set this to match it, with the token keys: `embedTokenKey`
+   * for the player, `cdnTokenKey` for HLS, thumbnails and files. Default: on when a token key is set.
+   * Env: `BUNNY_STREAM_SIGNED_PLAYBACK`.
+   */
+  signedPlayback?: boolean
 }
 
 export type ResolvedBunnyStreamOptions = {
@@ -73,6 +80,7 @@ export type ResolvedBunnyStreamOptions = {
   collectionId?: string
   embedBaseUrl: string
   embedTokenKey?: string
+  signedPlayback: boolean
   fetch?: typeof fetch
   id: string
   label: string
@@ -137,6 +145,10 @@ export const resolveBunnyOptions = (options: BunnyStreamOptions): ResolvedBunnyS
   if (!(tolerance >= 0)) {
     fail('`webhook.toleranceSeconds` must be 0 or more')
   }
+  const hasTokenKey = Boolean(options.embedTokenKey || options.cdnTokenKey)
+  if (options.signedPlayback && !hasTokenKey) {
+    fail('`signedPlayback` needs the library\'s token keys: `embedTokenKey` and/or `cdnTokenKey` (BUNNY_STREAM_TOKEN_KEY, BUNNY_CDN_TOKEN_KEY)')
+  }
   return {
     apiBaseUrl: urls.apiBaseUrl!,
     apiKey: options.apiKey,
@@ -145,6 +157,7 @@ export const resolveBunnyOptions = (options: BunnyStreamOptions): ResolvedBunnyS
     collectionId: options.collectionId || undefined,
     embedBaseUrl: urls.embedBaseUrl!,
     embedTokenKey: options.embedTokenKey || undefined,
+    signedPlayback: options.signedPlayback ?? hasTokenKey,
     fetch: options.fetch,
     id: options.id ?? 'bunny',
     label: options.label ?? 'Bunny Stream',

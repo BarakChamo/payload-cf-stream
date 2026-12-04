@@ -31,6 +31,14 @@ export type MuxVideoOptions = {
     thumbnail?: MuxThumbnailOptions
   }
   /**
+   * Signed playback for every video this provider stores (Mux playback policy `signed`): their URLs
+   * only play with a token, which readers get when `access.playback` allows. Requires `signingKey`.
+   * Switching it replaces a video's playback ID, so old URLs stop working. Videos created under another
+   * setting are updated when they next sync (or all at once with `getVideo(payload).applySigning()`).
+   * Default false. Env: `MUX_SIGNED_PLAYBACK`.
+   */
+  signedPlayback?: boolean
+  /**
    * Signing key for signed playback (`POST /system/v1/signing-keys`): its id and the base64 private key
    * Mux returned. Without it, signed videos get no playback URLs (Mux has no API that mints tokens).
    */
@@ -75,6 +83,7 @@ export type ResolvedMuxVideoOptions = {
   id: string
   label: string
   playback: { animated?: MuxAnimatedOptions; playbackRestrictionId?: string; thumbnail?: MuxThumbnailOptions }
+  signedPlayback?: boolean
   signingKey?: MuxSigningKeyInput
   tokenId: string
   tokenSecret: string
@@ -119,6 +128,9 @@ export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOpt
   if (!options.tokenSecret) {
     fail('`tokenSecret` is required (MUX_TOKEN_SECRET).')
   }
+  if (options.signedPlayback && !options.signingKey) {
+    fail('`signedPlayback` needs a `signingKey` (MUX_SIGNING_KEY_ID + MUX_SIGNING_KEY_PRIVATE): Mux has no API that mints tokens, so signed videos would not play.')
+  }
   if (options.signingKey) {
     if (!options.signingKey.keyId) {
       fail('`signingKey.keyId` is required (MUX_SIGNING_KEY_ID)')
@@ -156,6 +168,7 @@ export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOpt
       playbackRestrictionId: options.playback?.playbackRestrictionId || undefined,
       thumbnail: options.playback?.thumbnail,
     },
+    signedPlayback: options.signedPlayback,
     signingKey: options.signingKey,
     tokenId: options.tokenId,
     tokenSecret: options.tokenSecret,

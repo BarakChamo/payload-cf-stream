@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 
-import { expected } from './providers.js'
+import { E2E_PROVIDER, expected } from './providers.js'
 import { login } from './auth.js'
 
 const P = expected()
@@ -16,9 +16,9 @@ type Doc = { id: number | string; assetId: string; playbackId?: null | string }
 
 const bunny = (process.env.VIDEO_PROVIDER || 'cloudflare') === 'bunny'
 
-const createReadyVideo = async (page: Page, title: string, data: Record<string, unknown> = {}): Promise<Doc> => {
+const createReadyVideo = async (page: Page, title: string, data: Record<string, unknown> = {}, provider?: string): Promise<Doc> => {
   const res = await page.request.post('/api/videos/import', {
-    data: { title, url: 'https://example.com/clips/frontend.mp4' },
+    data: { provider, title, url: 'https://example.com/clips/frontend.mp4' },
   })
   expect(res.status()).toBe(201)
   const { doc } = (await res.json()) as { doc: Doc }
@@ -177,7 +177,8 @@ test.describe('Video blocks and players on the frontend', () => {
   test('private videos play through signed URLs (signed in the browser when the server has no signing key)', async ({ page }) => {
     test.skip(bunny, 'Bunny signs per library, locally on the server (covered in test/int/bunny)')
     await login(page)
-    const privateVideo = await createReadyVideo(page, 'Private frontend video', { signedPlayback: true })
+    // Signing is one setting per provider: the dev app's `<provider>-private` signs every video.
+    const privateVideo = await createReadyVideo(page, 'Private frontend video', {}, `${E2E_PROVIDER}-private`)
     const created = await page.request.post('/api/pages', { data: { heroVideo: privateVideo.id, title: 'Private page' } })
     expect(created.status()).toBe(201)
     const id = ((await created.json()) as { doc: { id: number | string } }).doc.id

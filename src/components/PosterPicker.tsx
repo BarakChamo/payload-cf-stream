@@ -1,13 +1,14 @@
 'use client'
 
-import { useDocumentInfo, useField, useFormFields } from '@payloadcms/ui'
+import { ShimmerEffect, useDocumentInfo, useField, useFormFields } from '@payloadcms/ui'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ClientProviderInfo } from '../core/provider.js'
 import type { VideoPlayback } from '../types.js'
 
 import { posterCapabilities } from '../core/provider.js'
-import { formatDuration, styles } from './styles.js'
+import { formatDuration } from './format.js'
+import { Notice, PvsButton } from './ui.js'
 import { usePluginApi } from './usePluginApi.js'
 
 export type PosterPickerClientProps = {
@@ -72,7 +73,7 @@ const ScrubVideo = React.forwardRef<HTMLVideoElement, { onTime: (seconds: number
             forwarded.current = el
           }
         }}
-        style={{ ...styles.player, maxWidth: 560 }}
+        className="pvs-media"
       />
     )
   },
@@ -167,7 +168,7 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
     return null
   }
   if (!ready) {
-    return <p style={styles.muted}>Poster options appear once the video is ready.</p>
+    return <p className="pvs pvs-muted">Poster options appear once the video is ready.</p>
   }
 
   const activeMode: Mode = mode.value ?? 'frame'
@@ -179,131 +180,122 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
   const urls = playback?.urls
   const scrubbable = Boolean(urls?.hls) && ((activeMode === 'frame' && caps.posterFrame === 'time') || (activeMode === 'animated' && caps.animatedPoster === 'clip'))
 
+  const hint =
+    activeMode === 'frame' && caps.posterFrame === 'time'
+      ? `Scrub the video to a frame, then use it.${typeof time.value === 'number' ? ` Chosen: ${precise(time.value)}.` : ''}`
+      : activeMode === 'frame' && caps.posterFrame === 'choices'
+        ? `${provider?.label ?? 'This provider'} doesn't move posters by time. Choose one of its thumbnails:`
+        : activeMode === 'animated' && caps.animatedPoster === 'clip'
+          ? `A looping clip of up to 10 seconds. Scrub to where it starts.${typeof clipStart.value === 'number' ? ` Starts at ${precise(clipStart.value)}, ${clipDuration.value || 3} s long.` : ''}`
+          : activeMode === 'animated' && caps.animatedPoster === 'preview'
+            ? `${provider?.label ?? 'This provider'} makes its own animated preview; its range can't be chosen.`
+            : 'Choose or upload the image below.'
+
   return (
-    <div data-testid="poster-picker" style={{ ...styles.card, gap: 12 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
-        <figure style={{ margin: 0 }}>
-          {urls?.poster ? (
-            <img alt="Current poster" data-testid="poster-current" src={urls.poster} style={{ borderRadius: 4, maxHeight: 135, maxWidth: 240 }} />
-          ) : (
-            <span style={styles.muted}>{error ?? 'Loading…'}</span>
-          )}
-          <figcaption style={styles.muted}>Saved poster. Changes apply when you save.</figcaption>
-        </figure>
-        <div style={{ display: 'flex', flex: 1, flexDirection: 'column', gap: 8, minWidth: 240 }}>
-          <div role="tablist" style={styles.actions}>
-            {modes.map((m) => (
-              <button
-                aria-selected={activeMode === m.value}
-                data-testid={`poster-mode-${m.value}`}
-                key={m.value}
-                onClick={() => {
-                  stopClip.current?.()
-                  mode.setValue(m.value)
-                }}
-                role="tab"
-                style={{ ...styles.button, ...(activeMode === m.value ? { fontWeight: 600, outline: '2px solid currentColor' } : {}) }}
-                type="button"
-              >
-                {m.label}
-              </button>
-            ))}
+    <div className="pvs pvs-container" data-testid="poster-picker">
+      <div className="pvs-poster">
+      <figure className="pvs-poster__current">
+        {urls?.poster ? (
+          <img alt="Current poster" className="pvs-thumb" data-testid="poster-current" decoding="async" src={urls.poster} />
+        ) : error ? (
+          <Notice tone="danger">{error}</Notice>
+        ) : (
+          <div className="pvs-thumb" style={{ overflow: 'hidden' }}>
+            <ShimmerEffect height="100%" width="100%" />
           </div>
-          {activeMode === 'frame' && caps.posterFrame === 'time' && (
-            <span style={styles.muted}>
-              Scrub the video to a frame, then use it.{typeof time.value === 'number' ? ` Chosen: ${precise(time.value)}.` : ''}
-            </span>
-          )}
-          {activeMode === 'frame' && caps.posterFrame === 'choices' && (
-            <span style={styles.muted}>{provider?.label} doesn&apos;t move posters by time. Choose one of its thumbnails:</span>
-          )}
-          {activeMode === 'animated' && caps.animatedPoster === 'clip' && (
-            <span style={styles.muted}>
-              A looping clip of up to 10 seconds. Scrub to where it starts.
-              {typeof clipStart.value === 'number' ? ` Starts at ${precise(clipStart.value)}, ${clipDuration.value || 3} s long.` : ''}
-            </span>
-          )}
-          {activeMode === 'animated' && caps.animatedPoster === 'preview' && (
-            <span style={styles.muted}>{provider?.label} makes its own animated preview; its range can&apos;t be chosen.</span>
-          )}
-          {activeMode === 'image' && <span style={styles.muted}>Choose or upload the image below.</span>}
-        </div>
-      </div>
+        )}
+        <figcaption className="pvs-muted">Saved poster. Changes apply when you save.</figcaption>
+      </figure>
 
-      {scrubbable && urls && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <ScrubVideo onTime={setCurrent} poster={urls.thumbnail} ref={videoRef} src={urls.hls} />
-          <div style={styles.actions}>
-            {[-1, -0.1, 0.1, 1].map((step) => (
-              <button key={step} onClick={() => seek(Math.max(0, current + step))} style={styles.button} type="button">
-                {step > 0 ? '+' : '−'}
-                {Math.abs(step)} s
-              </button>
-            ))}
-            <span data-testid="poster-current-time" style={styles.muted}>
-              {precise(current)}
-            </span>
-            {activeMode === 'frame' ? (
-              <>
-                <button data-testid="poster-use-frame" onClick={() => time.setValue(Math.round(current * 10) / 10)} style={styles.button} type="button">
-                  Use this frame
-                </button>
-                {typeof time.value === 'number' && (
-                  <button onClick={() => seek(time.value!)} style={styles.button} type="button">
-                    Show chosen frame
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <button
-                  data-testid="poster-clip-start"
-                  onClick={() => {
-                    clipStart.setValue(Math.round(current * 10) / 10)
-                    if (!clipDuration.value) {
-                      clipDuration.setValue(3)
-                    }
-                  }}
-                  style={styles.button}
-                  type="button"
-                >
-                  Start clip here
-                </button>
-                <button data-testid="poster-clip-preview" onClick={previewClip} style={styles.button} type="button">
-                  Preview clip
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {activeMode === 'frame' && caps.posterFrame === 'choices' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {choices.map((src, i) => (
+      <div className="pvs-stack">
+        <div aria-label="Poster type" className="pvs-tabs" role="tablist">
+          {modes.map((m) => (
             <button
-              aria-pressed={choice.value === i + 1}
-              data-testid={`poster-choice-${i + 1}`}
-              key={src}
-              onClick={() => choice.setValue(i + 1)}
-              style={{
-                background: 'none',
-                border: choice.value === i + 1 ? '3px solid currentColor' : '3px solid transparent',
-                borderRadius: 6,
-                cursor: 'pointer',
-                padding: 0,
+              aria-selected={activeMode === m.value}
+              className="pvs-tab"
+              data-testid={`poster-mode-${m.value}`}
+              key={m.value}
+              onClick={() => {
+                stopClip.current?.()
+                mode.setValue(m.value)
               }}
+              role="tab"
               type="button"
             >
-              <img alt={`Thumbnail ${i + 1}`} src={src} style={{ borderRadius: 4, display: 'block', height: 72 }} />
+              {m.label}
             </button>
           ))}
         </div>
-      )}
+        <span className="pvs-muted">{hint}</span>
 
-      {activeMode === 'animated' && caps.animatedPoster === 'preview' && urls?.animated && (
-        <img alt="Animated preview" src={urls.animated} style={{ borderRadius: 4, maxHeight: 135, maxWidth: 240 }} />
-      )}
+        {scrubbable && urls && (
+          <div className="pvs-scrubber">
+            <ScrubVideo onTime={setCurrent} poster={urls.thumbnail} ref={videoRef} src={urls.hls} />
+            <div className="pvs-actions">
+              {[-1, -0.1, 0.1, 1].map((step) => (
+                <PvsButton aria-label={`${step > 0 ? 'Forward' : 'Back'} ${Math.abs(step)} seconds`} key={step} onClick={() => seek(Math.max(0, current + step))}>
+                  {step > 0 ? '+' : '−'}
+                  {Math.abs(step)} s
+                </PvsButton>
+              ))}
+              <span className="pvs-time" data-testid="poster-current-time">
+                {precise(current)}
+              </span>
+            </div>
+            <div className="pvs-actions">
+              {activeMode === 'frame' ? (
+                <>
+                  <PvsButton kind="primary" onClick={() => time.setValue(Math.round(current * 10) / 10)} testId="poster-use-frame">
+                    Use this frame
+                  </PvsButton>
+                  {typeof time.value === 'number' && <PvsButton onClick={() => seek(time.value!)}>Show chosen frame</PvsButton>}
+                </>
+              ) : (
+                <>
+                  <PvsButton
+                    kind="primary"
+                    onClick={() => {
+                      clipStart.setValue(Math.round(current * 10) / 10)
+                      if (!clipDuration.value) {
+                        clipDuration.setValue(3)
+                      }
+                    }}
+                    testId="poster-clip-start"
+                  >
+                    Start clip here
+                  </PvsButton>
+                  <PvsButton onClick={previewClip} testId="poster-clip-preview">
+                    Preview clip
+                  </PvsButton>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeMode === 'frame' && caps.posterFrame === 'choices' && (
+          <div className="pvs-choices">
+            {choices.map((src, i) => (
+              <button
+                aria-label={`Thumbnail ${i + 1}`}
+                aria-pressed={choice.value === i + 1}
+                className="pvs-choice"
+                data-testid={`poster-choice-${i + 1}`}
+                key={src}
+                onClick={() => choice.setValue(i + 1)}
+                type="button"
+              >
+                <img alt="" className="pvs-thumb" decoding="async" loading="lazy" src={src} />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeMode === 'animated' && caps.animatedPoster === 'preview' && urls?.animated && (
+          <img alt="Animated preview" className="pvs-thumb" decoding="async" loading="lazy" src={urls.animated} style={{ maxWidth: '16rem' }} />
+        )}
+      </div>
+      </div>
     </div>
   )
 }

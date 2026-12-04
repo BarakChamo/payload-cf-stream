@@ -172,7 +172,7 @@ test.describe('Video admin UI', () => {
   test('captions: VTT upload and delete, AI generation; downloads can be removed', async ({ page }) => {
     await openReadyVideo(page, 'e2e captions')
     const captions = page.getByTestId('video-captions')
-    const row = (lang: string) => captions.locator('tr', { has: page.locator('code', { hasText: new RegExp(`^${lang}$`) }) })
+    const row = (lang: string) => captions.locator('li', { has: page.locator('code', { hasText: new RegExp(`^${lang}$`) }) })
 
     await captions.getByTestId('video-caption-language').fill('fr')
     await captions.getByTestId('video-caption-file').setInputFiles(VTT)
@@ -213,7 +213,7 @@ test.describe('Video admin UI', () => {
     await downloads.getByTestId(`video-enable-${type}`).click()
     await expect(downloads.getByTestId(`video-download-${type}`)).toBeVisible({ timeout: 30_000 })
     await downloads
-      .locator('tr', { has: page.getByTestId(`video-download-${type}`) })
+      .locator('li', { has: page.getByTestId(`video-download-${type}`) })
       .getByRole('button', { name: 'Remove' })
       .click()
     await expect(downloads.getByTestId(`video-enable-${type}`)).toBeVisible({ timeout: 30_000 })
@@ -252,7 +252,7 @@ test.describe('Video admin UI', () => {
   test('library-wide signing is shown read-only', async ({ page }) => {
     test.skip(!bunny, 'Bunny only: signing is a library setting')
     const doc = await openReadyVideo(page, 'e2e library signing')
-    await expect(page.getByTestId('video-library-signing')).toContainText('library-wide setting in Bunny Stream')
+    await expect(page.getByTestId('video-library-signing')).toContainText('for every Bunny Stream video')
     await expect(page.locator('input[name="signedPlayback"], #field-signedPlayback').first()).toBeDisabled()
     await expect(page.getByTestId('video-player')).toHaveAttribute('src', new RegExp(`/embed/\\d+/${doc.assetId}\\?autoplay=false`))
     // Allowed origins are a library setting too, and the poster is chosen at upload.
@@ -262,21 +262,21 @@ test.describe('Video admin UI', () => {
 
   test('private videos play through a signed token', async ({ page }) => {
     test.skip(bunny, 'signing is per library on Bunny (see the test above and test/int/bunny)')
-    const doc = await getDoc(page, (await openReadyVideo(page, 'e2e signed')).id)
-    const player = page.getByTestId('video-player')
-    await expect(player).toHaveAttribute('src', new RegExp(P.iframePath(doc)))
-
-    const patch = await page.request.patch(`/api/videos/${doc.id}`, { data: { signedPlayback: true } })
-    expect(patch.status()).toBe(200)
-    await page.reload()
-    await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: 60_000 })
+    test.skip(real, 'needs the dev app’s private (signed) provider, configured with the fakes')
+    // Signing is one setting per provider: the dev app's `<provider>-private` signs every video.
+    const res = await page.request.post('/api/videos/import', { data: { provider: `${provider}-private`, title: 'e2e signed', url: IMPORT_URL } })
+    expect(res.status()).toBe(201)
+    const { doc } = (await res.json()) as { doc: Doc & { signedPlayback?: boolean } }
+    expect(doc.signedPlayback).toBe(true)
+    await page.goto(`${LIST}/${doc.id}`)
+    await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
+    await expect(page.getByTestId('video-library-signing')).toContainText('Signed playback is on for every')
+    await expect(page.locator('input[name="signedPlayback"], #field-signedPlayback').first()).toBeDisabled()
     // A JWT (three base64url segments) in the player URL: in place of the video id (Cloudflare), or as
-    // playback-token next to a new signed playback id (Mux).
+    // playback-token next to the signed playback id (Mux).
+    const player = page.getByTestId('video-player')
     await expect(player).toHaveAttribute('src', P.signedIframe, { timeout: 30_000 })
-    await expect(player).not.toHaveAttribute('src', new RegExp(P.playerId(doc)))
-    if (!real) {
-      await expect(page.frameLocator('[data-testid="video-player"]').getByTestId('fake-player')).toBeVisible()
-    }
+    await expect(page.frameLocator('[data-testid="video-player"]').getByTestId('fake-player')).toBeVisible()
   })
 
   test('processing errors from the provider are shown', async ({ page }) => {

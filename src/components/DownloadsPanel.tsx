@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import type { Downloads, DownloadType } from '../core/provider.js'
 import type { PluginApi } from './api.js'
 
-import { statusTone, styles } from './styles.js'
+import { Notice, PvsButton, StatusPill } from './ui.js'
 
 const LABELS = { audio: 'Audio (M4A)', default: 'Video (MP4)' } as const
 
@@ -58,62 +58,50 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string; typ
   }
 
   return (
-    <div data-testid="video-downloads" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <h4 style={styles.heading}>Downloads</h4>
+    <section className="pvs-section" data-testid="video-downloads">
+      <h4 className="pvs-subtitle">Downloads</h4>
       {downloads === null ? (
-        <span style={styles.muted}>Loading…</span>
+        <span className="pvs-muted">Loading…</span>
       ) : (
-        <table style={styles.table}>
-          <tbody>
-            {types.map((type) => {
-              const d = downloads[type]
-              return (
-                <tr key={type}>
-                  <td style={styles.td}>{LABELS[type]}</td>
-                  <td style={styles.td}>
-                    {d ? (
-                      <span data-testid={`video-download-${type}`} style={styles.badge(statusTone(d.status === 'processing' ? 'queued' : d.status))}>
-                        {d.status}
-                        {d.status === 'processing' && typeof d.percent === 'number' ? ` ${Math.round(d.percent)}%` : ''}
-                      </span>
-                    ) : (
-                      <span style={styles.muted}>Off</span>
-                    )}
-                  </td>
-                  <td style={{ ...styles.td, textAlign: 'right' }}>
-                    {d?.status === 'ready' && d.url && (
-                      <a href={d.url} rel="noreferrer" style={{ marginRight: 8 }} target="_blank">
-                        Open
-                      </a>
-                    )}
-                    {d ? (
-                      <button disabled={busy} onClick={() => void run(() => api.deleteDownload(id, type))} style={styles.button} type="button">
-                        Remove
-                      </button>
-                    ) : (
-                      <button
-                        data-testid={`video-enable-${type}`}
-                        disabled={busy}
-                        onClick={() => void run(() => api.createDownload(id, type))}
-                        style={styles.button}
-                        type="button"
-                      >
-                        Enable
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <ul className="pvs-list">
+          {types.map((type) => {
+            const d = downloads[type]
+            return (
+              <li className="pvs-list__item" key={type}>
+                <span>{LABELS[type]}</span>
+                <span>
+                  {d ? (
+                    <StatusPill status={d.status === 'processing' ? 'queued' : d.status} testId={`video-download-${type}`}>
+                      {d.status}
+                      {d.status === 'processing' && typeof d.percent === 'number' ? ` ${Math.round(d.percent)}%` : ''}
+                    </StatusPill>
+                  ) : (
+                    <span className="pvs-muted">Off</span>
+                  )}
+                </span>
+                <span className="pvs-actions pvs-actions--end">
+                  {d?.status === 'ready' && d.url && (
+                    <a href={d.url} rel="noreferrer" target="_blank">
+                      Open
+                    </a>
+                  )}
+                  {d ? (
+                    <PvsButton disabled={busy} onClick={() => void run(() => api.deleteDownload(id, type))}>
+                      Remove
+                    </PvsButton>
+                  ) : (
+                    <PvsButton disabled={busy} onClick={() => void run(() => api.createDownload(id, type))} testId={`video-enable-${type}`}>
+                      Enable
+                    </PvsButton>
+                  )}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
       )}
-      {error && (
-        <span role="alert" style={styles.error}>
-          {error}
-        </span>
-      )}
-      <span style={styles.muted}>Signed videos need a token with downloads allowed; use the playback endpoint.</span>
-    </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+      <span className="pvs-muted">Signed videos need a token that allows downloads: use the playback endpoint.</span>
+    </section>
   )
 }
