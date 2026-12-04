@@ -69,8 +69,11 @@ describe('viewing stats', () => {
   it('answers 501 for providers without stats', async () => {
     const res = await ctx.api('POST', `/${SLUG}/upload`, { as: 'editor', body: { size: 10, title: 'no stats' } })
     const { id } = (await res.json()) as { id: number | string }
-    // The test provider's video has no asset until its upload completes; give it one directly.
-    await ctx.payload.update({ id, collection: SLUG, context: { videoSkipSync: true }, data: { assetId: 'x', status: 'ready' } as never, overrideAccess: true })
+    // The test provider's video has no asset until its upload completes; give it one directly (one the
+    // fake knows, so providers with stats answer for it).
+    const { assetId, playbackId } = ctx.fake.addAsset({ status: 'ready' })
+    const data = { assetId, ...(playbackId ? { playbackId } : {}), status: 'ready' }
+    await ctx.payload.update({ id, collection: SLUG, context: { videoSkipSync: true }, data: data as never, overrideAccess: true })
     const caps = getVideo(ctx.payload).providers.get(ctx.providerId).capabilities
     const status = (await ctx.api('GET', `/${SLUG}/${id}/stats`, { as: 'editor' })).status
     expect(status).toBe(caps.stats ? 200 : 501)
