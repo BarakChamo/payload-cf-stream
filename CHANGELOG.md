@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0-beta.1 (2026-12-04)
+
 ### Changed
 
 - **Logged-out visitors can watch embedded videos** (`playback.embedded`, on by default).
