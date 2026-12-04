@@ -42,6 +42,11 @@ Fixes from a review against the Payload, Mux, Bunny and Cloudflare docs.
   - Webhooks need the signature version and algorithm headers, as Bunny's docs require.
   - The MP4 fallback picks the single resolution of libraries that encode only above 1080p.
   - `signCdnUrl` rejects URLs that already have query parameters, which Bunny would include in the signature.
+### Fixed
+
+- **Cloudflare: server uploads up to 200 MB are created with their settings.** `uploadFile()` now creates a one-time direct upload with every setting (`requireSignedURLs`, `allowedOrigins`, `meta`, `creator`, `maxDurationSeconds`, `expiry`, `scheduledDeletion`, watermark) and then POSTs the file to it. Before, the file was uploaded first and the settings applied by a second request, so a signed video was briefly public (and stayed public if that request failed), and `maxDurationSeconds` and the watermark were never applied. If the file upload fails, the pending video is deleted.
+- **Cloudflare: custom `meta` on tus uploads.** Browser and server tus uploads (files above `directUploadMaxBytes` / 200 MB) only stored `meta.name`; other `meta` keys are now set right after the upload is created.
+- **Cloudflare: `StreamClient.uploadFile()`** takes `expiry` and `watermark` options, and without `maxDurationSeconds` reserves Cloudflare's maximum (`UPLOAD_MAX_DURATION_SECONDS`, 10 hours) until the file arrives.
 
 ## 0.3.0 (2026-12-04)
 

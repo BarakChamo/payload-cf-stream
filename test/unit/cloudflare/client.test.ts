@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { BASIC_UPLOAD_MAX_BYTES, CloudflareStreamError, StreamClient } from '../../../src/providers/cloudflare/client.js'
+import {
+  BASIC_UPLOAD_MAX_BYTES,
+  CloudflareStreamError,
+  hasCustomMeta,
+  StreamClient,
+  UPLOAD_MAX_DURATION_SECONDS,
+} from '../../../src/providers/cloudflare/client.js'
 import { decodeTusMetadata } from '../../../src/providers/cloudflare/tus.js'
 
 type Call = { body?: BodyInit | null; headers: Record<string, string>; method: string; url: string }
@@ -172,17 +178,82 @@ describe('StreamClient', () => {
     expect(JSON.parse(calls[1]!.body as string)).toEqual({ input: 'https://x/z.mp4' })
   })
 
-  it('uploads small files with multipart then applies settings', async () => {
-    const { calls, client } = setup(ok({ uid: 'f' }), ok({ meta: { name: 'a.mp4' }, requireSignedURLs: true, uid: 'f' }))
+  it('uploads small files through a direct upload created with every setting, with no update afterwards', async () => {
+    const uploadURL = 'https://upload.videodelivery.net/f'
+    const { calls, client } = setup(
+      ok({ uid: 'f', uploadURL }),
+      new Response(null, { status: 200 }),
+      ok({ meta: { name: 'a.mp4' }, requireSignedURLs: true, uid: 'f' }),
+    )
     const video = await client.uploadFile(new Uint8Array([1, 2, 3]), {
+      allowedOrigins: ['example.com'],
       creator: 'c',
+      expiry: '2030-01-01T00:00:00Z',
       filename: 'a.mp4',
+      maxDurationSeconds: 120,
+      meta: { team: 'x' },
       requireSignedURLs: true,
+      scheduledDeletion: '2030-02-01T00:00:00Z',
+      thumbnailTimestampPct: 0.5,
+      watermark: { uid: 'wm' },
     })
-    expect(video.requireSignedURLs).toBe(true)
-    expect(calls[0]!.body).toBeInstanceOf(FormData)
-    expect(calls[0]!.headers['Upload-Creator']).toBe('c')
-    expect(JSON.parse(calls[1]!.body as string)).toEqual({ meta: { name: 'a.mp4' }, requireSignedURLs: true })
+    expect(video).toMatchObject({ requireSignedURLs: true, uid: 'f' })
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([`POST ${BASE}/direct_upload`, `POST ${uploadURL}`, `GET ${BASE}/f`])
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({
+      allowedOrigins: ['example.com'],
+      creator: 'c',
+      expiry: '2030-01-01T00:00:00Z',
+      maxDurationSeconds: 120,
+      meta: { name: 'a.mp4', team: 'x' },
+      requireSignedURLs: true,
+      scheduledDeletion: '2030-02-01T00:00:00Z',
+      thumbnailTimestampPct: 0.5,
+      watermark: { uid: 'wm' },
+    })
+    // The file goes to the one-time URL as multipart `file`, without the API token.
+    const form = calls[1]!.body as FormData
+    expect(form).toBeInstanceOf(FormData)
+    expect((form.get('file') as File).name).toBe('a.mp4')
+    expect((form.get('file') as File).size).toBe(3)
+    expect(calls[1]!.headers).toEqual({})
+  })
+
+  it('reserves the maximum duration and names the video when no settings are given', async () => {
+    const { calls, client } = setup(ok({ uid: 'f', uploadURL: 'https://upload/f' }), new Response(null), ok({ uid: 'f' }))
+    await client.uploadFile(new Blob([new Uint8Array([1])]))
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ maxDurationSeconds: UPLOAD_MAX_DURATION_SECONDS, meta: { name: 'upload' } })
+    const named = setup(ok({ uid: 'g', uploadURL: 'https://upload/g' }), new Response(null), ok({ uid: 'g' }))
+    await named.client.uploadFile(new Uint8Array([1]), { filename: 'file.mp4', meta: { name: 'Title' } })
+    expect(JSON.parse(named.calls[0]!.body as string)).toMatchObject({ meta: { name: 'Title' } })
+    // Cloudflare renames the video after the uploaded file, so the part carries the video's name.
+    expect((((named.calls[1]!.body as FormData).get('file')) as File).name).toBe('Title')
+  })
+
+  it('deletes the pending video when the file upload is rejected or fails', async () => {
+    const rejected = setup(
+      ok({ uid: 'f', uploadURL: 'https://upload/f' }),
+      fail(413, [{ code: 10005, message: 'Duration exceeds maxDurationSeconds' }]),
+      ok(null),
+    )
+    await expect(rejected.client.uploadFile(new Uint8Array([1]))).rejects.toMatchObject({
+      message: expect.stringContaining('maxDurationSeconds'),
+      status: 413,
+    })
+    expect(rejected.calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      `POST ${BASE}/direct_upload`,
+      'POST https://upload/f',
+      `DELETE ${BASE}/f`,
+    ])
+
+    const networkError = () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+    }
+    const broken = setup(ok({ uid: 'f', uploadURL: 'https://upload/f' }), networkError, ok(null))
+    const err = await broken.client.uploadFile(new Uint8Array([1])).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(CloudflareStreamError)
+    expect(err).toMatchObject({ message: expect.stringContaining('ECONNRESET'), status: 0 })
+    // Not retried; the pending video is removed.
+    expect(broken.calls.map((c) => c.method)).toEqual(['POST', 'POST', 'DELETE'])
   })
 
   it('retries 5xx for idempotent requests only (a POST may already have created the video)', async () => {
@@ -209,23 +280,6 @@ describe('StreamClient', () => {
     expect(err).toBeInstanceOf(CloudflareStreamError)
     expect(err).toMatchObject({ message: expect.stringContaining('ECONNRESET'), status: 0 })
     expect(post.fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('applies every optional setting after a multipart upload', async () => {
-    const { calls, client } = setup(ok({ uid: 'f' }), ok({ uid: 'f' }))
-    await client.uploadFile(new Uint8Array([1]), {
-      allowedOrigins: ['example.com'],
-      filename: 'a.mp4',
-      meta: { team: 'x' },
-      scheduledDeletion: '2030-01-01T00:00:00Z',
-      thumbnailTimestampPct: 0.5,
-    })
-    expect(JSON.parse(calls[1]!.body as string)).toEqual({
-      allowedOrigins: ['example.com'],
-      meta: { name: 'a.mp4', team: 'x' },
-      scheduledDeletion: '2030-01-01T00:00:00Z',
-      thumbnailTimestampPct: 0.5,
-    })
   })
 
   it('surfaces tus chunk failures as CloudflareStreamError', async () => {
@@ -260,6 +314,51 @@ describe('StreamClient', () => {
     expect(video.uid).toBe('big')
     expect(patchSizes).toEqual([chunk, chunk, size - 2 * chunk])
     expect(calls.at(-1)!.url).toBe(`${BASE}/big`)
+    // Only a name: no update call.
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+  })
+
+  it('sends large-file settings in tus metadata and sets custom meta before sending bytes', async () => {
+    const size = BASIC_UPLOAD_MAX_BYTES + 1
+    const blob = { size, slice: (a: number, b: number) => new Blob([new Uint8Array(b - a)]) } as unknown as Blob
+    Object.setPrototypeOf(blob, Blob.prototype)
+    const { calls, client } = setup(
+      new Response(null, { headers: { location: 'https://tus/u', 'stream-media-id': 'big' }, status: 201 }),
+      ok({ meta: { name: 'Big', team: 'x' }, uid: 'big' }),
+      new Response(null, { headers: { 'upload-offset': String(size) }, status: 204 }),
+      ok({ uid: 'big' }),
+    )
+    await client.uploadFile(blob, {
+      chunkSize: 200 * 1024 * 1024,
+      creator: 'c',
+      expiry: '2030-01-01T00:00:00Z',
+      filename: 'big.mp4',
+      maxDurationSeconds: 60,
+      meta: { name: 'Big', team: 'x' },
+      requireSignedURLs: true,
+      watermark: { uid: 'wm' },
+    })
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      `POST ${BASE}?direct_user=true`,
+      `POST ${BASE}/big`,
+      'PATCH https://tus/u',
+      `GET ${BASE}/big`,
+    ])
+    expect(calls[0]!.headers['Upload-Creator']).toBe('c')
+    expect(decodeTusMetadata(calls[0]!.headers['Upload-Metadata'])).toEqual({
+      expiry: '2030-01-01T00:00:00Z',
+      maxdurationseconds: '60',
+      name: 'Big',
+      requiresignedurls: true,
+      watermark: 'wm',
+    })
+    expect(JSON.parse(calls[1]!.body as string)).toEqual({ meta: { name: 'Big', team: 'x' } })
+  })
+
+  it('tells custom meta apart from a name', () => {
+    expect(hasCustomMeta(undefined)).toBe(false)
+    expect(hasCustomMeta({ name: 'a' })).toBe(false)
+    expect(hasCustomMeta({ name: 'a', team: 'x' })).toBe(true)
   })
 
   it('manages signing keys and tokens', async () => {

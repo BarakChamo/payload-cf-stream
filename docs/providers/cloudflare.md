@@ -49,7 +49,8 @@ Or let `videoOptionsFromEnv()` read the [environment variables](../configuration
 | Feature | Details |
 | --- | --- |
 | Browser upload | One POST for files up to `directUploadMaxBytes` (200 MB), resumable tus above that |
-| Import by URL, server upload, adopt an existing library | ✓ |
+| Server upload (`uploadFile`) | Up to 200 MB: a one-time direct upload, then one POST of the file. Above: tus. Every setting (signing, allowed origins, `meta`, max duration, scheduled deletion, watermark) is sent when the upload is created, so the video never exists without them |
+| Import by URL, adopt an existing library | ✓ |
 | Signed playback | Optional, off by default, for all videos: `signedPlayback` (`CLOUDFLARE_STREAM_SIGNED_PLAYBACK`). Signed locally with `signingKey`, or through the rate-limited `/token` API without one |
 | Allowed origins | Per video |
 | Poster frame | Any frame (stored by Cloudflare as a fraction of the duration) |
@@ -65,6 +66,7 @@ Or let `videoOptionsFromEnv()` read the [environment variables](../configuration
 
 - **One webhook URL per account.** Environments that share an account should rely on the [sync-pending job](../webhooks.md) instead.
 - **The `/token` API is rate-limited.** Configure a `signingKey` for production traffic.
+- **`meta` on tus uploads:** tus metadata carries only the name, so custom `meta` keys are set with one update right after the upload is created, before any bytes arrive.
 - **`maxDurationSeconds` reserves storage minutes** until an upload completes. Lower it with `upload.maxDurationSeconds` when uploads are short.
 - **Animated posters are GIFs**, which are heavy (a 3-second clip is a few hundred KB to a few MB). Keep clips short.
 - **AI captions need an audio track.** Videos without one fail with `10066 Missing Audio`.
