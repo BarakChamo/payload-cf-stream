@@ -11,8 +11,16 @@ const fail = (message: string): never => {
   throw new Error(`[payload-video-streaming] ${message}`)
 }
 
-/** Validates options and fills defaults. Throws descriptive errors for misconfiguration. */
-export const resolveOptions = (options: VideoPluginOptions): ResolvedVideoOptions => {
+const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i
+
+/**
+ * Validates options and fills defaults. Throws descriptive errors for misconfiguration.
+ * @param context.adminUserSlug the config's `admin.user`, the default owner and moderator collection.
+ */
+export const resolveOptions = (
+  options: VideoPluginOptions,
+  context: { adminUserSlug?: string } = {},
+): ResolvedVideoOptions => {
   if (!options || typeof options !== 'object') {
     fail('options are required')
   }
@@ -79,12 +87,70 @@ export const resolveOptions = (options: VideoPluginOptions): ResolvedVideoOption
       }
     : undefined
 
+  const adminUserSlug = context.adminUserSlug || 'users'
+  const isAdminUser = ({ req }: { req: { user?: null | { collection?: string } } }) =>
+    Boolean(req.user) && (!req.user!.collection || req.user!.collection === adminUserSlug)
+
+  const ownershipOption = options.ownership
+  const ownershipConfig = typeof ownershipOption === 'object' ? ownershipOption : {}
+  const ownership: ResolvedVideoOptions['ownership'] = ownershipOption
+    ? {
+        canAssign: ownershipConfig.canAssign ?? (() => false),
+        field: ownershipConfig.field ?? 'owner',
+        relationTo: ownershipConfig.relationTo ?? adminUserSlug,
+      }
+    : undefined
+
+  const moderationOption = options.moderation
+  const moderationConfig = typeof moderationOption === 'object' ? moderationOption : {}
+  const moderation: ResolvedVideoOptions['moderation'] = moderationOption
+    ? {
+        canModerate: moderationConfig.canModerate ?? isAdminUser,
+        defaultStatus: moderationConfig.defaultStatus ?? (({ canModerate }) => (canModerate ? 'approved' : 'pending')),
+        field: moderationConfig.field ?? 'moderation',
+      }
+    : undefined
+
+  for (const [name, field] of [
+    ['ownership.field', ownership?.field],
+    ['moderation.field', moderation?.field],
+  ] as const) {
+    if (field !== undefined && !FIELD_NAME_RE.test(field)) {
+      fail(`\`${name}\` must be a plain field name, got "${field}"`)
+    }
+  }
+  if (ownership && moderation && ownership.field === moderation.field) {
+    fail('`ownership.field` and `moderation.field` must differ')
+  }
+
+  const { allowedTypes, maxDurationSeconds, maxFileSize, validate } = options.upload ?? {}
+  if (maxFileSize !== undefined && !(Number.isFinite(maxFileSize) && maxFileSize > 0)) {
+    fail('`upload.maxFileSize` must be a positive number of bytes')
+  }
+  if (maxDurationSeconds !== undefined && !(Number.isFinite(maxDurationSeconds) && maxDurationSeconds > 0)) {
+    fail('`upload.maxDurationSeconds` must be a positive number of seconds')
+  }
+  if (allowedTypes !== undefined && (!Array.isArray(allowedTypes) || allowedTypes.some((t) => typeof t !== 'string' || !t.trim()))) {
+    fail('`upload.allowedTypes` must be a list of MIME types (`video/mp4`, `video/*`) or extensions (`.mp4`)')
+  }
+  if (validate !== undefined && typeof validate !== 'function') {
+    fail('`upload.validate` must be a function')
+  }
+  for (const [name, hook] of Object.entries(options.hooks ?? {})) {
+    if (hook !== undefined && typeof hook !== 'function') {
+      fail(`\`hooks.${name}\` must be a function`)
+    }
+  }
+
   return {
     access: options.access ?? {},
     collection: options.collection,
     collectionSlug: slug,
     defaultProvider: options.defaultProvider,
     deleteFromProvider: options.deleteFromProvider ?? true,
+    hooks: options.hooks ?? {},
+    moderation,
+    ownership,
     playback: {
       coverDuration,
       expiresIn,
@@ -94,9 +160,13 @@ export const resolveOptions = (options: VideoPluginOptions): ResolvedVideoOption
     providers,
     syncPendingTask,
     upload: {
+      allowedTypes: allowedTypes?.map((t) => t.trim().toLowerCase()),
       creator: options.upload?.creator,
+      maxDurationSeconds,
+      maxFileSize,
       signedPlayback: options.upload?.signedPlayback ?? false,
       thumbnailTime,
+      validate,
     },
   }
 }

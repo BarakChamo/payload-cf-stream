@@ -21,3 +21,20 @@ export type { VideoBlockProps, VideoProps } from '../frontend/Video.js'
 export { Video, VideoBlock } from '../frontend/Video.js'
 export type { VideoPlayerComponent, VideoPlayerProps } from '../frontend/VideoIframe.js'
 export { VideoFrame, VideoIframe, VideoPlaceholder } from '../frontend/VideoIframe.js'
+export type {
+  VideoUploaderControls,
+  VideoUploaderProps,
+  VideoUploaderState,
+} from '../frontend/VideoUploader.js'
+export { VideoUploader } from '../frontend/VideoUploader.js'
+export type { UseVideoStatusOptions, UseVideoStatusResult } from '../frontend/useVideoStatus.js'
+export { useVideoStatus } from '../frontend/useVideoStatus.js'
+// Uploading from your own UI: the engine (no React), a single-upload hook and a multi-file queue.
+export { createPluginApi, VideoApiError } from '../components/api.js'
+export type { PluginApi } from '../components/api.js'
+export { uploadVideoFile } from '../components/uploadFile.js'
+export type { VideoUploadCallbacks, VideoUploadController, VideoUploadOptions } from '../components/uploadFile.js'
+export { useUploadQueue } from '../components/useUploadQueue.js'
+export type { QueuedUpload, QueuedUploadStatus, UploadQueueOptions } from '../components/useUploadQueue.js'
+export { useVideoUpload } from '../components/useVideoUpload.js'
+export type { UploadState } from '../components/useVideoUpload.js'

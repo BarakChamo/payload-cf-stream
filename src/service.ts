@@ -39,6 +39,35 @@ const WEBHOOK_DEDUPE_SIZE = 1000
 
 const httpError = (status: number, message: string): Error => Object.assign(new Error(message), { status })
 
+const formatSize = (bytes: number): string => {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${Number.isInteger(value) ? value : value.toFixed(1)} ${units[unit]}`
+}
+
+const shorterOf = (a?: number, b?: number): number | undefined =>
+  a === undefined ? b : b === undefined ? a : Math.min(a, b)
+
+/** Whether a file matches one of `allowedTypes` (MIME types, `type/*` wildcards or `.ext` extensions). */
+export const matchesAllowedType = (allowed: string[], file: { filename?: string; type?: string }): boolean => {
+  const type = file.type?.toLowerCase().split(';')[0]?.trim()
+  const name = file.filename?.toLowerCase()
+  return allowed.some((rule) => {
+    if (rule.startsWith('.')) {
+      return Boolean(name?.endsWith(rule))
+    }
+    if (rule.endsWith('/*')) {
+      return Boolean(type?.startsWith(rule.slice(0, -1)))
+    }
+    return type === rule
+  })
+}
+
 /** KV key prefix and lifetime of caption files published for providers that fetch them by URL. */
 const CAPTION_SOURCE_KV_PREFIX = `${PKG}:caption-source:`
 export const CAPTION_SOURCE_TTL_SECONDS = 3600
@@ -227,6 +256,36 @@ export class VideoService {
   }
 
   /**
+   * Applies `upload.maxFileSize`, `upload.allowedTypes` and `upload.validate` to a browser upload
+   * (`size`) or an import (`url`). Throws an HTTP error (413, 415 or 400) when one refuses it. The
+   * endpoints call it; server code calling `createUpload()` or `importFromUrl()` directly is trusted.
+   */
+  async checkUploadRules(input: {
+    doc?: VideoDoc
+    filename?: string
+    provider?: string
+    req: PayloadRequest
+    size?: number
+    type?: string
+    url?: string
+  }): Promise<void> {
+    const { allowedTypes, maxFileSize, validate } = this.options.upload
+    if (input.size !== undefined && maxFileSize !== undefined && input.size > maxFileSize) {
+      throw httpError(413, `Videos can be at most ${formatSize(maxFileSize)}`)
+    }
+    if (input.size !== undefined && allowedTypes?.length && !matchesAllowedType(allowedTypes, input)) {
+      throw httpError(415, `This file type isn't allowed. Allowed: ${allowedTypes.join(', ')}`)
+    }
+    if (validate) {
+      const provider = input.doc?.provider || input.provider || this.providers.defaultId || ''
+      const result = await validate({ ...input, provider })
+      if (result !== true) {
+        throw httpError(400, typeof result === 'string' && result ? result : 'This upload was refused')
+      }
+    }
+  }
+
+  /**
    * Creates an upload for a browser (or any client) and a document to track it. Pass `id` to replace the
    * video of an existing document (it keeps its provider). The result says how to send the file.
    */
@@ -266,7 +325,7 @@ export class VideoService {
       creator,
       docId: existing?.id,
       filename: args.filename,
-      maxDurationSeconds: args.maxDurationSeconds,
+      maxDurationSeconds: shorterOf(args.maxDurationSeconds, this.options.upload.maxDurationSeconds),
       meta: args.data?.meta ?? existing?.meta ?? undefined,
       origin: args.origin,
       signedPlayback,

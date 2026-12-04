@@ -5,6 +5,7 @@ The REST endpoints, uploading from your own frontend, the server-side API and th
 - [Statuses](#statuses)
 - [REST endpoints](#rest-endpoints)
 - [Uploading from your own frontend](#uploading-from-your-own-frontend)
+- [Access helpers](#access-helpers)
 - [Server API](#server-api)
 - [Frontend exports](#frontend-exports)
 - [Writing a provider](#writing-a-provider)
@@ -55,19 +56,42 @@ Provider API failures return `502` (or the provider's `404`/`429`) with `{ error
 | `tus` | `uploadUrl?` or `endpoint?`, `headers?`, `metadata?`, `chunkSize?` | Resumable tus upload. Cloudflare, larger files (an existing upload at `uploadUrl`); Bunny, every upload (`endpoint` plus the signed `headers` and `metadata`) |
 | `put-chunked` | `url`, `chunkSize`, `headers?` | Sequential PUTs with `Content-Range` headers (`ChunkedUpload` does this). Mux |
 
-In React, `useVideoUpload(api)` handles all three, with pause, resume and cancel:
+Pass the file's MIME `type` too when `upload.allowedTypes` is set. Upload rules answer `413` (too large), `415` (file type) or `400` (`upload.validate`).
+
+`payload-video-streaming/react` has everything for this, with no admin or Payload imports:
+
+| Export | What it does |
+| --- | --- |
+| `VideoUploader` | A ready-made, unstyled upload form that follows the video until it's ready (see [Member uploads](./member-uploads.md)) |
+| `useVideoStatus(id, { sync? })` | Polls a video until it's `ready` or `error` |
+| `useVideoUpload(api)` | One upload as React state, with pause, resume and cancel |
+| `useUploadQueue(api, { concurrency })` | Several files at once, each its own video, with per-file pause, cancel and retry |
+| `uploadVideoFile(api, file, options, callbacks)` | The engine underneath, without React: returns `{ done, pause, resume, cancel }` |
+| `createPluginApi(apiRoute, collectionSlug)` | The REST client they take (uses the browser's session cookie) |
 
 ```tsx
-import { createPluginApi, useVideoUpload } from 'payload-video-streaming/client'
+import { createPluginApi, useVideoUpload } from 'payload-video-streaming/react'
 
 const api = createPluginApi('/api', 'videos')
 const { start, pause, resume, cancel, state } = useVideoUpload(api)
 await start(file, { title: 'My video' })
 ```
 
-[`examples/custom-upload/vanilla-upload.ts`](../examples/custom-upload/vanilla-upload.ts) does the same without React. A webhook, the sync-pending job or `POST /:id/sync` then moves the document to `ready`.
+[`examples/custom-upload/vanilla-upload.ts`](../examples/custom-upload/vanilla-upload.ts) handles the protocols by hand, without the package's client code. A webhook, the sync-pending job or `POST /:id/sync` then moves the document to `ready`.
 
-The admin components are exported too: `Uploader`, `ListUploader`, `VideoField`, `CaptionsManager`, `DownloadsPanel`, `ThumbnailCell`, `VideoBlockLabel`, `ChunkedUpload` and the `VideoApiError` class.
+The admin components are exported from `payload-video-streaming/client`: `Uploader`, `BulkUploader`, `ListUploader`, `VideoField`, `VideoRelationshipField` (the `videoField()` input), `CaptionsManager`, `DownloadsPanel`, `ThumbnailCell`, `VideoBlockLabel`, `ChunkedUpload` and the `VideoApiError` class.
+
+## Access helpers
+
+These are exported from the package root, for the videos collection's `collection.access`. None is applied by default.
+
+| Helper | Allows |
+| --- | --- |
+| `isVideoOwner({ field?, collection? })` | The signed-in user's own videos (needs `ownership`) |
+| `isApprovedVideo({ field? })` | Approved videos (needs `moderation`) |
+| `ownerOr(access, ownerOptions?)` | What `access` allows, plus the user's own videos |
+| `approvedOrOwner({ or?, ownerCollection?, ownerField?, moderationField? })` | Approved videos for everyone, plus each user's own; `or` lets some users (e.g. moderators) see everything |
+| `anyOf(...access)` | Combines access functions: `true` if one returns `true`, otherwise the `or` of their query constraints |
 
 ## Server API
 
@@ -98,6 +122,7 @@ The Cloudflare provider has its own helpers: `videos.provider<CloudflareStreamPr
 - **Components:** `Video`, `VideoBlock`, `ClientVideo`, `VideoIframe`, `VideoFrame`, `VideoPlaceholder`.
 - **Rich text:** `videoJSXConverters`.
 - **Sources:** `useVideoSource`, `getVideoSource`, `isVideoSourceExpired`.
+- **Uploads:** `VideoUploader`, `useVideoStatus`, `useVideoUpload`, `useUploadQueue`, `uploadVideoFile`, `createPluginApi` (see [above](#uploading-from-your-own-frontend)).
 - **Helpers:** `videoIframeSrc`, `videoAspectRatio`, `videoDocId`, `blockPlayerOptions`.
 - **Types:** `VideoSource`, `VideoPlayerOptions`, `VideoPlayerProps`, `VideoPlayerComponent`.
 

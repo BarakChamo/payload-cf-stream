@@ -1,4 +1,5 @@
 import type {
+  CollectionAfterChangeHook,
   CollectionAfterDeleteHook,
   CollectionBeforeChangeHook,
   CollectionConfig,
@@ -7,7 +8,7 @@ import type {
 } from 'payload'
 
 import type { VideoService } from './service.js'
-import type { VideoDoc } from './types.js'
+import type { ResolvedModeration, ResolvedOwnership, VideoDoc, VideoStatusChangeArgs } from './types.js'
 
 import type { ProviderCapabilities } from './core/provider.js'
 
@@ -44,6 +45,66 @@ const supports =
     const id = (doc as null | Partial<VideoDoc> | undefined)?.provider ?? service.providers.defaultId
     return !id || !service.providers.has(id) || check(service.providers.get(id).capabilities)
   }
+
+type FieldUser = null | undefined | { collection?: string; id: number | string }
+
+const ownerField = (ownership: ResolvedOwnership): Field => {
+  /** Set from the uploader on create; only `canAssign` users (or server code without a user) change it. */
+  const hook: FieldHook = async ({ operation, originalDoc, req, value }) => {
+    if (operation !== 'create' && operation !== 'update') {
+      return value
+    }
+    const user = req.user as FieldUser
+    if (!user) {
+      return value ?? (operation === 'update' ? (originalDoc as Record<string, unknown> | undefined)?.[ownership.field] : null) ?? null
+    }
+    const canAssign = await ownership.canAssign({ req })
+    if (operation === 'update') {
+      return canAssign ? value : ((originalDoc as Record<string, unknown> | undefined)?.[ownership.field] ?? null)
+    }
+    if (canAssign && value !== undefined && value !== null && value !== '') {
+      return value
+    }
+    return !user.collection || user.collection === ownership.relationTo ? user.id : null
+  }
+  return {
+    name: ownership.field,
+    type: 'relationship',
+    access: { update: ({ req }) => !req.user || ownership.canAssign({ req }) },
+    admin: { description: 'Who uploaded the video', position: 'sidebar' },
+    hooks: { beforeChange: [hook] },
+    index: true,
+    relationTo: ownership.relationTo,
+  } as Field
+}
+
+const moderationField = (moderation: ResolvedModeration): Field => {
+  /** New videos get `defaultStatus`; only moderators (or server code without a user) change it. */
+  const hook: FieldHook = async ({ operation, originalDoc, req, value }) => {
+    if (operation !== 'create' && operation !== 'update') {
+      return value
+    }
+    const canModerate = !req.user || (await moderation.canModerate({ req }))
+    const previous = (originalDoc as Record<string, unknown> | undefined)?.[moderation.field]
+    if (operation === 'update') {
+      return canModerate ? (value ?? previous ?? null) : (previous ?? null)
+    }
+    return canModerate && value ? value : await moderation.defaultStatus({ canModerate, req })
+  }
+  return {
+    name: moderation.field,
+    type: 'select',
+    access: { update: ({ req }) => !req.user || moderation.canModerate({ req }) },
+    admin: { description: 'Review state of the video', position: 'sidebar' },
+    hooks: { beforeChange: [hook] },
+    index: true,
+    options: [
+      { label: 'Pending review', value: 'pending' },
+      { label: 'Approved', value: 'approved' },
+      { label: 'Rejected', value: 'rejected' },
+    ],
+  } as Field
+}
 
 /** Fields managed by the providers (kept in sync by the plugin). */
 const buildFields = (service: VideoService, enabled: boolean): Field[] => {
@@ -95,6 +156,8 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       ...(service.providers.defaultId ? { defaultValue: service.providers.defaultId } : {}),
       index: true,
     },
+    ...(service.options.ownership ? [ownerField(service.options.ownership)] : []),
+    ...(service.options.moderation ? [moderationField(service.options.moderation)] : []),
     {
       name: 'assetId',
       type: 'text',
@@ -257,6 +320,33 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
     return data
   }
 
+  /** Runs the lifecycle hooks when `status` changes. Their errors are logged, never thrown. */
+  const afterChange: CollectionAfterChangeHook = async ({ doc, operation, previousDoc, req }) => {
+    const { afterStatusChange, onError, onReady } = service.options.hooks
+    if (!afterStatusChange && !onError && !onReady) {
+      return doc
+    }
+    const video = doc as VideoDoc
+    const previous = operation === 'create' ? undefined : (previousDoc as undefined | VideoDoc)
+    const previousStatus = previous?.status ?? null
+    if (!video.status || video.status === previousStatus) {
+      return doc
+    }
+    const args: VideoStatusChangeArgs = { doc: video, previousDoc: previous, previousStatus, req, status: video.status }
+    const hooks = [afterStatusChange, video.status === 'ready' ? onReady : undefined, video.status === 'error' ? onError : undefined]
+    for (const hook of hooks) {
+      if (!hook) {
+        continue
+      }
+      try {
+        await hook(args)
+      } catch (err) {
+        req.payload.logger.error({ err, msg: `[${PKG}] a lifecycle hook failed for video ${String(video.id)}` })
+      }
+    }
+    return doc
+  }
+
   const afterDelete: CollectionAfterDeleteHook = async ({ doc, req }) => {
     const video = doc as VideoDoc
     if (!service.options.deleteFromProvider || !video.provider || !service.providers.has(video.provider)) {
@@ -309,7 +399,7 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
     },
     endpoints: enabled ? buildEndpoints(service) : [],
     fields: buildFields(service, enabled),
-    hooks: enabled ? { afterDelete: [afterDelete], beforeChange: [beforeChange] } : {},
+    hooks: enabled ? { afterChange: [afterChange], afterDelete: [afterDelete], beforeChange: [beforeChange] } : {},
     labels: { plural: 'Videos', singular: 'Video' },
     timestamps: true,
     versions: false,

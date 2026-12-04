@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Features
+
+- **Member uploads:** let your site's users upload their own videos. See [docs/member-uploads.md](./docs/member-uploads.md).
+  - `ownership` records each video's uploader in an `owner` relationship.
+  - `moderation` holds uploads for review.
+  - `upload.maxFileSize`, `upload.allowedTypes`, `upload.maxDurationSeconds` and `upload.validate` (e.g. quotas) refuse uploads before anything reaches the provider.
+  - New access helpers: `ownerOr()`, `approvedOrOwner()`, `isVideoOwner()`, `isApprovedVideo()` and `anyOf()`.
+  - New in `payload-video-streaming/react`: a drop-in `VideoUploader` form and a `useVideoStatus()` hook.
+  - Example: [`examples/frontend/member-upload`](./examples/frontend/member-upload).
+- **Lifecycle hooks:** `hooks.afterStatusChange`, `hooks.onReady` and `hooks.onError` run whenever a video's status changes, whatever changed it.
+- **Bulk upload:** dropping or picking several files on the videos list uploads them as separate videos.
+  - Uploads run 3 at a time, each with progress, pause, cancel and retry.
+  - Exported as `BulkUploader` and the `useUploadQueue()` hook.
+- **Upload from any video field:** `videoField()` (and the video block) shows "Upload new video" next to the picker; the new video is selected when the upload finishes. Opt out with `videoField({ upload: false })`.
+  - **Regenerate your import map** (`payload generate:importmap`) after upgrading.
+- **`uploadVideoFile()`:** the browser upload engine without React (all three protocols, pause, resume and cancel). `useVideoUpload`, the bulk queue and `VideoUploader` are built on it.
+  - It's exported from `payload-video-streaming/client` and `/react`.
+  - `POST /upload` accepts the file's MIME `type`.
+
 ### Fixed
 
 - **Admin, after replacing a video:** the player and the captions and downloads panels could show "This document has no video yet" until the page was reloaded, when the provider finished the replacement quickly (seen on Mux). The admin now waits for the re-read document before leaving replace mode, and the panels reload when the video changes.
@@ -16,6 +35,7 @@
 
 ### Testing
 
+- **Real webhook delivery for Mux and Bunny:** `test/live/webhook-delivery-registered.test.ts` serves Payload on a fixed port behind a public URL (e.g. a cloudflared tunnel). It then checks that the provider's signed webhooks alone move an upload to `ready`.
 - `VIDEO_LIVE_DNS_OVER_HTTPS=true` resolves provider hosts over DNS-over-HTTPS in live tests, cleanup scripts and real-provider E2E runs, for networks whose DNS returns fake answers (some VPNs and proxies).
 - Real-provider E2E runs (`E2E_REAL_PROVIDER=1`) now only see the selected provider's account, and the dev app uses `VIDEO_PROVIDER` as the default provider when `.env` configures several.
 

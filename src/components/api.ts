@@ -40,13 +40,15 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
     captions: (id: number | string) => call<{ captions: CaptionTrack[] }>(`/${id}/captions`),
     createDownload: (id: number | string, type: DownloadType) =>
       call<{ downloads: Downloads }>(`/${id}/downloads`, { body: JSON.stringify({ type }), method: 'POST' }),
-    createUpload: (body: { filename: string; id?: number | string; provider?: string; size: number; title?: string }) =>
+    createUpload: (body: { filename: string; id?: number | string; provider?: string; size: number; title?: string; type?: string }) =>
       call<CreateUploadResult>('/upload', { body: JSON.stringify(body), method: 'POST' }),
     deleteCaption: (id: number | string, language: string) =>
       call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}`, { method: 'DELETE' }),
     deleteDownload: (id: number | string, type: DownloadType) =>
       call<{ downloads: Downloads }>(`/${id}/downloads/${type}`, { method: 'DELETE' }),
     downloads: (id: number | string) => call<{ downloads: Downloads }>(`/${id}/downloads`),
+    /** Reads a video document (collection read access applies). */
+    get: (id: number | string) => call<VideoDoc>(`/${id}?depth=0`),
     generateCaption: (id: number | string, language: string) =>
       call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}/generate`, { method: 'POST' }),
     importFromUrl: (url: string, title?: string, provider?: string) =>

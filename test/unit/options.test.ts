@@ -2,6 +2,7 @@ import type { Config } from 'payload'
 
 import { describe, expect, it } from 'vitest'
 
+import { videoField } from '../../src/fields.js'
 import { DEFAULT_COLLECTION_SLUG, resolveOptions } from '../../src/options.js'
 import { videoPlugin } from '../../src/plugin.js'
 import { StubProvider } from '../helpers/stubProvider.js'
@@ -126,5 +127,76 @@ describe('videoPlugin jobs wiring', () => {
   it('does not register the task when disabled', () => {
     const config = apply({ disabled: true, providers: [], syncPendingTask: { cron: '* * * * *' } })
     expect(config.jobs).toBeUndefined()
+  })
+})
+
+describe('member upload options', () => {
+  const req = (user: null | object) => ({ req: { user } }) as never
+
+  it('leaves ownership, moderation and upload rules off by default', () => {
+    const o = resolveOptions(base)
+    expect(o.ownership).toBeUndefined()
+    expect(o.moderation).toBeUndefined()
+    expect(o.hooks).toEqual({})
+    expect(o.upload).toMatchObject({ allowedTypes: undefined, maxFileSize: undefined, validate: undefined })
+  })
+
+  it('defaults owners and moderators to the admin user collection', async () => {
+    const o = resolveOptions({ ...base, moderation: true, ownership: true }, { adminUserSlug: 'admins' })
+    expect(o.ownership).toMatchObject({ field: 'owner', relationTo: 'admins' })
+    expect(await o.ownership!.canAssign(req({ collection: 'admins', id: 1 }))).toBe(false)
+    expect(o.moderation!.field).toBe('moderation')
+    expect(await o.moderation!.canModerate(req({ collection: 'admins', id: 1 }))).toBe(true)
+    expect(await o.moderation!.canModerate(req({ collection: 'members', id: 1 }))).toBe(false)
+    expect(await o.moderation!.canModerate(req(null))).toBe(false)
+    expect(await o.moderation!.defaultStatus({ canModerate: true, req: {} as never })).toBe('approved')
+    expect(await o.moderation!.defaultStatus({ canModerate: false, req: {} as never })).toBe('pending')
+  })
+
+  it('accepts custom fields and rules', () => {
+    const o = resolveOptions({ ...base, moderation: { field: 'review' }, ownership: { field: 'uploader', relationTo: 'members' } })
+    expect(o.ownership).toMatchObject({ field: 'uploader', relationTo: 'members' })
+    expect(o.moderation!.field).toBe('review')
+  })
+
+  it('normalises allowed types and validates the upload rules', () => {
+    expect(resolveOptions({ ...base, upload: { allowedTypes: [' Video/* ', '.MKV'] } }).upload.allowedTypes).toEqual(['video/*', '.mkv'])
+    expect(() => resolveOptions({ ...base, upload: { maxFileSize: 0 } })).toThrow(/maxFileSize/)
+    expect(() => resolveOptions({ ...base, upload: { maxDurationSeconds: -1 } })).toThrow(/maxDurationSeconds/)
+    expect(() => resolveOptions({ ...base, upload: { allowedTypes: [''] } })).toThrow(/allowedTypes/)
+    expect(() => resolveOptions({ ...base, upload: { allowedTypes: 'video/*' as never } })).toThrow(/allowedTypes/)
+    expect(() => resolveOptions({ ...base, upload: { validate: 'yes' as never } })).toThrow(/validate/)
+    expect(() => resolveOptions({ ...base, hooks: { onReady: 'no' as never } })).toThrow(/hooks.onReady/)
+    expect(() => resolveOptions({ ...base, ownership: { field: 'owner.id' } })).toThrow(/ownership.field/)
+    expect(() => resolveOptions({ ...base, moderation: { field: 'x' }, ownership: { field: 'x' } })).toThrow(/must differ/)
+  })
+
+  it('adds the owner and moderation fields to the collection', () => {
+    const config = videoPlugin({ ...base, moderation: true, ownership: true })({ admin: { user: 'members' }, collections: [] } as unknown as Config) as Config
+    const fields = config.collections!.find((c) => c.slug === 'videos')!.fields as { name?: string; relationTo?: string; type: string }[]
+    expect(fields.find((f) => f.name === 'owner')).toMatchObject({ relationTo: 'members', type: 'relationship' })
+    expect(fields.find((f) => f.name === 'moderation')).toMatchObject({ type: 'select' })
+    const without = videoPlugin(base)({ collections: [] } as unknown as Config) as Config
+    const plain = without.collections!.find((c) => c.slug === 'videos')!.fields as { name?: string }[]
+    expect(plain.some((f) => f.name === 'owner' || f.name === 'moderation')).toBe(false)
+  })
+})
+
+describe('videoField', () => {
+  type FieldShape = { admin?: { components?: { Field?: unknown }; description?: string }; relationTo: string; type: string }
+
+  it('adds the upload input by default', () => {
+    const field = videoField({ name: 'hero', admin: { description: 'Hero' }, collectionSlug: 'clips' }) as unknown as FieldShape
+    expect(field).toMatchObject({ relationTo: 'clips', type: 'relationship' })
+    expect(field.admin).toMatchObject({
+      components: { Field: { clientProps: { collectionSlug: 'clips' }, path: 'payload-video-streaming/client#VideoRelationshipField' } },
+      description: 'Hero',
+    })
+  })
+
+  it('leaves the default picker with upload: false, and respects a custom Field', () => {
+    expect((videoField({ name: 'hero', upload: false }) as unknown as FieldShape).admin).toBeUndefined()
+    const custom = videoField({ name: 'hero', admin: { components: { Field: 'my#Field' } } }) as unknown as FieldShape
+    expect(custom.admin!.components!.Field).toBe('my#Field')
   })
 })

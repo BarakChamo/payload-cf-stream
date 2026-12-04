@@ -8,6 +8,11 @@ export type VideoFieldArgs = {
   /** Allow selecting multiple videos. */
   hasMany?: boolean
   name: string
+  /**
+   * Show "Upload new video" under the picker, so editors can upload without leaving the document.
+   * Default true. Ignored when you set your own `admin.components.Field`.
+   */
+  upload?: boolean
 } & Partial<Omit<RelationshipField, 'hasMany' | 'name' | 'relationTo' | 'type'>>
 
 /**
@@ -18,12 +23,26 @@ export const videoField = ({
   name,
   collectionSlug = DEFAULT_COLLECTION_SLUG,
   hasMany = false,
+  upload = true,
   ...rest
-}: VideoFieldArgs): Field =>
-  ({
+}: VideoFieldArgs): Field => {
+  const admin = (rest.admin ?? {}) as NonNullable<RelationshipField['admin']>
+  const withUpload =
+    upload && !admin.components?.Field
+      ? {
+          ...admin,
+          components: {
+            ...admin.components,
+            Field: { clientProps: { collectionSlug }, path: 'payload-video-streaming/client#VideoRelationshipField' },
+          },
+        }
+      : rest.admin
+  return {
     ...rest,
     name,
     type: 'relationship',
+    ...(withUpload ? { admin: withUpload } : {}),
     hasMany,
     relationTo: collectionSlug,
-  }) as Field
+  } as Field
+}

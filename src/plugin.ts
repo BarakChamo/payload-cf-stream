@@ -16,7 +16,7 @@ import { SERVICE_KEY, VideoService } from './service.js'
 export const videoPlugin =
   (pluginOptions: VideoPluginOptions): Plugin =>
   (incomingConfig: Config): Config => {
-    const options = resolveOptions(pluginOptions)
+    const options = resolveOptions(pluginOptions, { adminUserSlug: incomingConfig.admin?.user })
     const enabled = !pluginOptions.disabled
     const service = new VideoService(options)
 

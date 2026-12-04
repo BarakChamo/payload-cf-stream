@@ -6,7 +6,8 @@ Video streaming for **Payload CMS 3 and 4**: upload from the admin straight to *
 
 - **One `videos` collection for every provider:** status, duration and size stay in sync, and several providers can be configured at once.
 - **Uploads go straight from the browser to the provider.** Video bytes never pass through your server, and large files resume after interruptions.
-- **An admin UI for videos:** drag-and-drop upload with progress, live processing status, preview player, replace, import from URL, captions (upload or AI) and downloads.
+- **An admin UI for videos:** drag-and-drop upload (one or many files) with progress, live processing status, preview player, replace, import from URL, captions (upload or AI) and downloads. Editors can also upload straight from any video field.
+- **Member uploads:** let your site's users upload their own videos, with ownership, review before publishing, size, type and quota limits, a drop-in upload form, and hooks for when a video is ready.
 - **Video blocks and React components** for layout builders and Lexical rich text, with no player lock-in.
 - **Private videos:** signed playback tokens, with an access hook that decides who gets them.
 - **Webhooks optional:** status can come from webhooks, admin polling or a scheduled sync job.
@@ -17,11 +18,13 @@ Video streaming for **Payload CMS 3 and 4**: upload from the admin straight to *
 - [Provider setup](#provider-setup)
 - [What each provider supports](#what-each-provider-supports)
 - [Using videos](#using-videos)
+- [Uploading](#uploading)
 - [Keeping status in sync](#keeping-status-in-sync)
 - [Examples](#examples)
 - [Local development](#local-development)
 - Documentation:
   - [Configuration reference](./docs/configuration.md)
+  - [Member uploads](./docs/member-uploads.md)
   - [API reference](./docs/api.md)
   - [Cloudflare Stream](#cloudflare-stream), [Mux](./docs/providers/mux.md) and [Bunny Stream](./docs/providers/bunny.md) guides
 
@@ -304,6 +307,28 @@ How private videos differ by provider:
 - **Mux:** switching a video between public and signed replaces its playback ID, so old public URLs stop working.
 - **Downloads of signed videos:** the token must allow them. That happens automatically once an MP4 download is ready, or pass `?downloadable=true`.
 
+## Uploading
+
+Every upload goes straight from the browser to the provider. In the admin:
+- **Videos list:** drop one file to upload it and open it, or several to upload them as separate videos, 3 at a time, each with progress, pause, cancel and retry.
+- **Any `videoField()`** (and the video block) has "Upload new video" next to the picker. The new video is selected when its upload finishes. Turn it off with `videoField({ name, upload: false })`.
+- **Import from URL:** the provider fetches the file.
+
+**On your site,** let members upload their own videos with `ownership`, `moderation`, upload limits and the `VideoUploader` form. See [Member uploads](./docs/member-uploads.md).
+
+**When a video is ready** (or fails), `hooks.onReady`, `hooks.onError` and `hooks.afterStatusChange` run, whatever changed its status:
+
+```ts
+videoPlugin({
+  providers,
+  hooks: {
+    onReady: async ({ doc, req }) => req.payload.logger.info(`${doc.title} is ready`),
+  },
+})
+```
+
+**Building your own upload UI:** see [Uploading from your own frontend](./docs/api.md#uploading-from-your-own-frontend).
+
 ## Keeping status in sync
 
 Providers encode videos asynchronously, so each document needs to hear when its video becomes `ready` (or fails). Use whichever mechanisms fit your deployment. **Uploads and playback work without any of them.**
@@ -335,7 +360,7 @@ Statuses are the same on every provider: `waiting`, `queued`, `processing` (with
 [`examples/`](./examples) has copy-pasteable, type-checked setups:
 - **Configs:** a basic config, and configs for [Mux](./examples/mux/payload.config.ts) and [Bunny Stream](./examples/bunny/payload.config.ts).
 - **Content:** private members-only videos, and video blocks in layouts and rich text.
-- **Frontend:** Next.js pages, including [Bunny's player controlled from the page](./examples/frontend/bunny-player/page.tsx), and bring-your-own players.
+- **Frontend:** Next.js pages, including [members uploading their own videos](./examples/frontend/member-upload/page.tsx), [Bunny's player controlled from the page](./examples/frontend/bunny-player/page.tsx), and bring-your-own players.
 - **Uploads and sync:** webhook-free sync, and custom upload UIs (React and framework-free).
 - **Server and tests:** server scripts, and testing your app against the built-in fake provider.
 
