@@ -27,6 +27,7 @@ import type {
 
 import type { StatsCapability, StatsOptions, StatsQuery, VideoStats, VideoStatsResult } from './core/stats.js'
 
+import { UnsupportedFeatureError } from './core/errors.js'
 import { posterCapabilities } from './core/provider.js'
 import { ProviderRegistry } from './core/registry.js'
 import { buildStoryboardVtt } from './core/storyboard.js'
@@ -1240,6 +1241,12 @@ export class VideoService {
     return this.cachedStats(provider, doc.assetId, options, req, (query) => provider.stats!.video(ref, query))
   }
 
+  /** Whether a provider serves viewing stats: it reports them, and the plugin options don't turn them off. */
+  statsEnabled(provider: VideoProvider): boolean {
+    const { enabled, providers } = this.options.stats
+    return enabled && Boolean(provider.capabilities.stats && provider.stats) && (!providers || providers.includes(provider.id))
+  }
+
   /** Library-wide viewing stats of a provider (default: the default provider). See `stats()`. */
   async libraryStats(options: { provider?: string } & StatsOptions = {}, reqArg?: PayloadRequest): Promise<VideoStatsResult> {
     const req = await this.resolveReq(reqArg)
@@ -1256,12 +1263,19 @@ export class VideoService {
     req: PayloadRequest,
     fetchStats: (query: StatsQuery) => Promise<VideoStats>,
   ): Promise<VideoStatsResult> {
-    const capability = provider.capabilities.stats
-    this.providers.require(provider, 'viewing stats', Boolean(capability && provider.stats))
-    const { clamped, query } = resolveStatsQuery(options, capability as Exclude<StatsCapability, false>)
+    if (!this.statsEnabled(provider)) {
+      throw this.options.stats.enabled && provider.stats
+        ? httpError(404, `Viewing stats are turned off for ${provider.label} (\`stats.providers\`)`)
+        : this.options.stats.enabled
+          ? new UnsupportedFeatureError(provider.label || provider.id, 'viewing stats')
+          : httpError(404, 'Viewing stats are turned off (`stats: false`)')
+    }
+    const capability = provider.capabilities.stats as Exclude<StatsCapability, false>
+    const range = options.range ?? (options.from ? undefined : this.options.stats.defaultRange)
+    const { clamped, query } = resolveStatsQuery({ ...options, range }, capability)
     const ttl = this.options.stats.cacheSeconds
     // Named ranges end "now", so they share an entry until it expires; explicit dates have their own.
-    const span = options.from ? `${query.from.toISOString()}_${query.to.toISOString()}` : (options.range ?? '30d')
+    const span = options.from ? `${query.from.toISOString()}_${query.to.toISOString()}` : range!
     const key = `${STATS_KV_PREFIX}${provider.id}:${target}:${query.granularity}:${span}`
     if (ttl > 0 && !options.refresh) {
       const hit = await req.payload.kv.get<CachedStats>(key).catch(() => null)

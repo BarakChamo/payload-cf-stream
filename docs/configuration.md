@@ -23,6 +23,10 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `CLOUDFLARE_STREAM_SIGNED_PLAYBACK`, `MUX_SIGNED_PLAYBACK`, `BUNNY_STREAM_SIGNED_PLAYBACK` | each provider's `signedPlayback` |
 | `VIDEO_TOKEN_TTL_SECONDS` (or `CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS`) | `playback.expiresIn` |
 | `VIDEO_SYNC_CRON` (or `CLOUDFLARE_STREAM_SYNC_CRON`) | `syncPendingTask.cron` (e.g. `*/5 * * * *`) |
+| `VIDEO_STATS` | `false` turns viewing stats off |
+| `VIDEO_STATS_CACHE_SECONDS` | `stats.cacheSeconds` |
+| `VIDEO_STATS_DEFAULT_RANGE` | `stats.defaultRange` (`7d`, `30d`, `90d`) |
+| `VIDEO_STATS_PROVIDERS` | `stats.providers` (comma-separated ids) |
 
 **Cloudflare Stream** (configured when `CLOUDFLARE_ACCOUNT_ID` is set; `cloudflareOptionsFromEnv()` from `payload-video-streaming/cloudflare` reads the same variables):
 
@@ -96,7 +100,10 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `playback.expiresIn` | `3600` | Signed token lifetime in seconds (at most the providers' maximum; Cloudflare's is 86400) |
 | `playback.coverDuration` | `{ factor: 2, marginSeconds: 600 }` | Extends tokens to `duration × factor + marginSeconds` so they outlast the video (still capped). `false` always uses `expiresIn` |
 | `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |
+| `stats` | on | Viewing stats. `false` turns them off (no endpoints). See [Viewing stats](./stats.md) |
 | `stats.cacheSeconds` | `900` | How long viewing stats are reused before asking the provider again. `0` turns caching off |
+| `stats.defaultRange` | `30d` | Range used when a request names none (`7d`, `30d`, `90d`) |
+| `stats.providers` | all | Only these providers (ids) serve stats |
 | `poster.imageCollection` | (none) | An upload collection (e.g. `media`) editors can pick poster images from. Without it, posters are frames or animated clips. See [Posters](./rendering.md#posters) |
 | `playback.embeddedFields` | `[]` | More fields visitors get on embedded videos, besides those a player needs (`EMBEDDED_VIDEO_FIELDS`). See [Rendering videos](./rendering.md#who-can-watch) |
 | `playback.embedded` | `true` | Visitors who can read a document can watch the videos it embeds (video fields, blocks, rich text), even without read access to the videos collection. Restricted videos are excluded: signed playback, unapproved ones with `moderation`, and those `access.playback` denies. See [Rendering videos](./rendering.md#who-can-watch) |

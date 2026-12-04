@@ -31,7 +31,39 @@ videoPlugin({
 })
 ```
 
+From the browser (your own pages, or admin components), with the plugin's typed client:
+
+```ts
+import { createPluginApi } from 'payload-video-streaming/react'
+
+const api = createPluginApi('/api', 'videos')
+const stats = await api.stats(videoId, { range: '7d' })
+const library = await api.libraryStats({ provider: 'bunny' })
+```
+
+The admin also knows which providers serve stats and what they report: `capabilities.stats` of each provider in the collection's client config (it's `false` where stats are turned off).
+
 **Caching:** providers rate-limit their analytics APIs, so results are kept in Payload's key-value store for `stats.cacheSeconds` (default 900, 15 minutes). Named ranges share an entry until it expires; `refresh=true` (or `{ refresh: true }`) asks the provider again.
+
+## Configuration
+
+Stats are on for every provider that reports them. Everything is optional:
+
+```ts
+videoPlugin({
+  stats: {
+    cacheSeconds: 900,        // how long results are reused; 0 turns caching off
+    defaultRange: '30d',      // when a request names no range: '7d', '30d' or '90d'
+    providers: ['bunny'],     // only these providers serve stats (e.g. when a token can't read analytics)
+  },
+  access: { stats: ({ req, doc }) => … }, // who may read them (see above)
+  // …
+})
+```
+
+`stats: false` turns stats off: no endpoints, and `stats()` answers 404. With `videoOptionsFromEnv()`: `VIDEO_STATS=false`, `VIDEO_STATS_CACHE_SECONDS`, `VIDEO_STATS_DEFAULT_RANGE` and `VIDEO_STATS_PROVIDERS` (comma-separated ids).
+
+Provider credentials that analytics need, such as Cloudflare's optional `analyticsToken`, are set on the provider; see its guide.
 
 ## The result
 
