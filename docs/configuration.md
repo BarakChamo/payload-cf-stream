@@ -75,7 +75,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `providers` | (required unless `disabled`) | The providers, e.g. `[cloudflareStream({ … })]`. Each needs a unique `id` |
 | `defaultProvider` | the first provider | Provider for new uploads when several are configured |
 | `collection.slug` | `videos` | Collection slug |
-| `collection.adminGroup` | (none) | Admin sidebar group |
+| `collection.adminGroup` | (none) | Admin sidebar group: a string, or labels per language (`{ en: 'Media', de: 'Medien' }`) |
 | `collection.access` | Payload defaults (logged-in users) | Access functions for the videos collection, e.g. `{ read: () => true }` for public sites. See [Who can see videos](./rendering.md#who-can-watch) |
 | `collection.override` | (none) | `(collection) => collection`: last chance to change the generated collection (access, fields, hooks…) |
 | `access.upload` | collection `create` (or `update` when replacing) | Extra check for creating uploads and imports |
@@ -96,6 +96,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `playback.coverDuration` | `{ factor: 2, marginSeconds: 600 }` | Extends tokens to `duration × factor + marginSeconds` so they outlast the video (still capped). `false` always uses `expiresIn` |
 | `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |
 | `poster.imageCollection` | (none) | An upload collection (e.g. `media`) editors can pick poster images from. Without it, posters are frames or animated clips. See [Posters](./rendering.md#posters) |
+| `playback.embeddedFields` | `[]` | More fields visitors get on embedded videos, besides those a player needs (`EMBEDDED_VIDEO_FIELDS`). See [Rendering videos](./rendering.md#who-can-watch) |
 | `playback.embedded` | `true` | Visitors who can read a document can watch the videos it embeds (video fields, blocks, rich text), even without read access to the videos collection. Restricted videos are excluded: signed playback, unapproved ones with `moderation`, and those `access.playback` denies. See [Rendering videos](./rendering.md#who-can-watch) |
 | `access.playback` (on reads) | | When it denies a reader, the virtual `playback` field has no URLs, signed or not |
 | `videoBlock` | `false` | `true` (or `{ slug, defaults, fields, … }`) registers the video block in `config.blocks`, so fields and Lexical can reference it by slug |
@@ -107,6 +108,8 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `syncPendingTask.batchSize` / `.slug` | `50` / `videoSyncPending` | Documents per run / task slug |
 | `deleteFromProvider` | `true` | Delete the provider asset when its document is deleted |
 | `disabled` | `false` | Keeps the schema but turns off endpoints, hooks and UI. `providers` may be empty |
+
+The admin UI's text comes from Payload's `i18n.translations`, under the `payload-video-streaming` namespace. See [Translations](./i18n.md) to change strings or add languages.
 
 ## `cloudflareStream()`
 
@@ -133,7 +136,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `playback.iframe` / `playback.thumbnail` | (none) | Default iframe player and thumbnail options |
 | `fetch` | global `fetch` | Custom fetch (tests) |
 
-Cloudflare stores the poster position as a fraction of the duration. The plugin's `thumbnailTime` is in seconds, so a poster time chosen before the duration is known is applied as soon as the video is ready.
+Cloudflare stores the poster position as a fraction of the duration. The plugin's `thumbnailTime` is in seconds, so a poster time chosen before the duration is known is applied as soon as the video is ready. Clearing the poster time sets it back to `0`, Cloudflare's default (the first frame).
 
 ## `muxVideo()`
 
@@ -168,6 +171,7 @@ Cloudflare stores the poster position as a fraction of the duration. The plugin'
 | `upload.tusChunkSize` / `.tusSignatureTtlSeconds` | none / `86400` | tus chunk size; how long the browser's upload signature stays valid (min 3600) |
 | `playback.iframe` | (none) | Default iframe options. `autoplay` is always sent, because Bunny's player autoplays otherwise |
 | `playback.tokenCountries` | (none) | Lock signed CDN URLs to these countries |
+| `playback.ignoreTokenParams` | `true` | Sign CDN URLs with `token_ignore_params=true`, so players may add their own query parameters (hls.js CMCD, analytics, cache busting). `false`: the CDN rejects any parameter that wasn't signed |
 | `apiBaseUrl`, `embedBaseUrl`, `fetch` | Bunny's hosts, global `fetch` | Overrides for proxies and tests |
 
 Signed playback is one setting per provider (`signedPlayback`), so the admin shows it read-only on every provider. On Bunny, MP4 downloads are a library setting too, and the poster time can only be set when the video is created.

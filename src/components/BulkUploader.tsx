@@ -2,11 +2,13 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 
+import type { VideoTranslationKey } from '../translations/index.js'
 import type { PluginApi } from './api.js'
 
 import { formatBytes } from './format.js'
 import { Notice, Progress, PvsButton, StatusPill } from './ui.js'
 import { type QueuedUpload, useUploadQueue } from './useUploadQueue.js'
+import { useT } from './useT.js'
 
 export type BulkUploaderProps = {
   api: PluginApi
@@ -30,18 +32,19 @@ const TONE: Record<QueuedUpload['status'], 'error' | 'muted' | 'success' | 'warn
   uploading: 'warning',
 }
 
-const STATUS: Record<QueuedUpload['status'], string> = {
-  cancelled: 'Cancelled',
-  done: 'Uploaded, processing',
-  error: 'Failed',
-  paused: 'Paused',
-  queued: 'Waiting',
-  uploading: 'Uploading',
+const STATUS: Record<QueuedUpload['status'], VideoTranslationKey> = {
+  cancelled: 'payload-video-streaming:bulkCancelled',
+  done: 'payload-video-streaming:bulkDone',
+  error: 'payload-video-streaming:bulkFailed',
+  paused: 'payload-video-streaming:paused',
+  queued: 'payload-video-streaming:bulkWaiting',
+  uploading: 'payload-video-streaming:uploading',
 }
 
 /** Several files at once: a queue with per-file progress, pause, cancel and retry. */
 export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, docHref, initialFiles, onClose, provider }) => {
   const queue = useUploadQueue(api, { concurrency, provider })
+  const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const started = useRef(false)
@@ -81,7 +84,7 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, do
         role="button"
         tabIndex={0}
       >
-        <span className="pvs-muted">Drop more videos here, or click to add files. Each becomes its own video.</span>
+        <span className="pvs-muted">{t('payload-video-streaming:bulkDropHint')}</span>
         <input
           accept="video/*,audio/*,.mkv,.mov,.mp4,.webm,.avi,.flv,.mpg,.mpeg,.mxf,.ts,.lxf,.gxf,.3gp,.ogg"
           data-testid="video-bulk-file-input"
@@ -97,7 +100,7 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, do
           type="file"
         />
       </div>
-      <ul className="pvs-list" aria-label="Uploads">
+      <ul className="pvs-list" aria-label={t('payload-video-streaming:bulkList')}>
         {queue.items.map((item) => {
           const pct = item.total ? (item.loaded / item.total) * 100 : 0
           const id = item.result?.id
@@ -113,20 +116,20 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, do
               <div className="pvs-stack" style={{ gap: 4 }}>
                 <span>
                   <StatusPill tone={TONE[item.status]}>
-                    {STATUS[item.status]}
+                    {t(STATUS[item.status])}
                     {active ? ` · ${pct.toFixed(0)}%` : ''}
                   </StatusPill>
                 </span>
-                {active && <Progress label={`Uploading ${item.file.name}`} value={pct} />}
+                {active && <Progress label={t('payload-video-streaming:bulkUploadingFile', { name: item.file.name })} value={pct} />}
                 {item.error && <Notice tone="danger">{item.error}</Notice>}
               </div>
               <div className="pvs-actions pvs-actions--end">
                 {item.status === 'uploading' && item.result && item.result.upload.protocol !== 'post' && (
-                  <PvsButton onClick={() => queue.pause(item.key)}>Pause</PvsButton>
+                  <PvsButton onClick={() => queue.pause(item.key)}>{t('payload-video-streaming:pause')}</PvsButton>
                 )}
-                {item.status === 'paused' && <PvsButton onClick={() => queue.resume(item.key)}>Resume</PvsButton>}
-                {['paused', 'queued', 'uploading'].includes(item.status) && <PvsButton onClick={() => queue.cancel(item.key)}>Cancel</PvsButton>}
-                {(item.status === 'error' || item.status === 'cancelled') && <PvsButton onClick={() => queue.retry(item.key)}>Retry</PvsButton>}
+                {item.status === 'paused' && <PvsButton onClick={() => queue.resume(item.key)}>{t('payload-video-streaming:resume')}</PvsButton>}
+                {['paused', 'queued', 'uploading'].includes(item.status) && <PvsButton onClick={() => queue.cancel(item.key)}>{t('payload-video-streaming:cancel')}</PvsButton>}
+                {(item.status === 'error' || item.status === 'cancelled') && <PvsButton onClick={() => queue.retry(item.key)}>{t('payload-video-streaming:retry')}</PvsButton>}
               </div>
             </li>
           )
@@ -134,13 +137,14 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, do
       </ul>
       <div className="pvs-row">
         <span aria-live="polite" className="pvs-muted" data-testid="video-bulk-summary">
-          {done} of {queue.items.length} uploaded{running ? ` · ${running} in progress` : ''}
+          {t('payload-video-streaming:bulkSummary', { count: queue.items.length, done })}
+          {running ? ` · ${t('payload-video-streaming:bulkInProgress', { count: running })}` : ''}
         </span>
         <div className="pvs-actions">
-          <PvsButton onClick={queue.clearFinished}>Clear finished</PvsButton>
+          <PvsButton onClick={queue.clearFinished}>{t('payload-video-streaming:bulkClearFinished')}</PvsButton>
           {onClose && (
             <PvsButton disabled={running > 0} kind="primary" onClick={onClose}>
-              Close
+              {t('payload-video-streaming:close')}
             </PvsButton>
           )}
         </div>

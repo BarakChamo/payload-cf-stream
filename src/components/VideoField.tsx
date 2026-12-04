@@ -4,15 +4,17 @@ import { CopyToClipboard, ShimmerEffect, useDocumentInfo, useForm, useFormFields
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ClientProviderInfo } from '../core/provider.js'
+import type { VideoTranslationKey } from '../translations/index.js'
 import type { VideoDoc, VideoPlayback } from '../types.js'
 import type { PluginApi } from './api.js'
 
 import { CaptionsManager } from './CaptionsManager.js'
 import { DownloadsPanel } from './DownloadsPanel.js'
-import { formatBytes, formatDuration, STATUS_TEXT } from './format.js'
-import { Notice, Progress, PvsButton, StatusPill } from './ui.js'
+import { formatBytes, formatDuration, statusText } from './format.js'
+import { Notice, Progress, PvsButton, StatusPill, withCode } from './ui.js'
 import { Uploader } from './Uploader.js'
 import { usePluginApi } from './usePluginApi.js'
+import { useT } from './useT.js'
 
 export type VideoFieldClientProps = {
   collectionSlug: string
@@ -42,6 +44,7 @@ const FIELDS_FROM_SYNC = [
 ] as const
 
 const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string }> = ({ id, api, refreshKey }) => {
+  const t = useT()
   const [playback, setPlayback] = useState<null | VideoPlayback>(null)
   const [error, setError] = useState<null | string>(null)
 
@@ -60,7 +63,7 @@ const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string
   }, [api, id, refreshKey])
 
   if (error) {
-    return <Notice tone="danger">Could not load the player: {error}</Notice>
+    return <Notice tone="danger">{t('payload-video-streaming:playerError', { error })}</Notice>
   }
   if (!playback) {
     return (
@@ -70,7 +73,7 @@ const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string
     )
   }
   if (!playback.urls) {
-    return <Notice>This video requires signed URLs and you are not allowed to play it.</Notice>
+    return <Notice>{t('payload-video-streaming:playerNotAllowed')}</Notice>
   }
   const urls = playback.urls
   return (
@@ -82,19 +85,21 @@ const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string
         data-testid="video-player"
         loading="lazy"
         src={urls.iframe}
-        title="Video player"
+        title={t('payload-video-streaming:playerTitle')}
       />
       <details className="pvs-disclosure">
         <summary>
-          Playback URLs{playback.signed && playback.expiresAt ? ` (signed, expires ${new Date(playback.expiresAt).toLocaleString()})` : ''}
+          {playback.signed && playback.expiresAt
+            ? t('payload-video-streaming:playbackUrlsSigned', { date: new Date(playback.expiresAt).toLocaleString() })
+            : t('payload-video-streaming:playbackUrls')}
         </summary>
         <ul className="pvs-list">
           {URL_KEYS.filter(([key]) => urls[key]).map(([key, label]) => (
             <li className="pvs-list__item pvs-list__item--two" key={key}>
-              <span className="pvs-muted">{label}</span>
+              <span className="pvs-muted">{label.startsWith('payload-video-streaming:') ? t(label as VideoTranslationKey) : label}</span>
               <span className="pvs-actions" style={{ flexWrap: 'nowrap', minWidth: 0 }}>
                 <code style={{ minWidth: 0 }}>{urls[key]}</code>
-                <CopyToClipboard successMessage="Copied" value={urls[key]} />
+                <CopyToClipboard successMessage={t('payload-video-streaming:copied')} value={urls[key]} />
               </span>
             </li>
           ))}
@@ -107,11 +112,11 @@ const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string
 const URL_KEYS = [
   ['hls', 'HLS'],
   ['dash', 'DASH'],
-  ['iframe', 'Player'],
-  ['watch', 'Watch page'],
-  ['poster', 'Poster'],
-  ['thumbnail', 'Thumbnail'],
-  ['storyboard', 'Storyboard'],
+  ['iframe', 'payload-video-streaming:urlPlayer'],
+  ['watch', 'payload-video-streaming:urlWatch'],
+  ['poster', 'payload-video-streaming:urlPoster'],
+  ['thumbnail', 'payload-video-streaming:urlThumbnail'],
+  ['storyboard', 'payload-video-streaming:urlStoryboard'],
 ] as const
 
 /**
@@ -123,6 +128,7 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
   const { collectionSlug, defaultProvider, pollIntervalMs = 3000, providers = [] } = clientProps
   const { id } = useDocumentInfo()
   const { adminRoute, api } = usePluginApi(collectionSlug)
+  const t = useT()
   const { dispatchFields } = useForm()
   const assetId = useFormFields(([fields]) => fields.assetId?.value as string | undefined)
   const uploadId = useFormFields(([fields]) => fields.uploadId?.value as string | undefined)
@@ -148,7 +154,7 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
   const providerId = synced?.provider ?? formProvider ?? defaultProvider
   const provider = providers.find((p) => p.id === providerId) ?? providers[0]
   const caps = provider?.capabilities
-  const providerLabel = provider?.label ?? 'The video provider'
+  const providerLabel = provider?.label ?? t('payload-video-streaming:theVideoProvider')
   const info: Partial<VideoDoc> = synced ?? {
     duration: formDuration,
     error: { code: formErrorCode, message: formErrorMessage },
@@ -210,7 +216,7 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
   if (!id) {
     return (
       <div className="pvs pvs-container pvs-card" data-testid="video-video-field">
-        <h3 className="pvs-title">Video</h3>
+        <h3 className="pvs-title">{t('payload-video-streaming:videoHeading')}</h3>
         <Uploader
           api={api}
           onComplete={(result) => {
@@ -219,7 +225,7 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
           provider={defaultProvider}
           providers={providers}
         />
-        <span className="pvs-muted">The video document is created automatically when you upload.</span>
+        <span className="pvs-muted">{t('payload-video-streaming:uploadCreatesDocument')}</span>
       </div>
     )
   }
@@ -228,13 +234,13 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
     return (
       <div className="pvs pvs-container pvs-card" data-testid="video-video-field">
         <div className="pvs-row">
-          <h3 className="pvs-title">{replacing ? 'Replace video' : 'Video'}</h3>
-          {replacing && <PvsButton onClick={() => setReplacing(false)}>Cancel</PvsButton>}
+          <h3 className="pvs-title">{replacing ? t('payload-video-streaming:replaceVideo') : t('payload-video-streaming:videoHeading')}</h3>
+          {replacing && <PvsButton onClick={() => setReplacing(false)}>{t('payload-video-streaming:cancel')}</PvsButton>}
         </div>
         <Uploader
           api={api}
           id={id}
-          label={replacing ? 'Upload a replacement video' : 'Upload a video'}
+          label={replacing ? t('payload-video-streaming:uploadReplacement') : t('payload-video-streaming:uploadVideoLabel')}
           onComplete={async () => {
             // Leave replace mode only once the document is re-read: the form still holds the
             // original video's fields, which would briefly show the panels for a video that's gone.
@@ -253,41 +259,43 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
     <div className="pvs pvs-container pvs-card" data-testid="video-video-field">
       <div className="pvs-row">
         <h3 className="pvs-title">
-          Video
+          {t('payload-video-streaming:videoHeading')}
           <StatusPill status={status} testId="video-status">
-            {STATUS_TEXT[status ?? ''] ?? status ?? 'Unknown'}
+            {statusText(t, status)}
             {status === 'processing' && pct !== null ? ` ${Math.round(pct)}%` : ''}
           </StatusPill>
         </h3>
         <div className="pvs-actions">
           <PvsButton onClick={() => void sync()} testId="video-sync">
-            Refresh status
+            {t('payload-video-streaming:refreshStatus')}
           </PvsButton>
-          <PvsButton onClick={() => setReplacing(true)}>Replace video</PvsButton>
+          <PvsButton onClick={() => setReplacing(true)}>{t('payload-video-streaming:replaceVideo')}</PvsButton>
         </div>
       </div>
 
-      {status === 'processing' && pct !== null && <Progress label="Encoding progress" value={pct} />}
+      {status === 'processing' && pct !== null && <Progress label={t('payload-video-streaming:encodingProgress')} value={pct} />}
       {status === 'error' && (
         <Notice tone="danger">
-          {providerLabel} could not process this video{error?.code ? ` (${error.code})` : ''}
-          {error?.message ? `: ${error.message}` : '.'} Try replacing it with another file.
+          {error?.code
+            ? t('payload-video-streaming:processingFailedCode', { code: error.code, provider: providerLabel })
+            : t('payload-video-streaming:processingFailed', { provider: providerLabel })}
+          {error?.message ? `: ${error.message}` : '.'} {t('payload-video-streaming:processingFailedHint')}
         </Notice>
       )}
-      {syncError && <Notice tone="danger">Status refresh failed: {syncError}</Notice>}
-      {busy && <Notice>{providerLabel} is processing the video. This page updates automatically.</Notice>}
+      {syncError && <Notice tone="danger">{t('payload-video-streaming:syncFailed', { error: syncError })}</Notice>}
+      {busy && <Notice>{t('payload-video-streaming:processingNotice', { provider: providerLabel })}</Notice>}
 
       {ready && <Player api={api} id={id} refreshKey={`${uid}-${String(info.signedPlayback ?? '')}`} />}
 
       {ready && (
         <dl className="pvs-facts">
           <div>
-            <dt>Length</dt>
+            <dt>{t('payload-video-streaming:factLength')}</dt>
             <dd>{formatDuration(info.duration)}</dd>
           </div>
           {info.width && info.height ? (
             <div>
-              <dt>Size</dt>
+              <dt>{t('payload-video-streaming:factSize')}</dt>
               <dd>
                 {info.width}×{info.height}
               </dd>
@@ -295,12 +303,12 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
           ) : null}
           {info.size ? (
             <div>
-              <dt>File</dt>
+              <dt>{t('payload-video-streaming:factFile')}</dt>
               <dd>{formatBytes(info.size)}</dd>
             </div>
           ) : null}
           <div>
-            <dt>{provider?.label ?? 'Provider'} ID</dt>
+            <dt>{t('payload-video-streaming:factId', { provider: provider?.label ?? t('payload-video-streaming:fieldProvider') })}</dt>
             <dd>
               <code>{uid}</code>
             </dd>
@@ -310,8 +318,9 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
 
       {caps?.signedPlayback === 'library' && (
         <Notice testId="video-library-signing">
-          Signed playback is {info.signedPlayback ? 'on' : 'off'} for every {providerLabel} video. It&apos;s set in the provider&apos;s configuration
-          (<code>signedPlayback</code>), so it can&apos;t be changed for a single video.
+          {withCode(
+            t(info.signedPlayback ? 'payload-video-streaming:signedLibraryOn' : 'payload-video-streaming:signedLibraryOff', { provider: providerLabel }),
+          )}
         </Notice>
       )}
 
@@ -323,8 +332,8 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
       )}
       {ready && caps?.downloads && caps.downloads.managed === 'library' && (
         <section className="pvs-section">
-          <h4 className="pvs-subtitle">Downloads</h4>
-          <span className="pvs-muted">Downloads are managed in your {providerLabel} library settings.</span>
+          <h4 className="pvs-subtitle">{t('payload-video-streaming:downloads')}</h4>
+          <span className="pvs-muted">{t('payload-video-streaming:downloadsLibrary', { provider: providerLabel })}</span>
         </section>
       )}
     </div>

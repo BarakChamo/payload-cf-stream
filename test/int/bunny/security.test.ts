@@ -5,6 +5,7 @@
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { parseStoryboardVtt } from '../../../src/core/storyboard.js'
 import { createVideoDoc, getDoc, setupBunnyPayload, SLUG } from '../../helpers/payload.js'
 
 const hlsFixtureDir = path.resolve(import.meta.dirname, '../../fixtures/hls')
@@ -68,6 +69,27 @@ describe('library-wide signed playback', () => {
     expect((await fetch(`${ctx.fake.url}/embed/${ctx.fake.libraryId}/${assetId}`)).status).toBe(403)
     const other = ctx.fake.addAsset().assetId
     expect((await fetch(body.urls.hls.replace(`/cdn/${assetId}/`, `/cdn/${other}/`))).status).toBe(403)
+  })
+
+  it('lets players add query parameters (token_ignore_params) and signs the seek-preview sprites', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx, { duration: 80, height: 720, width: 1280 })
+    const body = (await (await ctx.api('GET', `/${SLUG}/${doc.id}/playback`, { as: 'viewer' })).json()) as Record<string, any>
+    expect(body.urls.hls).toContain('&token_ignore_params=true&')
+    // hls.js with CMCD on, or a cache buster.
+    expect((await fetch(`${body.urls.hls}?CMCD=sid%3D%22x%22`)).status).toBe(200)
+    expect((await fetch(`${new URL('seg0.m4s', body.urls.hls)}?CMCD=bl%3D1`)).status).toBe(200)
+    expect((await fetch(`${body.urls.thumbnail}&_=1`)).status).toBe(200)
+
+    // The storyboard: the plugin's signed WebVTT, whose tiles point at sprites signed by the video's token.
+    const storyboard = new URL(body.urls.storyboard)
+    const res = await ctx.api('GET', `${storyboard.pathname.replace(/^\/api/, '')}${storyboard.search}`)
+    expect(res.status).toBe(200)
+    const cues = parseStoryboardVtt(await res.text())
+    expect(cues).toHaveLength(40)
+    expect(new URL(cues[39]!.url).pathname).toBe(`/cdn/${assetId}/seek/_1.jpg`)
+    expect(cues[39]!.xywh).toEqual({ h: 168, w: 300, x: 900, y: 0 })
+    expect((await fetch(cues[39]!.url)).status).toBe(200)
+    expect((await fetch(`${ctx.fake.cdnBaseUrl}/${assetId}/seek/_1.jpg`)).status).toBe(403)
   })
 
   it('populates signed URLs on reads, and withholds them from readers denied playback', async () => {

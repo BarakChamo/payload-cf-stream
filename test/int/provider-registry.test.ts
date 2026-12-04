@@ -158,9 +158,14 @@ describe('several providers', () => {
     expect(await getDoc(ctx, onStub.id)).toMatchObject({ error: { code: 'notFound' }, readyToStream: false, status: 'error' })
   })
 
-  it('mounts endpoints contributed by providers', async () => {
-    const res = await ctx.api('GET', `/${SLUG}/providers/stub/ping`)
+  it('mounts endpoints contributed by providers, for editors unless they say otherwise', async () => {
+    const res = await ctx.api('GET', `/${SLUG}/providers/stub/ping`, { as: 'editor' })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ pong: 'stub' })
+    expect((await ctx.api('GET', `/${SLUG}/providers/stub/ping`)).status).toBe(401)
+    expect((await ctx.api('GET', `/${SLUG}/providers/stub/public-ping`)).status).toBe(200)
+    // Videos are readable by anyone in these tests; viewers can't update them.
+    expect((await ctx.api('GET', `/${SLUG}/providers/stub/read-ping`)).status).toBe(200)
+    expect((await ctx.api('GET', `/${SLUG}/providers/stub/ping`, { as: 'viewer' })).status).toBe(403)
   })
 })

@@ -63,6 +63,8 @@ export type MuxPlaybackUrlOptions = {
   bases?: Partial<MuxDeliveryBaseUrls>
   /** Include `downloadMp4` (`highest.mp4`). */
   mp4?: boolean
+  /** The MP4's file name. Default `highest.mp4`; assets on the deprecated `mp4_support` use e.g. `capped-1080p.mp4`. */
+  mp4File?: string
   /** A poster for Mux's player (`poster` parameter), e.g. an animated clip or your own image. */
   poster?: string
   thumbnail?: MuxThumbnailOptions
@@ -86,7 +88,7 @@ export const buildMuxPlaybackUrls = (
   const player = { ...playerParams, ...(options.poster ? { poster: options.poster } : {}) }
   return {
     animated: withQuery(`${bases.image}/${pid}/animated.${options.animatedFormat ?? 'gif'}`, imageParams(options.animated, tokens?.gif)),
-    ...(options.mp4 ? { downloadMp4: withQuery(`${bases.stream}/${pid}/highest.mp4`, { token: tokens?.video }) } : {}),
+    ...(options.mp4 ? { downloadMp4: withQuery(`${bases.stream}/${pid}/${options.mp4File ?? 'highest.mp4'}`, { token: tokens?.video }) } : {}),
     hls: withQuery(`${bases.stream}/${pid}.m3u8`, { token: tokens?.video }),
     iframe: withQuery(`${bases.player}/${pid}`, player),
     storyboard: withQuery(`${bases.image}/${pid}/storyboard.vtt`, { token: tokens?.storyboard }),

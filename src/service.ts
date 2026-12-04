@@ -150,10 +150,12 @@ const storedAsset = (doc: VideoDoc): StoredAsset => ({
   assetId: doc.assetId!,
   downloads: doc.downloads ?? null,
   duration: doc.duration ?? null,
+  height: doc.height ?? null,
   playbackId: doc.playbackId ?? null,
   poster: storedPoster(doc),
   providerData: doc.providerData ?? null,
   signedPlayback: Boolean(doc.signedPlayback),
+  width: doc.width ?? null,
 })
 
 const docTitle = (doc: Pick<VideoDoc, 'title'> | undefined, fallback?: string) =>
@@ -814,8 +816,9 @@ export class VideoService {
     if (caps.allowedOrigins && changed('allowedOrigins')) {
       patch.allowedOrigins = doc.allowedOrigins ?? []
     }
-    if (caps.thumbnailTime && changed('thumbnailTime') && typeof doc.thumbnailTime === 'number') {
-      patch.thumbnailTime = doc.thumbnailTime
+    if (caps.thumbnailTime && changed('thumbnailTime')) {
+      // Cleared in the admin: clear it at the provider too, or the next sync would bring the old time back.
+      patch.thumbnailTime = typeof doc.thumbnailTime === 'number' ? doc.thumbnailTime : null
     }
     if (changed('title') || changed('meta')) {
       patch.meta = doc.meta ?? {}
@@ -1038,7 +1041,7 @@ export class VideoService {
       return null
     }
     const provider = this.providerFor(doc)
-    if (posterCapabilities(provider.capabilities).storyboard !== 'generated' || !provider.frameUrl) {
+    if (posterCapabilities(provider.capabilities).storyboard !== 'generated') {
       return null
     }
     const playback = await this.getPlayback(doc, { expiresIn: Math.max(0, expires - Math.floor(Date.now() / 1000)) || undefined })
@@ -1046,7 +1049,9 @@ export class VideoService {
       return null
     }
     const thumbnail = playback.urls.thumbnail
-    return buildStoryboardVtt(doc.duration, (seconds) => provider.frameUrl!(thumbnail, seconds, { height: STORYBOARD_HEIGHT }))
+    return provider.storyboardVtt
+      ? provider.storyboardVtt(storedAsset(doc), thumbnail)
+      : buildStoryboardVtt(doc.duration, (seconds) => provider.frameUrl!(thumbnail, seconds, { height: STORYBOARD_HEIGHT }))
   }
 
   /** The thumbnails editors can choose as the poster, for providers that offer a choice (Bunny). */

@@ -9,6 +9,7 @@ import type { VideoStatus } from '../core/status.js'
 import type { MuxVideoOptions } from '../providers/mux/options.js'
 import type {
   MuxAsset,
+  MuxMp4Support,
   MuxNewAssetSettings,
   MuxPlaybackId,
   MuxPlaybackPolicy,
@@ -132,6 +133,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
   private readonly options: { autoProcess: boolean; enforceChunkMultiple: boolean; hlsFixtureDir?: string; port: number; processingDelayMs: number; publicUrl?: string }
   private server: null | Server = null
   private readonly timers = new Set<NodeJS.Timeout>()
+  private uploadFailures: ('disconnect' | number)[] = []
 
   constructor(options: FakeMuxOptions = {}) {
     this.tokenId = options.tokenId ?? 'fake-token-id'
@@ -205,6 +207,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
     this.trackSources.length = 0
     this.webhook = null
     this.keys.clear()
+    this.uploadFailures = []
   }
 
   // ---------------------------------------------------------------------------
@@ -276,6 +279,41 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
     if (status === 'errored') {
       upload.error = { message: 'The file could not be read', type: 'invalid_input' }
     }
+  }
+
+  /**
+   * Gives an asset MP4s through the deprecated `mp4_support`, as older integrations did: one aggregate
+   * `static_renditions.status` and, once ready, files without `id` or `status` (as for a video with
+   * sound). `none` removes them.
+   */
+  setMp4Support(assetId: string, mp4Support: MuxMp4Support, status: 'errored' | 'preparing' | 'ready' = 'ready'): void {
+    const asset = this.mustGet(assetId)
+    if (mp4Support === 'none') {
+      asset.mp4_support = 'none'
+      delete asset.static_renditions
+      return
+    }
+    const names: NonNullable<MuxStaticRendition['name']>[] = {
+      'audio-only': ['audio.m4a' as const],
+      'audio-only,capped-1080p': ['audio.m4a' as const, 'capped-1080p.mp4' as const],
+      'capped-1080p': ['capped-1080p.mp4' as const],
+      standard: ['low.mp4' as const, 'medium.mp4' as const, 'high.mp4' as const],
+    }[mp4Support]
+    asset.mp4_support = mp4Support
+    asset.static_renditions = {
+      status,
+      ...(status === 'ready'
+        ? { files: names.map((name): MuxStaticRendition => ({ ext: name.endsWith('.m4a') ? 'm4a' : 'mp4', filesize: '1024', name })) }
+        : {}),
+    }
+  }
+
+  /**
+   * Makes the next requests to direct-upload URLs fail, one per entry, in order: with an HTTP status,
+   * or `'disconnect'` to drop the connection (a network error for the client). No entries: stop failing.
+   */
+  failUploadRequests(...failures: ('disconnect' | number)[]): void {
+    this.uploadFailures = [...failures]
   }
 
   setStatus(assetId: string, status: VideoStatus, error?: { code: string; message: string }): void {
@@ -537,7 +575,9 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
       const rendition = auth.asset.static_renditions?.files?.find((f) => f.name === file)
       if (file.endsWith('.mp4') || file.endsWith('.m4a')) {
         if (rendition) {
-          res.writeHead(rendition.status === 'ready' ? 200 : 404, { ...CORS, 'content-type': file.endsWith('.m4a') ? 'audio/mp4' : 'video/mp4' })
+          // `mp4_support` files have no status of their own: the aggregate one applies.
+          const ready = (rendition.status ?? auth.asset.static_renditions?.status) === 'ready'
+          res.writeHead(ready ? 200 : 404, { ...CORS, 'content-type': file.endsWith('.m4a') ? 'audio/mp4' : 'video/mp4' })
           res.end()
           return true
         }
@@ -606,6 +646,16 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
       return
     }
     const body = await readBody(req)
+    const failure = this.uploadFailures.shift()
+    if (failure === 'disconnect') {
+      req.socket.destroy()
+      return
+    }
+    if (failure !== undefined) {
+      res.writeHead(failure, CORS)
+      res.end('Simulated failure')
+      return
+    }
     const range = req.headers['content-range']
     if (!range) {
       upload.received = body.length
@@ -800,6 +850,16 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
         return json(res, 200, { data: asset })
       }
       if (method === 'PATCH') {
+        if (body.thumbnail_time !== undefined) {
+          // Like Mux: only on a ready asset, from 0 to just below its duration.
+          const time = body.thumbnail_time as unknown
+          if (asset.status !== 'ready') {
+            return json(res, 400, muxError('invalid_parameters', 'thumbnail_time can only be set on a ready asset'))
+          }
+          if (typeof time !== 'number' || time < 0 || time >= (asset.duration ?? 0)) {
+            return json(res, 400, muxError('invalid_parameters', 'thumbnail_time must be at least 0 and less than the duration'))
+          }
+        }
         if (body.meta && typeof body.meta === 'object') {
           asset.meta = body.meta as MuxAsset['meta']
         }
@@ -817,6 +877,27 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
         res.end()
         return
       }
+    }
+
+    // DELETE /assets/:id/thumbnail-time: back to Mux's default frame.
+    if (third === 'thumbnail-time' && !fourth && method === 'DELETE') {
+      delete asset.thumbnail_time
+      res.writeHead(204)
+      res.end()
+      return
+    }
+
+    // PUT /assets/:id/mp4-support: the deprecated MP4 setting (`none` removes it and its files).
+    if (third === 'mp4-support' && !fourth && method === 'PUT') {
+      const value = body.mp4_support as MuxMp4Support
+      if (!['audio-only', 'audio-only,capped-1080p', 'capped-1080p', 'none', 'standard'].includes(value)) {
+        return json(res, 400, muxError('invalid_parameters', 'mp4_support is invalid'))
+      }
+      if (value !== 'none' && asset.static_renditions?.files?.some((f) => f.id)) {
+        return json(res, 400, muxError('invalid_parameters', 'mp4_support cannot be used on an asset with static renditions'))
+      }
+      this.setMp4Support(asset.id, value)
+      return json(res, 200, { data: asset })
     }
 
     if (third === 'playback-ids') {
@@ -903,6 +984,9 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 
     if (third === 'static-renditions') {
       if (!fourth && method === 'POST') {
+        if (asset.mp4_support && asset.mp4_support !== 'none') {
+          return json(res, 400, muxError('invalid_parameters', 'Static renditions cannot be created on an asset with mp4_support enabled'))
+        }
         const resolution = body.resolution as MuxStaticRenditionResolution
         const name = RENDITION_FILES[resolution]
         if (!name) {

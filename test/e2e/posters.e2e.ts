@@ -130,17 +130,13 @@ test.describe('Posters and seek previews', () => {
       const player = visitor.locator('video[data-player="hls.js"]').first()
       await expect.poll(() => player.evaluate((el: HTMLVideoElement) => el.duration || 0), { timeout: 30_000 }).toBeGreaterThan(0)
       const bar = visitor.getByTestId('storyboard-seekbar').first()
-      if (bunny) {
-        await expect(bar).toHaveCount(0) // Bunny publishes no storyboard
-        return
-      }
       const box = (await bar.boundingBox())!
       await visitor.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2)
       const preview = visitor.getByTestId('storyboard-preview')
       await expect(preview).toBeVisible()
       const background = await preview.evaluate((el) => getComputedStyle(el).backgroundImage)
-      // Cloudflare: a generated track of frame thumbnails; Mux: tiles of its own sprite.
-      expect(background).toMatch(E2E_PROVIDER === 'mux' ? /storyboard\.jpg/ : /thumbnail\.jpg\?time=/)
+      // Cloudflare: a generated track of frame thumbnails; Mux: tiles of its own sprite; Bunny: tiles of its seek sprites.
+      expect(background).toMatch(E2E_PROVIDER === 'mux' ? /storyboard\.jpg/ : bunny ? /\/seek\/_0\.jpg/ : /thumbnail\.jpg\?time=/)
       // Clicking jumps there.
       await bar.click({ position: { x: box.width * 0.5, y: box.height / 2 } })
       await expect.poll(() => player.evaluate((el: HTMLVideoElement) => Math.round(el.currentTime * 10) / 10)).toBeGreaterThan(0)

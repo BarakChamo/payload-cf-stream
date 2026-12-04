@@ -118,6 +118,13 @@ export default buildConfig({
     importMap: { baseDir: path.resolve(dirname) },
     user: 'users',
   },
+  // Your own strings win over the plugin's admin strings (see docs/i18n.md). The E2E suite checks
+  // this override shows up above the videos list.
+  i18n: {
+    translations: {
+      en: { 'payload-video-streaming': { listIntro: 'Uploads go straight from your browser to {{provider}}.' } },
+    },
+  },
   collections: [
     { slug: 'users', auth: true, fields: [] },
     {

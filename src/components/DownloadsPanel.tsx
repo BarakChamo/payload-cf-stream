@@ -5,9 +5,11 @@ import React, { useCallback, useEffect, useState } from 'react'
 import type { Downloads, DownloadType } from '../core/provider.js'
 import type { PluginApi } from './api.js'
 
+import { stateText } from './format.js'
 import { Notice, PvsButton, StatusPill } from './ui.js'
+import { useT } from './useT.js'
 
-const LABELS = { audio: 'Audio (M4A)', default: 'Video (MP4)' } as const
+const LABELS = { audio: 'payload-video-streaming:downloadAudio', default: 'payload-video-streaming:downloadVideo' } as const
 
 /** Enables / removes MP4 and audio-only downloads and shows their progress. */
 export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string; types?: readonly DownloadType[] }> = ({
@@ -15,6 +17,7 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string; typ
   api,
   types = ['default', 'audio'],
 }) => {
+  const t = useT()
   const [downloads, setDownloads] = useState<Downloads | null>(null)
   const [busy, setBusy] = useState(false)
   // Separate so a background refresh can't hide the error of an action the user just took.
@@ -40,8 +43,8 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string; typ
     if (!downloads || !Object.values(downloads).some((d) => d?.status === 'processing')) {
       return
     }
-    const t = setTimeout(() => void load(), 3000)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => void load(), 3000)
+    return () => clearTimeout(timer)
   }, [downloads, load])
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -59,39 +62,39 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string; typ
 
   return (
     <section className="pvs-section" data-testid="video-downloads">
-      <h4 className="pvs-subtitle">Downloads</h4>
+      <h4 className="pvs-subtitle">{t('payload-video-streaming:downloads')}</h4>
       {downloads === null ? (
-        <span className="pvs-muted">Loading…</span>
+        <span className="pvs-muted">{t('payload-video-streaming:loading')}</span>
       ) : (
         <ul className="pvs-list">
           {types.map((type) => {
             const d = downloads[type]
             return (
               <li className="pvs-list__item" key={type}>
-                <span>{LABELS[type]}</span>
+                <span>{t(LABELS[type])}</span>
                 <span>
                   {d ? (
                     <StatusPill status={d.status === 'processing' ? 'queued' : d.status} testId={`video-download-${type}`}>
-                      {d.status}
+                      {stateText(t, d.status)}
                       {d.status === 'processing' && typeof d.percent === 'number' ? ` ${Math.round(d.percent)}%` : ''}
                     </StatusPill>
                   ) : (
-                    <span className="pvs-muted">Off</span>
+                    <span className="pvs-muted">{t('payload-video-streaming:downloadOff')}</span>
                   )}
                 </span>
                 <span className="pvs-actions pvs-actions--end">
                   {d?.status === 'ready' && d.url && (
                     <a href={d.url} rel="noreferrer" target="_blank">
-                      Open
+                      {t('payload-video-streaming:downloadOpen')}
                     </a>
                   )}
                   {d ? (
                     <PvsButton disabled={busy} onClick={() => void run(() => api.deleteDownload(id, type))}>
-                      Remove
+                      {t('payload-video-streaming:downloadRemove')}
                     </PvsButton>
                   ) : (
                     <PvsButton disabled={busy} onClick={() => void run(() => api.createDownload(id, type))} testId={`video-enable-${type}`}>
-                      Enable
+                      {t('payload-video-streaming:downloadEnable')}
                     </PvsButton>
                   )}
                 </span>
@@ -101,7 +104,7 @@ export const DownloadsPanel: React.FC<{ api: PluginApi; id: number | string; typ
         </ul>
       )}
       {error && <Notice tone="danger">{error}</Notice>}
-      <span className="pvs-muted">Signed videos need a token that allows downloads: use the playback endpoint.</span>
+      <span className="pvs-muted">{t('payload-video-streaming:downloadsSignedHint')}</span>
     </section>
   )
 }

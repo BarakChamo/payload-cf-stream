@@ -1,4 +1,6 @@
-import type { Access, CollectionConfig, Config, Plugin, TaskConfig, Where } from 'payload'
+import type { Access, CollectionAfterReadHook, CollectionConfig, Config, Plugin, TaskConfig, Where } from 'payload'
+
+import { deepMergeSimple } from 'payload/shared'
 
 import type { SyncPendingResult, VideoPluginOptions } from './types.js'
 
@@ -7,6 +9,7 @@ import { buildVideosCollection } from './collection.js'
 import { embeddedVideoIds } from './fields.js'
 import { resolveOptions } from './options.js'
 import { SERVICE_KEY, VideoService } from './service.js'
+import { translations } from './translations/index.js'
 
 /**
  * Video streaming for Payload CMS (v3 and v4).
@@ -21,7 +24,7 @@ export const videoPlugin =
     const enabled = !pluginOptions.disabled
     const service = new VideoService(options)
 
-    const config: Config = { ...incomingConfig }
+    const config: Config = { ...incomingConfig, i18n: withTranslations(incomingConfig.i18n) }
     const collections = [...(config.collections ?? [])]
     if (collections.some((c) => c.slug === options.collectionSlug)) {
       throw new Error(
@@ -85,6 +88,44 @@ export const videoPlugin =
   }
 
 /**
+ * Adds the plugin's admin strings to `i18n.translations`. The config's own translations are merged
+ * over them, so users can override strings or add languages.
+ */
+export const withTranslations = (i18n: Config['i18n']): NonNullable<Config['i18n']> => ({
+  ...i18n,
+  translations: deepMergeSimple(translations, (i18n?.translations ?? {}) as typeof translations) as NonNullable<Config['i18n']>['translations'],
+})
+
+/**
+ * The fields visitors get on a video they can read only because it's embedded: what a player needs.
+ * Everything else (owner, `meta`, `creator`, the provider's raw data…) is left out. Add more with
+ * `playback.embeddedFields`.
+ */
+export const EMBEDDED_VIDEO_FIELDS = [
+  'id',
+  'title',
+  'provider',
+  'assetId',
+  'playbackId',
+  'status',
+  'readyToStream',
+  'signedPlayback',
+  'progress',
+  'duration',
+  'width',
+  'height',
+  'thumbnailTime',
+  'poster',
+  'captions',
+  'error',
+  'playback',
+  'createdAt',
+  'updatedAt',
+] as const
+
+const BASE_ACCESS_KEY = 'payload-video-streaming:embedded-base-access'
+
+/**
  * Wraps the videos collection's read access: whatever it allows, plus the videos that documents read
  * in the same request embed (see `videoField()`), unless they're restricted (signed playback, or not
  * approved with `moderation`). Payload's default (logged-in users) applies when no access is set.
@@ -111,5 +152,45 @@ const withEmbeddedReads = (
     const embedded: Where = { and: [{ id: { in: ids } }, ...unrestricted] }
     return base && typeof base === 'object' ? { or: [base, embedded] } : embedded
   }
-  return { ...collection, access: { ...collection.access, read } }
+
+  // Whether the collection's own read access allows a video (memoized per request).
+  const baseAllows = async (req: Parameters<Access>[0]['req'], id: number | string): Promise<boolean> => {
+    const cache = (req.context[BASE_ACCESS_KEY] ??= new Map<string, Promise<boolean>>()) as Map<string, Promise<boolean>>
+    const key = `${collection.slug}:${String(id)}`
+    let result = cache.get(key)
+    if (!result) {
+      result = (async () => {
+        const base = await original({ id, req } as unknown as Parameters<Access>[0])
+        if (base === true || !base) {
+          return Boolean(base)
+        }
+        const { totalDocs } = await req.payload.count({
+          collection: collection.slug as never,
+          overrideAccess: true,
+          req,
+          where: { and: [base, { id: { equals: id } }] },
+        })
+        return totalDocs > 0
+      })()
+      cache.set(key, result)
+    }
+    return result
+  }
+
+  const keep = new Set<string>([...EMBEDDED_VIDEO_FIELDS, ...options.playback.embeddedFields])
+  const trimEmbedded: CollectionAfterReadHook = async ({ doc, req }) => {
+    if (!doc || !embeddedVideoIds(req, collection.slug).some((id) => String(id) === String(doc.id))) {
+      return doc
+    }
+    if (await baseAllows(req, doc.id)) {
+      return doc
+    }
+    return Object.fromEntries(Object.entries(doc as Record<string, unknown>).filter(([key]) => keep.has(key)))
+  }
+
+  return {
+    ...collection,
+    access: { ...collection.access, read },
+    hooks: { ...collection.hooks, afterRead: [...(collection.hooks?.afterRead ?? []), trimEmbedded] },
+  }
 }

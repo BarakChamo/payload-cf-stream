@@ -443,7 +443,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
     if (!this.library.tokenAuth) {
       return path
     }
-    const params = directory?.params ?? url.searchParams
+    const params = new URLSearchParams([...(directory?.params ?? []), ...url.searchParams])
     return verifyCdnToken(this.cdnTokenKey, decodeURIComponent(path), params).ok ? path : 403
   }
 
@@ -604,7 +604,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
         res.end()
         return
       }
-      if (/^(thumbnail(_\w+)?\.jpg|preview\.(webp|gif))$/.test(file)) {
+      if (/^(thumbnail(_\w+)?\.jpg|preview\.(webp|gif)|seek\/_\d+\.jpg)$/.test(file)) {
         res.writeHead(200, { ...CORS, 'content-type': 'image/svg+xml' })
         res.end(IMAGE)
         return

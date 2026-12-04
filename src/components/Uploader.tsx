@@ -8,12 +8,14 @@ import type { PluginApi } from './api.js'
 
 import { formatBytes } from './format.js'
 import { Notice, Progress, PvsButton } from './ui.js'
+import { useT } from './useT.js'
 import { useVideoUpload } from './useVideoUpload.js'
 
 export type UploaderProps = {
   api: PluginApi
   /** Replace the video of this document instead of creating a new one. */
   id?: number | string
+  /** Heading of the drop zone. Default: "Upload a video" (translated). */
   label?: string
   onComplete: (result: CreateUploadResult) => void
   /**
@@ -28,7 +30,8 @@ export type UploaderProps = {
 }
 
 /** Drag & drop / file picker that uploads straight to the provider with progress, pause/resume and cancel. */
-export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a video', onComplete, onFiles, provider, providers = [] }) => {
+export const Uploader: React.FC<UploaderProps> = ({ id, api, label, onComplete, onFiles, provider, providers = [] }) => {
+  const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [chosen, setChosen] = useState(provider ?? providers[0]?.id)
@@ -49,7 +52,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
     }
     if (file.type && !file.type.startsWith('video/') && !file.type.startsWith('audio/')) {
       // Providers reject non-video files after upload; warn early but still allow (some containers have no mime type).
-      if (!window.confirm(`"${file.name}" does not look like a video (${file.type}). Upload anyway?`)) {
+      if (!window.confirm(t('payload-video-streaming:uploadNotVideo', { name: file.name, type: file.type }))) {
         return
       }
     }
@@ -66,18 +69,26 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
         <div className="pvs-row">
           <span aria-live="polite">
             {state.phase === 'preparing'
-              ? 'Preparing upload…'
-              : `${state.paused ? 'Paused' : 'Uploading'} — ${state.loaded > 0 ? formatBytes(state.loaded) : '0 B'} / ${formatBytes(state.total)} (${pct.toFixed(0)}%)`}
+              ? t('payload-video-streaming:uploadPreparing')
+              : t(state.paused ? 'payload-video-streaming:uploadPaused' : 'payload-video-streaming:uploadUploading', {
+                  loaded: state.loaded > 0 ? formatBytes(state.loaded) : '0 B',
+                  percent: pct.toFixed(0),
+                  total: formatBytes(state.total),
+                })}
           </span>
           {state.phase === 'uploading' && (
             <div className="pvs-actions">
               {state.result.upload.protocol !== 'post' &&
-                (state.paused ? <PvsButton onClick={resume}>Resume</PvsButton> : <PvsButton onClick={pause}>Pause</PvsButton>)}
-              <PvsButton onClick={cancel}>Cancel</PvsButton>
+                (state.paused ? (
+                  <PvsButton onClick={resume}>{t('payload-video-streaming:resume')}</PvsButton>
+                ) : (
+                  <PvsButton onClick={pause}>{t('payload-video-streaming:pause')}</PvsButton>
+                ))}
+              <PvsButton onClick={cancel}>{t('payload-video-streaming:cancel')}</PvsButton>
             </div>
           )}
         </div>
-        <Progress label="Upload progress" value={pct} />
+        <Progress label={t('payload-video-streaming:uploadProgress')} value={pct} />
       </div>
     )
   }
@@ -86,7 +97,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
     <div className="pvs-stack">
       {id === undefined && providers.length > 1 && (
         <label className="pvs-actions">
-          <span className="pvs-muted">Upload to</span>
+          <span className="pvs-muted">{t('payload-video-streaming:uploadTo')}</span>
           <select className="pvs-input" data-testid="video-provider-select" onChange={(e) => setChosen(e.target.value)} value={chosen}>
             {providers.map((p) => (
               <option key={p.id} value={p.id}>
@@ -119,11 +130,9 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
         role="button"
         tabIndex={0}
       >
-        <strong>{label}</strong>
+        <strong>{label ?? t('payload-video-streaming:uploadVideoLabel')}</strong>
         <span className="pvs-muted">
-          {onFiles
-            ? 'Drag & drop video files here, or click to browse. Several files upload as separate videos.'
-            : 'Drag & drop a video file here, or click to browse. Large files upload resumably.'}
+          {onFiles ? t('payload-video-streaming:uploadDropHintMany') : t('payload-video-streaming:uploadDropHint')}
         </span>
         <input
           accept="video/*,audio/*,.mkv,.mov,.mp4,.webm,.avi,.flv,.mpg,.mpeg,.mxf,.ts,.lxf,.gxf,.3gp,.ogg"
@@ -141,7 +150,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
       {state.phase === 'error' && (
         <div className="pvs-row">
           <Notice tone="danger">{state.error}</Notice>
-          <PvsButton onClick={reset}>Dismiss</PvsButton>
+          <PvsButton onClick={reset}>{t('payload-video-streaming:dismiss')}</PvsButton>
         </div>
       )}
     </div>

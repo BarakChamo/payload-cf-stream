@@ -24,6 +24,24 @@ import { encodeTusMetadata, normalizeTusChunkSize } from './tus.js'
 export const DEFAULT_API_BASE_URL = 'https://api.cloudflare.com/client/v4'
 /** Cloudflare's limit for basic (single POST) uploads. */
 export const BASIC_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
+/** The longest `maxDurationSeconds` Cloudflare accepts; reserved by server uploads that don't set one. */
+export const UPLOAD_MAX_DURATION_SECONDS = 36_000
+
+/** Options of {@link StreamClient.uploadFile}. */
+export type UploadFileOptions = {
+  /** tus chunk size for files over 200MB. */
+  chunkSize?: number
+  /** RFC3339 timestamp after which Cloudflare stops accepting the file (Cloudflare's default: 30 minutes). */
+  expiry?: string
+  /** Filename sent with the file; also the video's `meta.name` unless `meta.name` is set. */
+  filename?: string
+  /** A watermark profile applied while encoding. */
+  watermark?: { uid: string }
+} & StreamVideoSettings
+
+/** Whether `meta` has keys besides `name` (tus `Upload-Metadata` carries only the name). */
+export const hasCustomMeta = (meta: Record<string, unknown> | undefined): boolean =>
+  Boolean(meta && Object.keys(meta).some((key) => key !== 'name'))
 
 export type StreamClientOptions = {
   accountId: string
@@ -281,55 +299,76 @@ export class StreamClient {
   }
 
   /**
-   * Uploads a file from the server. Files ≤200MB use a single multipart POST; bigger files use tus.
+   * Uploads a file from the server. Every setting is part of the upload's creation, so the video never
+   * exists without them (e.g. briefly public before `requireSignedURLs` is set):
+   * - files ≤200MB: a one-time direct upload (`POST /direct_upload`), then the file as a multipart POST to its URL;
+   * - bigger files: tus, with the settings in `Upload-Metadata`. Custom `meta` keys besides `name` can't go
+   *   there, so they're set right after the tus upload is created, before any bytes are sent.
+   *
+   * Without `maxDurationSeconds`, Cloudflare's maximum ({@link UPLOAD_MAX_DURATION_SECONDS}) is reserved
+   * until the file arrives.
    */
-  async uploadFile(
-    file: Blob | Uint8Array,
-    options: { chunkSize?: number; filename?: string; watermarkUID?: string } & StreamVideoSettings = {},
-  ): Promise<StreamVideo> {
+  async uploadFile(file: Blob | Uint8Array, options: UploadFileOptions = {}): Promise<StreamVideo> {
     const blob = file instanceof Blob ? file : new Blob([file as Uint8Array<ArrayBuffer>])
     const name = options.filename ?? (options.meta?.name as string | undefined) ?? 'upload'
+    const meta: Record<string, unknown> = { ...options.meta, name: options.meta?.name ?? name }
+    const maxDurationSeconds = options.maxDurationSeconds ?? UPLOAD_MAX_DURATION_SECONDS
 
     if (blob.size > BASIC_UPLOAD_MAX_BYTES) {
       const { location, uid } = await this.createTusUpload({
         allowedOrigins: options.allowedOrigins,
         creator: options.creator,
-        maxDurationSeconds: options.maxDurationSeconds,
-        name,
+        expiry: options.expiry,
+        maxDurationSeconds,
+        name: String(meta.name),
         requireSignedURLs: options.requireSignedURLs,
         scheduledDeletion: options.scheduledDeletion,
         thumbnailTimestampPct: options.thumbnailTimestampPct,
         uploadLength: blob.size,
-        watermarkUID: options.watermarkUID,
+        watermarkUID: options.watermark?.uid,
       })
+      if (hasCustomMeta(meta)) {
+        await this.updateVideo(uid, { meta }).catch(async (err: unknown) => {
+          await this.deleteVideo(uid).catch(() => undefined)
+          throw err
+        })
+      }
       await this.tusPatchAll(location, blob, options.chunkSize)
       return this.getVideo(uid)
     }
 
+    const direct = await this.createDirectUpload({
+      maxDurationSeconds,
+      meta,
+      ...(options.allowedOrigins ? { allowedOrigins: options.allowedOrigins } : {}),
+      ...(options.creator ? { creator: options.creator } : {}),
+      ...(options.expiry ? { expiry: options.expiry } : {}),
+      ...(options.requireSignedURLs !== undefined ? { requireSignedURLs: options.requireSignedURLs } : {}),
+      ...(options.scheduledDeletion !== undefined ? { scheduledDeletion: options.scheduledDeletion } : {}),
+      ...(options.thumbnailTimestampPct !== undefined ? { thumbnailTimestampPct: options.thumbnailTimestampPct } : {}),
+      ...(options.watermark ? { watermark: options.watermark } : {}),
+    })
     const form = new FormData()
-    form.append('file', blob, name)
-    const headers: Record<string, string> = {}
-    if (options.creator) {
-      headers['Upload-Creator'] = options.creator
+    // Cloudflare replaces `meta.name` with the uploaded file's name, so the part is named after the video.
+    form.append('file', blob, String(meta.name))
+    let response: Response
+    try {
+      // The one-time URL needs no credentials. Not retried: it's a POST of the whole file.
+      response = await this.fetchImpl(direct.uploadURL, { body: form, method: 'POST' })
+    } catch (err) {
+      await this.deleteVideo(direct.uid).catch(() => undefined)
+      const cause = err as Error & { cause?: { code?: string; message?: string } }
+      const detail = cause.cause?.code ?? cause.cause?.message ?? cause.message
+      throw new CloudflareStreamError(`Could not upload the file to Cloudflare Stream: ${detail}`, 0)
     }
-    const video = await this.request<StreamVideo>('', { body: form, headers, method: 'POST' })
-    const settings: StreamVideoSettings = {}
-    if (options.meta || name) {
-      settings.meta = { name, ...options.meta }
+    if (!response.ok) {
+      const error = await this.toError(response)
+      // Don't leave the pending video (and its storage reservation) behind.
+      await this.deleteVideo(direct.uid).catch(() => undefined)
+      throw error
     }
-    if (options.requireSignedURLs !== undefined) {
-      settings.requireSignedURLs = options.requireSignedURLs
-    }
-    if (options.allowedOrigins) {
-      settings.allowedOrigins = options.allowedOrigins
-    }
-    if (options.thumbnailTimestampPct !== undefined) {
-      settings.thumbnailTimestampPct = options.thumbnailTimestampPct
-    }
-    if (options.scheduledDeletion !== undefined) {
-      settings.scheduledDeletion = options.scheduledDeletion
-    }
-    return Object.keys(settings).length ? this.updateVideo(video.uid, settings) : video
+    await response.body?.cancel().catch(() => undefined)
+    return this.getVideo(direct.uid)
   }
 
   /** Uploads a blob to a tus endpoint in Cloudflare-compatible chunks. */

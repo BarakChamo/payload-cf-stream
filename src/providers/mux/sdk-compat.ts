@@ -42,6 +42,9 @@ type _Asset = Assert<
 >
 type _Track = Assert<SubsetOf<Omit<MuxTrack, 'id' | 'type'>, Track>>
 type _TrackType = Assert<Equals<NonNullable<Track['type']>, MuxTrack['type']>>
+type _RenditionsStatus = Assert<
+  Equals<NonNullable<NonNullable<Asset['static_renditions']>['status']>, NonNullable<NonNullable<MuxAsset['static_renditions']>['status']>>
+>
 type _Rendition = Assert<SubsetOf<Omit<MuxStaticRendition, 'filesize'>, StaticRendition>>
 type _WebhookTrack = Assert<SubsetOf<Pick<MuxTrack, 'language_code' | 'status' | 'text_source'>, WebhookAssetTrack>>
 type _WebhookUpload = Assert<Equals<WebhookDirectUpload['status'], MuxUploadStatus>>

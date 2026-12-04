@@ -2,11 +2,28 @@
 
 ## Unreleased
 
-Fixes from a review against the Payload, Mux, Bunny and Cloudflare docs.
+Fixes and follow-ups from a review against the Payload agent skill and the Mux, Bunny and Cloudflare docs.
 
-### Package
+### Security
 
-- The published package no longer includes source maps, which were over half its size and pointed at sources that aren't published. It's now about 0.9 MB unpacked.
+- **Embedded videos:** visitors who can read a video only because a page embeds it get the fields a player needs (`EMBEDDED_VIDEO_FIELDS`), not internal ones like the owner, `meta`, `creator` or the provider's raw data. `playback.embeddedFields` adds more.
+- **Endpoint responses** (`/import`, `/:id/sync`) are read with the caller's access, so field-level read access applies.
+- **Provider endpoints** (`/providers/:provider/…`) need `update` access to the videos collection by default. A provider's endpoint can set `access: 'read'` or `'public'`.
+- **Cloudflare: server uploads up to 200 MB are created with their settings.** `uploadFile()` creates a one-time direct upload with every setting (`requireSignedURLs`, `allowedOrigins`, `meta`, `creator`, `maxDurationSeconds`, `expiry`, `scheduledDeletion`, watermark), then sends the file to it. Before, the settings were applied by a second request, so a signed video was briefly public (and stayed public if that request failed). If the file upload fails, the pending video is deleted.
+
+### Added
+
+- **Admin UI translations.** Every label, description, button and notice the plugin adds to the admin uses Payload's i18n, under the `payload-video-streaming` namespace. The plugin ships English, exported as `translations` from the package root. Your config's `i18n.translations` win over the plugin's, so you can change single strings or add languages. See [Translations](./docs/i18n.md). The English text is unchanged. `collection.adminGroup` also takes labels per language (`{ en: 'Media', de: 'Medien' }`).
+- **Bunny: seek previews.** `playback.urls.storyboard` is set for Bunny videos: a WebVTT thumbnails track the plugin writes over Bunny's seek sprites (`seek/_N.jpg`), served at a signed URL like Cloudflare's. The sprite layout was checked on a real library. Custom providers can write such a track with the new optional `storyboardVtt()` method (`storyboard: 'generated'` needs `frameUrl()` or `storyboardVtt()`).
+- **Mux: clearing the poster time** clears it at Mux (`DELETE …/thumbnail-time`), so Mux goes back to its default frame. Before, Mux kept the old time and the next sync wrote it back. `AssetPatch.thumbnailTime` takes `null`; Cloudflare sets it back to `0` (the first frame).
+
+### Changed
+
+- **Bunny: players may add query parameters to signed URLs.** Signed CDN URLs include `token_ignore_params=true`, so hls.js with CMCD, analytics tags or cache busting no longer get 403s. `playback.ignoreTokenParams: false` restores strict signing. `signCdnUrl` signs a URL's own query parameters (directory tokens still reject them).
+- **Mux: server uploads retry failed chunks** up to three times with exponential backoff on network errors, `429` and `5xx`. A chunk that still fails ends the upload with a `MuxError` naming the bytes.
+- **Cloudflare: custom `meta` on tus uploads.** Browser and server tus uploads (over 200 MB) kept only `meta.name`; other keys are now set right after the upload is created.
+- **Cloudflare: `StreamClient.uploadFile()`** takes `expiry` and `watermark` options. Without `maxDurationSeconds` it reserves Cloudflare's maximum (`UPLOAD_MAX_DURATION_SECONDS`, 10 hours) until the file arrives.
+- **Admin:** `allowedOrigins` and `meta` moved from the sidebar into an "Embedding and metadata" section in the main column.
 
 ### Fixed
 
@@ -17,20 +34,29 @@ Fixes from a review against the Payload, Mux, Bunny and Cloudflare docs.
 - **Poster images** resolve with the editor's own access to the image collection.
 - **Mux:**
   - The poster time is only sent once the asset is ready, and kept below the duration. Before, Mux answered with a 400 and the save failed.
+  - Assets on the deprecated `mp4_support` (e.g. adopted with `adoptExisting()`) show their MP4s from the asset's `static_renditions.status`, instead of "processing" forever, and `downloadMp4` points at the legacy file. Creating or removing a download on them fails with a `409` that explains how to switch the asset.
   - Generating captions again for a language replaces the earlier generated track (Mux needs unique track names).
   - Events that change nothing (`*.created`) no longer trigger an asset read.
   - Server uploads poll for the asset at most once a second.
 - **Cloudflare:**
   - `upload.scheduledDeletionDays` must be 30 to 1096, Cloudflare's limits. Other values made every upload fail.
   - Imports send `input` instead of the deprecated `url`. `StreamClient.uploadFromUrl({ url })` still works.
-  - The watermark (`upload.watermarkUID`) is applied to server uploads over 200 MB too.
+  - The watermark (`upload.watermarkUID`) and `maxDurationSeconds` are applied to every server upload.
   - POSTs aren't retried on 5xx (other than 503), which could create duplicate videos.
   - Caption generation checks the language against the ones Cloudflare supports.
   - Signed tokens expire at most 24h minus a minute ahead, allowing for clock skew.
 - **Bunny:**
   - Webhooks need the signature version and algorithm headers, as Bunny's docs require.
   - The MP4 fallback picks the single resolution of libraries that encode only above 1080p.
-  - `signCdnUrl` rejects URLs that already have query parameters, which Bunny would include in the signature.
+
+### Package
+
+- The published package no longer includes source maps, which were over half its size and pointed at sources that aren't published. It's now about 0.94 MB unpacked.
+
+### Testing
+
+- **Mux fake:** `DELETE …/thumbnail-time`, `PUT …/mp4-support`, `setMp4Support()` and `failUploadRequests()`. `PATCH` `thumbnail_time` is refused unless the asset is ready and the time is below its duration, as at Mux.
+- **Bunny fake:** serves seek sprites, and rejects unsigned query parameters unless the token ignores them.
 
 ## 0.3.0 (2026-12-04)
 

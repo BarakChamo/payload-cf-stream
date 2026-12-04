@@ -62,6 +62,7 @@ describe('MuxClient', () => {
       data({ id: 'a' }, { status: 201 }),
       data({ id: 'a' }),
       new Response(null, { status: 204 }),
+      new Response(null, { status: 204 }),
       data({ id: 'p', policy: 'signed' }, { status: 201 }),
       new Response(null, { status: 204 }),
       data({ id: 't', type: 'text' }, { status: 201 }),
@@ -76,6 +77,7 @@ describe('MuxClient', () => {
     await client.cancelUpload('up')
     await client.createAsset({ inputs: [{ url: 'https://x/y.mp4' }], playback_policies: ['public'] })
     await client.updateAsset('a', { meta: { title: 'T' }, thumbnail_time: 2 })
+    await client.deleteThumbnailTime('a')
     expect(await client.deleteAsset('a')).toBe(true)
     await client.createPlaybackId('a', 'signed')
     await client.deletePlaybackId('a', 'p')
@@ -91,6 +93,7 @@ describe('MuxClient', () => {
       'PUT /video/v1/uploads/up/cancel',
       'POST /video/v1/assets',
       'PATCH /video/v1/assets/a',
+      'DELETE /video/v1/assets/a/thumbnail-time',
       'DELETE /video/v1/assets/a',
       'POST /video/v1/assets/a/playback-ids',
       'DELETE /video/v1/assets/a/playback-ids/p',
@@ -102,8 +105,8 @@ describe('MuxClient', () => {
       'POST /system/v1/signing-keys',
       'DELETE /system/v1/signing-keys/k',
     ])
-    expect(JSON.parse(String(calls[9]!.body))).toEqual({ generated_subtitles: [{ language_code: 'en', name: 'English' }] })
-    expect(JSON.parse(String(calls[5]!.body))).toEqual({ policy: 'signed' })
+    expect(JSON.parse(String(calls[10]!.body))).toEqual({ generated_subtitles: [{ language_code: 'en', name: 'English' }] })
+    expect(JSON.parse(String(calls[6]!.body))).toEqual({ policy: 'signed' })
   })
 
   it('lists assets with the cursor and keeps next_cursor', async () => {
@@ -195,7 +198,70 @@ describe('MuxClient', () => {
   })
 
   it('fails the upload on an error status', async () => {
-    const { client } = setup(new Response(null, { status: 400 }))
+    const { calls, client } = setup(new Response(null, { status: 400 }))
     await expect(client.putFile('https://storage/up', new Blob(['abc']))).rejects.toMatchObject({ status: 400 })
+    // Client errors are not retried.
+    expect(calls).toHaveLength(1)
+  })
+
+  it('retries a failed chunk (network error, 5xx, 429) with the same Content-Range, backing off exponentially', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      const size = MUX_CHUNK_MULTIPLE + 10
+      const calls: Call[] = []
+      const responses: (Error | Response)[] = [
+        new Response(null, { headers: { range: `bytes=0-${MUX_CHUNK_MULTIPLE - 1}` }, status: 308 }),
+        new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }),
+        new Response('busy', { status: 503 }),
+        new Response(null, { status: 429 }),
+        new Response(null, { status: 200 }),
+      ]
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        calls.push({ body: init.body, headers: (init.headers ?? {}) as Record<string, string>, method: init.method ?? 'GET', url: String(input) })
+        const next = responses.shift()!
+        if (next instanceof Error) {
+          throw next
+        }
+        return next
+      })
+      const client = new MuxClient({ fetch: fetchMock as unknown as typeof fetch, retryBaseDelayMs: 100, tokenId: 'id', tokenSecret: 'secret' })
+      const pending = client.putFile('https://storage/up', new Blob([new Uint8Array(size)]), MUX_CHUNK_MULTIPLE)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(calls).toHaveLength(3)
+      await vi.advanceTimersByTimeAsync(199)
+      expect(calls).toHaveLength(3)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toHaveLength(4)
+      await vi.advanceTimersByTimeAsync(400)
+      await pending
+      expect(calls).toHaveLength(5)
+      const second = `bytes ${MUX_CHUNK_MULTIPLE}-${size - 1}/${size}`
+      expect(calls.map((c) => c.headers['Content-Range'])).toEqual([`bytes 0-${MUX_CHUNK_MULTIPLE - 1}/${size}`, second, second, second, second])
+      expect(calls.every((c) => !c.headers.Authorization)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives up on a chunk after maxRetries with a MuxError naming the bytes', async () => {
+    const network = setup(...Array.from({ length: 4 }, () => new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })))
+    const err = (await network.client.putFile('https://storage/up', new Blob(['abc'])).catch((e: unknown) => e)) as MuxError
+    expect(err).toBeInstanceOf(MuxError)
+    expect(err).toMatchObject({ provider: 'mux', status: 0 })
+    expect(err.message).toBe('Mux upload failed: could not send the file (3 bytes) after 4 attempts (ECONNREFUSED)')
+    expect(network.calls).toHaveLength(4)
+
+    const size = MUX_CHUNK_MULTIPLE * 2
+    const server = setup(
+      new Response(null, { headers: { range: `bytes=0-${MUX_CHUNK_MULTIPLE - 1}` }, status: 308 }),
+      ...Array.from({ length: 4 }, () => new Response(null, { status: 502 })),
+    )
+    const failed = (await server.client.putFile('https://storage/up', new Blob([new Uint8Array(size)]), MUX_CHUNK_MULTIPLE).catch((e: unknown) => e)) as MuxError
+    expect(failed).toBeInstanceOf(MuxError)
+    expect(failed.status).toBe(502)
+    expect(failed.message).toBe(`Mux upload failed (HTTP 502) sending bytes ${MUX_CHUNK_MULTIPLE}-${size - 1} of ${size} after 4 attempts`)
+    expect(server.calls).toHaveLength(5)
   })
 })

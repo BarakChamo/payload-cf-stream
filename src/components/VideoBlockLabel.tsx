@@ -7,6 +7,7 @@ import type { VideoPlayback } from '../types.js'
 
 import { videoDocId } from '../frontend/source.js'
 import { sizedThumbnail, StatusPill } from './ui.js'
+import { useT } from './useT.js'
 
 type Preview = { playback?: VideoPlayback | null; status?: string; title?: string }
 
@@ -18,6 +19,7 @@ export const VideoBlockLabel: React.FC<{ clientProps?: { collectionSlug?: string
   const collectionSlug = props.collectionSlug ?? props.clientProps?.collectionSlug ?? 'videos'
   const { data, rowNumber } = useRowLabel<{ caption?: string; video?: unknown }>()
   const { config } = useConfig()
+  const t = useT()
   const apiBase = `${(config as { serverURL?: string }).serverURL ?? ''}${config.routes?.api ?? '/api'}`
   const id = videoDocId(data?.video)
   const [preview, setPreview] = useState<null | Preview>(null)
@@ -43,7 +45,7 @@ export const VideoBlockLabel: React.FC<{ clientProps?: { collectionSlug?: string
   }, [apiBase, collectionSlug, data?.video, id])
 
   const thumb = preview?.playback?.readyToStream ? preview.playback.urls?.thumbnail : undefined
-  const title = data?.caption || preview?.title || (id === null ? 'No video selected' : 'Video')
+  const title = data?.caption || preview?.title || (id === null ? t('payload-video-streaming:blockNoVideo') : t('payload-video-streaming:blockVideo'))
   const number = typeof rowNumber === 'number' ? String(rowNumber + 1).padStart(2, '0') : ''
 
   return (

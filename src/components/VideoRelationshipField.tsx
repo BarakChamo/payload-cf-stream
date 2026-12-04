@@ -10,6 +10,7 @@ import type { ClientProviderInfo } from '../core/provider.js'
 import { PvsButton } from './ui.js'
 import { Uploader } from './Uploader.js'
 import { usePluginApi } from './usePluginApi.js'
+import { useT } from './useT.js'
 
 export type VideoRelationshipFieldClientProps = {
   /** Slug of the videos collection. */
@@ -34,8 +35,9 @@ export const VideoRelationshipField: React.FC<
   const path = pathProp ?? (field as { name?: string })?.name ?? ''
   const { setValue, value } = useField<null | RelationValue | RelationValue[]>({ path })
   const { api } = usePluginApi(collectionSlug)
+  const t = useT()
   const [open, setOpen] = useState(false)
-  const [uploaded, setUploaded] = useState<null | string>(null)
+  const [uploaded, setUploaded] = useState(false)
 
   const hasMany = Boolean((field as { hasMany?: boolean })?.hasMany)
   const polymorphic = Array.isArray((field as { relationTo?: unknown })?.relationTo)
@@ -60,32 +62,32 @@ export const VideoRelationshipField: React.FC<
             <div className="pvs-card">
               <Uploader
                 api={api}
-                label="Upload a new video"
+                label={t('payload-video-streaming:relationshipUploadLabel')}
                 onComplete={(result) => {
                   select(result.id)
                   setOpen(false)
-                  setUploaded('Uploaded. The video is selected and will play once the provider has processed it.')
+                  setUploaded(true)
                 }}
                 providers={providers}
               />
               <div className="pvs-actions">
-                <PvsButton onClick={() => setOpen(false)}>Cancel</PvsButton>
+                <PvsButton onClick={() => setOpen(false)}>{t('payload-video-streaming:cancel')}</PvsButton>
               </div>
             </div>
           ) : (
             <div className="pvs-actions">
               <PvsButton
                 onClick={() => {
-                  setUploaded(null)
+                  setUploaded(false)
                   setOpen(true)
                 }}
                 testId="video-relationship-upload"
               >
-                Upload new video
+                {t('payload-video-streaming:relationshipUpload')}
               </PvsButton>
               {uploaded && (
                 <span className="pvs-muted" role="status">
-                  {uploaded}
+                  {t('payload-video-streaming:relationshipUploaded')}
                 </span>
               )}
             </div>
