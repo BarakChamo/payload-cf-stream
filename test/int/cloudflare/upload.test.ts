@@ -26,8 +26,9 @@ describe('Cloudflare direct uploads', () => {
   it('creates a basic (POST) upload for small files', async () => {
     const { body, res } = await uploadJson({ filename: 'Holiday clip.mp4', size: 1000 })
     expect(res.status).toBe(201)
-    expect(body.upload).toEqual({ protocol: 'post', ref: { assetId: body.assetId }, url: `${ctx.fake.url}/upload/${body.assetId}` })
+    // The file is sent named after the title: Cloudflare renames the video after the uploaded file.
     const doc = await ctx.payload.findByID({ id: body.id, collection: SLUG, overrideAccess: true })
+    expect(body.upload).toEqual({ fileName: doc.title, protocol: 'post', ref: { assetId: body.assetId }, url: `${ctx.fake.url}/upload/${body.assetId}` })
     expect(doc).toMatchObject({ assetId: body.assetId, provider: 'cloudflare', status: 'waiting' })
 
     const video = ctx.fake.videos.get(body.assetId)!

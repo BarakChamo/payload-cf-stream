@@ -57,7 +57,7 @@ Provider API failures return `502` (or the provider's `404`/`429`) with `{ error
 
 | `upload.protocol` | Fields | What to do |
 | --- | --- | --- |
-| `post` | `url`, `fieldName?` | One multipart POST of the file (field `fieldName`, default `file`). Cloudflare, files ≤ `directUploadMaxBytes` |
+| `post` | `url`, `fieldName?`, `fileName?` | One multipart POST of the file (field `fieldName`, default `file`; named `fileName` when set). Cloudflare, files ≤ `directUploadMaxBytes` |
 | `tus` | `uploadUrl?` or `endpoint?`, `headers?`, `metadata?`, `chunkSize?` | Resumable tus upload. Cloudflare, larger files (an existing upload at `uploadUrl`); Bunny, every upload (`endpoint` plus the signed `headers` and `metadata`) |
 | `put-chunked` | `url`, `chunkSize`, `headers?` | Sequential PUTs with `Content-Range` headers (`ChunkedUpload` does this). Mux |
 

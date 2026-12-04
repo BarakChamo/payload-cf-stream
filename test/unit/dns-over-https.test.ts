@@ -54,12 +54,21 @@ describe('installDnsOverHttps', () => {
   })
 
   it('falls back to the system resolver when DoH has no answer', async () => {
+    // A stand-in system resolver: some networks (e.g. proxies with fake-IP DNS) answer every name.
+    const real = dns.lookup
+    const systemAsked: string[] = []
+    dns.lookup = ((hostname: string, _options: unknown, cb: (err: Error | null) => void) => {
+      systemAsked.push(hostname)
+      cb(Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: 'ENOTFOUND' }))
+    }) as unknown as typeof dns.lookup
     const uninstall = installDnsOverHttps(endpoint)
     try {
-      await expect(lookup('missing.example.test')).rejects.toMatchObject({ code: expect.any(String) })
+      await expect(lookup('missing.example.test')).rejects.toMatchObject({ code: 'ENOTFOUND' })
       expect(asked).toContain('missing.example.test')
+      expect(systemAsked).toEqual(['missing.example.test'])
     } finally {
       uninstall()
+      dns.lookup = real
     }
   })
 })
