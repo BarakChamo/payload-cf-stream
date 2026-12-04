@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-04)
 
 Fixes and follow-ups from a review against the Payload agent skill and the Mux, Bunny and Cloudflare docs.
 

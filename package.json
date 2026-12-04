@@ -1,6 +1,6 @@
 {
   "name": "payload-video-streaming",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Video streaming for Payload CMS (v3 and v4) with Cloudflare Stream, Mux and Bunny Stream: direct uploads, signed playback, webhooks, captions, blocks and bring-your-own player.",
   "keywords": [
     "payload",
