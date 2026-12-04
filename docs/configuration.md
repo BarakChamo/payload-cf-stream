@@ -171,6 +171,7 @@ Cloudflare stores the poster position as a fraction of the duration. The plugin'
 | `upload.tusChunkSize` / `.tusSignatureTtlSeconds` | none / `86400` | tus chunk size; how long the browser's upload signature stays valid (min 3600) |
 | `playback.iframe` | (none) | Default iframe options. `autoplay` is always sent, because Bunny's player autoplays otherwise |
 | `playback.tokenCountries` | (none) | Lock signed CDN URLs to these countries |
+| `playback.ignoreTokenParams` | `true` | Sign CDN URLs with `token_ignore_params=true`, so players may add their own query parameters (hls.js CMCD, analytics, cache busting). `false`: the CDN rejects any parameter that wasn't signed |
 | `apiBaseUrl`, `embedBaseUrl`, `fetch` | Bunny's hosts, global `fetch` | Overrides for proxies and tests |
 
 Signed playback is one setting per provider (`signedPlayback`), so the admin shows it read-only on every provider. On Bunny, MP4 downloads are a library setting too, and the poster time can only be set when the video is created.

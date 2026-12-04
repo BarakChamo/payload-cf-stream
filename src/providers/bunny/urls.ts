@@ -102,7 +102,7 @@ export type BunnySignedFile = (file: string, options?: { directory?: boolean }) 
 export const videoFileSigner = (
   cdnBaseUrl: string,
   guid: string,
-  args: { countries?: string; expires: number; key: string },
+  args: { countries?: string; expires: number; ignoreParams?: boolean; key: string },
 ): BunnySignedFile => {
   const tokenPath = new URL(`${base(cdnBaseUrl)}/${assertGuid(guid)}/`).pathname
   return (file, { directory = false } = {}) =>
@@ -110,6 +110,7 @@ export const videoFileSigner = (
       countriesAllowed: args.countries,
       directory,
       expires: args.expires,
+      ignoreParams: args.ignoreParams,
       tokenPath,
     })
 }

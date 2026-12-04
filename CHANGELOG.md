@@ -69,6 +69,9 @@ Fixes from a review against the Payload, Mux, Bunny and Cloudflare docs.
 
 - **Mux fake:** `DELETE …/thumbnail-time`, `PUT …/mp4-support`, `setMp4Support()` for assets on the deprecated `mp4_support`, and `failUploadRequests()` to fail upload chunks (an HTTP status or a dropped connection). `PATCH` `thumbnail_time` is refused unless the asset is ready and the time is below its duration, as at Mux.
 
+- **Bunny: seek previews.** `playback.urls.storyboard` is now set for Bunny videos: a WebVTT thumbnails track the plugin writes over Bunny's seek sprites (`seek/_N.jpg`), served at a signed URL like Cloudflare's. The sprite layout was checked on a real library. Custom providers can write such a track themselves with the new optional `storyboardVtt()` method (`storyboard: 'generated'` now needs `frameUrl()` or `storyboardVtt()`).
+- **Bunny: players may add query parameters to signed URLs.** Signed CDN URLs now include `token_ignore_params=true`, so hls.js with CMCD, analytics tags or cache busting no longer get 403s. `playback.ignoreTokenParams: false` restores strict signing. The fake now rejects unsigned query parameters unless the token ignores them, as Bunny does.
+
 ## 0.3.0 (2026-12-04)
 
 ### Changed

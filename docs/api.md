@@ -36,7 +36,7 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 | `GET` | `/webhooks/status` | Per provider: whether webhooks are configured, the URL to register, setup steps, and the last delivery and rejection. Needs unrestricted `update` access |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
 | `GET` | `/:id/poster-choices` | The generated thumbnails editors can choose as the poster (Bunny) |
-| `GET` | `/storyboard/:id.vtt` | A generated storyboard (Cloudflare). Signed URL from `playback.urls.storyboard`; no session needed |
+| `GET` | `/storyboard/:id.vtt` | A generated storyboard (Cloudflare, Bunny). Signed URL from `playback.urls.storyboard`; no session needed |
 | `POST` | `/:id/sync` | Re-fetch status from the provider |
 | `POST` | `/sync-pending` | Refresh every document that's still processing (needs collection `update` access). Query: `limit` |
 | `GET` | `/:id/captions` | List captions |
@@ -161,7 +161,7 @@ Providers implement the `VideoProvider` interface exported from the package root
 - posters and seek previews:
   - `capabilities.posterFrame`: `time`, or `choices` with `posterChoices()`;
   - `capabilities.animatedPoster`: `clip` or `preview`;
-  - `capabilities.storyboard`: `native`, or `generated` with `frameUrl()`;
+  - `capabilities.storyboard`: `native`, or `generated` with `frameUrl()` (one frame per cue) or `storyboardVtt()` (the provider writes the track, e.g. over sprite sheets);
   - `playback()` receives the editor's poster in `asset.poster`.
 
 Providers can add endpoints (`endpoints`), mounted under `/providers/:provider/…`. Each one's `access` says who may call it: `update` (the default) for callers who may update videos, `read` for those who may read them, or `public` for anyone, e.g. a callback from the provider, which then has to authenticate the request itself.

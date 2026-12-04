@@ -25,6 +25,7 @@ import { BunnyStreamClient, BunnyStreamError } from './client.js'
 import { captionToNeutral, metaTag, mp4FallbackFile, toMetaTags, videoToAsset } from './mapping.js'
 import { resolveBunnyOptions } from './options.js'
 import { cdnToken, tusUploadSignature } from './signing.js'
+import { buildStoryboardVtt } from '../../core/storyboard.js'
 import { cdnFileUrl, embedUrl, hlsUrl, signedEmbedUrl, videoFileSigner } from './urls.js'
 import { isBunnyWebhookPayload, parseBunnyDate, verifyBunnyWebhook } from './webhook.js'
 
@@ -47,8 +48,8 @@ export const BUNNY_CAPABILITIES: ProviderCapabilities = {
   posterFrame: 'choices',
   // Bunny's own animated preview (preview.webp); its range can't be chosen.
   animatedPoster: 'preview',
-  // Bunny's seek sprites (`/seek/_N.jpg`) come without a WebVTT track; the plugin doesn't build one yet.
-  storyboard: false,
+  // Over Bunny's seek sprites (`storyboardVtt()`).
+  storyboard: 'generated',
   uploadProtocols: ['tus'],
   webhooks: true,
 }
@@ -281,10 +282,30 @@ export class BunnyStreamProvider implements VideoProvider {
   posterChoices(asset: StoredAsset): string[] {
     const { cdnBaseUrl, playback } = this.options
     const cdnTokenKey = this.signsPlayback ? this.options.cdnTokenKey : undefined
+    const expires = Math.floor(Date.now() / 1000) + 3600
     const sign = cdnTokenKey
-      ? videoFileSigner(cdnBaseUrl, asset.assetId, { countries: playback.tokenCountries, expires: Math.floor(Date.now() / 1000) + 3600, key: cdnTokenKey })
+      ? videoFileSigner(cdnBaseUrl, asset.assetId, { countries: playback.tokenCountries, expires, ignoreParams: playback.ignoreTokenParams, key: cdnTokenKey })
       : (file: string) => cdnFileUrl(cdnBaseUrl, asset.assetId, file)
     return Array.from({ length: BUNNY_POSTER_CHOICES }, (_, i) => sign(posterChoiceFile(i + 1)))
+  }
+
+  /** Tiles of the seek sprites, signed like the thumbnail. Layout: docs/providers/bunny.md. */
+  storyboardVtt(asset: StoredAsset, thumbnailUrl: string): null | string {
+    const v = (asset.providerData ?? {}) as Partial<BunnyVideo>
+    const [duration, w, h] = [asset.duration || v.length, asset.width || v.width, asset.height || v.height]
+    if (!duration) {
+      return null
+    }
+    const tile = w && h ? Math.floor((300 * h) / w) : 168
+    const step = duration < 10 ? 1 : 2
+    const url = new URL(thumbnailUrl)
+    const dir = url.pathname.replace(/[^/]*$/, 'seek/_')
+    const frameAt = (seconds: number) => {
+      const frame = Math.floor(seconds / step)
+      url.pathname = `${dir}${Math.floor(frame / 36)}.jpg`
+      return `${url.href}#xywh=${(frame % 6) * 300},${Math.floor((frame % 36) / 6) * tile},300,${tile}`
+    }
+    return buildStoryboardVtt(duration, frameAt, step)
   }
 
   async deleteAsset(ref: ProviderRef): Promise<void> {
@@ -323,7 +344,7 @@ export class BunnyStreamProvider implements VideoProvider {
     let urls: PlaybackUrls
     let token: string | undefined
     if (cdnTokenKey) {
-      const sign = videoFileSigner(cdnBaseUrl, guid, { countries: playback.tokenCountries, expires, key: cdnTokenKey })
+      const sign = videoFileSigner(cdnBaseUrl, guid, { countries: playback.tokenCountries, expires, ignoreParams: playback.ignoreTokenParams, key: cdnTokenKey })
       urls = {
         animated: sign('preview.webp'),
         hls: sign('playlist.m3u8', { directory: true }),
@@ -334,6 +355,7 @@ export class BunnyStreamProvider implements VideoProvider {
       token = cdnToken(cdnTokenKey, '', {
         countriesAllowed: playback.tokenCountries,
         expires,
+        ignoreParams: playback.ignoreTokenParams,
         tokenPath: new URL(cdnFileUrl(cdnBaseUrl, guid, '')).pathname,
       }).token
     } else {
