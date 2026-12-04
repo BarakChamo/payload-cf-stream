@@ -106,6 +106,18 @@ const requestOrigin = (req: PayloadRequest): string | undefined => req.headers.g
 export const buildEndpoints = (service: VideoService): Endpoint[] => {
   const slug = service.collectionSlug
 
+  /**
+   * A document as the caller may see it: re-read with their access, so field-level read access applies
+   * (the plugin's own writes bypass access). Callers who can't read it get its id and status only.
+   */
+  const visibleDoc = async (doc: VideoDoc, req: PayloadRequest): Promise<Partial<VideoDoc>> => {
+    try {
+      return await service.findDoc(doc.id, req, false)
+    } catch {
+      return { id: doc.id, status: doc.status }
+    }
+  }
+
   /** The provider of a document; 501 when the document's provider lacks `feature`. */
   const requireFeature = (doc: VideoDoc, feature: string, supported: (p: ReturnType<VideoService['providerFor']>) => boolean) => {
     const provider = service.providerFor(doc)
@@ -207,7 +219,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
         signedPlayback: parseBoolean(body.signedPlayback),
         url: body.url,
       })
-      return jsonResponse({ doc }, { status: 201 })
+      return jsonResponse({ doc: await visibleDoc(doc, req) }, { status: 201 })
     }),
     method: 'post',
     path: '/import',
@@ -324,10 +336,10 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'update', 'manage')
       if (!doc.assetId && !doc.uploadId) {
-        return jsonResponse({ doc })
+        return jsonResponse({ doc: await visibleDoc(doc, req) })
       }
       const updated = await service.sync(doc.id, req)
-      return jsonResponse({ doc: updated })
+      return jsonResponse({ doc: await visibleDoc(updated, req) })
     }),
     method: 'post',
     path: '/:id/sync',
@@ -466,7 +478,13 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
   const providerEndpoints: Endpoint[] = service.providers.all.flatMap((provider) =>
     (provider.endpoints ?? []).map(
       (endpoint): Endpoint => ({
-        handler: handle(endpoint.handler),
+        handler: handle(async (req) => {
+          const operation = endpoint.access ?? 'update'
+          if (operation !== 'public' && !(await hasCollectionAccess({ collectionSlug: slug, operation, req }))) {
+            throw new HttpError(req.user ? 403 : 401, 'You are not allowed to perform this action.')
+          }
+          return endpoint.handler(req)
+        }),
         method: endpoint.method,
         path: `/providers/${provider.id}${endpoint.path.startsWith('/') ? '' : '/'}${endpoint.path}`,
       }),

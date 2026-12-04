@@ -64,6 +64,21 @@ describe('logged-out visitors and embedded videos', () => {
     expect(urlsOf(rest.video)).toMatchObject({ hls: expect.any(String) })
   })
 
+  it('get only the fields a player needs on embedded videos; readers with access get everything', async () => {
+    const { doc } = await createVideoDoc(ctx)
+    await ctx.payload.update({ id: doc.id, collection: SLUG, data: { meta: { internal: 'secret' } } as never, overrideAccess: true })
+    const post = await ctx.payload.create({ collection: 'posts', data: { title: 'p', video: doc.id } as never, overrideAccess: true })
+
+    const visitor = (await (await ctx.api('GET', `/posts/${post.id}?depth=1`)).json()) as { video: Record<string, unknown> }
+    expect(visitor.video).toMatchObject({ id: doc.id, playback: expect.any(Object), status: expect.any(String) })
+    for (const field of ['meta', 'providerData', 'creator', 'uploadId', 'assetKey']) {
+      expect(visitor.video).not.toHaveProperty(field)
+    }
+
+    const editor = (await (await ctx.api('GET', `/posts/${post.id}?depth=1`, { as: 'editor' })).json()) as { video: Record<string, unknown> }
+    expect(editor.video).toMatchObject({ meta: { internal: 'secret' } })
+  })
+
   it('watch videos in hasMany fields, layout blocks and Lexical blocks', async () => {
     const [a, b, c, d] = await Promise.all([createVideoDoc(ctx), createVideoDoc(ctx), createVideoDoc(ctx), createVideoDoc(ctx)])
     const page = await ctx.payload.create({

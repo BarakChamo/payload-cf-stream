@@ -68,7 +68,11 @@ export class StubProvider implements VideoProvider {
         },
       }
     }
-    this.endpoints = [{ handler: async () => Response.json({ pong: this.id }), method: 'get', path: '/ping' }]
+    this.endpoints = [
+      { handler: async () => Response.json({ pong: this.id }), method: 'get', path: '/ping' },
+      { access: 'public', handler: async () => Response.json({ pong: this.id }), method: 'get', path: '/public-ping' },
+      { access: 'read', handler: async () => Response.json({ pong: this.id }), method: 'get', path: '/read-ping' },
+    ]
     if (webhookSecret) {
       this.webhook = {
         handle: async ({ headers, rawBody }) => {

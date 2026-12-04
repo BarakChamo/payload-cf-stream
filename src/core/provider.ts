@@ -264,6 +264,12 @@ export type ProviderWebhook = {
 
 /** An extra endpoint, mounted at `/api/<collection>/providers/<provider id><path>`. */
 export type ProviderEndpoint = {
+  /**
+   * Who may call it, checked against the videos collection's access: `update` (default) for callers
+   * who may update videos, `read` for callers who may read them, or `public` for anyone (e.g. a
+   * callback the provider calls, which must then authenticate the request itself).
+   */
+  access?: 'public' | 'read' | 'update'
   handler: (req: PayloadRequest) => Promise<Response>
   method: 'delete' | 'get' | 'patch' | 'post' | 'put'
   path: string

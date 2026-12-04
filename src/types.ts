@@ -253,8 +253,14 @@ export type VideoPluginOptions = {
      * excluded: signed playback, unapproved ones (with `moderation`), and those `access.playback`
      * denies. Video documents still can't be listed or fetched by id without read access.
      * Default true; `false` makes playback follow the videos collection's read access only.
+     *
+     * Visitors who can read a video only because it's embedded get the fields a player needs
+     * (`EMBEDDED_VIDEO_FIELDS`: title, status, playback, poster, captions…), not internal ones such as
+     * the owner, `meta` or the provider's raw data.
      */
     embedded?: boolean
+    /** More fields visitors get on embedded videos, e.g. fields you added with `collection.override`. */
+    embeddedFields?: string[]
   }
   /** The video providers, e.g. `[cloudflareStream({ … })]`. Required unless `disabled`. */
   providers: VideoProvider[]
@@ -337,6 +343,7 @@ export type ResolvedVideoOptions = {
     /** Longest token lifetime every configured provider accepts. */
     maxTokenTtlSeconds: number
     embedded: boolean
+    embeddedFields: string[]
     populateOnRead: boolean
   }
   providers: VideoProvider[]

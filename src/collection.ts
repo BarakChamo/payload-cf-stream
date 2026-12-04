@@ -366,16 +366,6 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       label: 'Signed playback',
     },
     {
-      name: 'allowedOrigins',
-      type: 'text',
-      admin: {
-        condition: (data) => perVideoOrigins(data),
-        description: 'Hostnames allowed to embed this video (empty = any). e.g. example.com, *.example.com',
-        position: 'sidebar',
-      },
-      hasMany: true,
-    },
-    {
       type: 'collapsible',
       admin: { initCollapsed: true, position: 'sidebar' },
       fields: [
@@ -416,9 +406,26 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       label: 'Details',
     },
     {
-      name: 'meta',
-      type: 'json',
-      admin: { description: 'Custom metadata stored on the provider asset.', position: 'sidebar' },
+      // Longer settings live in the main column (the sidebar is for short, at-a-glance fields).
+      type: 'collapsible',
+      admin: { initCollapsed: true },
+      fields: [
+        {
+          name: 'allowedOrigins',
+          type: 'text',
+          admin: {
+            condition: (data) => perVideoOrigins(data),
+            description: 'Hostnames allowed to embed this video (empty = any). e.g. example.com, *.example.com',
+          },
+          hasMany: true,
+        },
+        {
+          name: 'meta',
+          type: 'json',
+          admin: { description: 'Custom metadata stored on the provider asset.' },
+        },
+      ],
+      label: 'Embedding and metadata',
     },
     {
       name: 'captions',
