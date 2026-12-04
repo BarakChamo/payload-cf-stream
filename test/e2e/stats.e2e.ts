@@ -22,6 +22,23 @@ const readyVideo = async (page: Page, title: string): Promise<Doc> => {
   return doc
 }
 
+/** Scrolls down to the panel: Payload renders fields once they come into view, and it sits below the editing tools. */
+const openStats = async (page: Page) => {
+  const panel = page.getByTestId('video-stats')
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.wheel(0, 2000)
+        return panel.count()
+      },
+      { intervals: [300], timeout: 30_000 },
+    )
+    .toBeGreaterThan(0)
+  await panel.scrollIntoViewIfNeeded()
+  await expect(panel).toBeVisible()
+  return panel
+}
+
 test.describe('Viewing stats panel', () => {
   test.skip(real, 'Fake providers only: real accounts have no predictable viewing data')
 
@@ -44,9 +61,8 @@ test.describe('Viewing stats panel', () => {
       expect(seeded.status()).toBe(200)
     }
     await page.goto(`${LIST}/${doc.id}`)
-    const panel = page.getByTestId('video-stats')
-    await expect(panel).toBeVisible({ timeout: 30_000 })
-    await expect(panel.locator('summary')).toHaveText('Viewing stats')
+    const panel = await openStats(page)
+    await expect(panel.locator(':scope > summary')).toHaveText('Viewing stats')
 
     const totals = page.getByTestId('video-stats-totals')
     await expect(totals).toContainText('Watch time')
@@ -67,6 +83,7 @@ test.describe('Viewing stats panel', () => {
 
     // The second load of the same range comes from the cache; refresh asks the provider again.
     await page.reload()
+    await openStats(page)
     await expect(page.getByTestId('video-stats-fetched')).toContainText('(cached)', { timeout: 30_000 })
     await page.getByTestId('video-stats-refresh').click()
     await expect(page.getByTestId('video-stats-fetched')).not.toContainText('(cached)')
@@ -90,8 +107,23 @@ test.describe('Viewing stats panel', () => {
     await page.route(`**/api/videos/${doc.id}/stats**`, (route) =>
       route.fulfill({ body: JSON.stringify({ errors: [{ message: 'You are not allowed to perform this action.' }] }), status: 403 }),
     )
+    // Listen before loading: the panel may be in view (and ask) right away.
+    let requested = false
+    page.on('request', (r) => {
+      requested ||= r.url().includes(`/api/videos/${doc.id}/stats`)
+    })
     await page.goto(`${LIST}/${doc.id}`)
     await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: 30_000 })
+    // Bring the field into view; once the request is refused, the panel goes away.
+    await expect
+      .poll(
+        async () => {
+          await page.mouse.wheel(0, 2000)
+          return requested
+        },
+        { intervals: [300], timeout: 30_000 },
+      )
+      .toBe(true)
     await expect(page.getByTestId('video-stats')).toHaveCount(0)
   })
 })

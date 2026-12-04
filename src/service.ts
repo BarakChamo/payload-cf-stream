@@ -1286,7 +1286,8 @@ export class VideoService {
     const stats = await fetchStats(query)
     const fetchedAt = new Date().toISOString()
     if (ttl > 0) {
-      await req.payload.kv.set(key, { clamped, fetchedAt, stats } satisfies CachedStats).catch((err: unknown) => {
+      // Best effort, in the background: the response doesn't wait on a database write.
+      void req.payload.kv.set(key, { clamped, fetchedAt, stats } satisfies CachedStats).catch((err: unknown) => {
         req.payload.logger.debug({ err, msg: `[${PKG}] could not cache stats` })
       })
     }

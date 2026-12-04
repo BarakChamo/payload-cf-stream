@@ -19,6 +19,8 @@ export type { QueuedUpload, QueuedUploadStatus, UploadQueueOptions } from '../co
 export { useVideoUpload } from '../components/useVideoUpload.js'
 export type { UploadState } from '../components/useVideoUpload.js'
 export { createPluginApi, VideoApiError } from '../components/api.js'
+export { VideoStatsField } from '../components/VideoStatsField.js'
+export type { VideoStatsFieldClientProps } from '../components/VideoStatsField.js'
 export { VideoStatsPanel } from '../components/VideoStatsPanel.js'
 export type { VideoStatsPanelProps } from '../components/VideoStatsPanel.js'
 export type { PluginApi } from '../components/api.js'

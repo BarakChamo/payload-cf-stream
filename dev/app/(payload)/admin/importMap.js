@@ -28,6 +28,7 @@ import { ItalicFeatureClient as ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0
 import { ThumbnailCell as ThumbnailCell_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
 import { VideoField as VideoField_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
 import { PosterPicker as PosterPicker_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
+import { VideoStatsField as VideoStatsField_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
 import { DurationCell as DurationCell_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
 import { ListUploader as ListUploader_848a3c5ae510bbdc6faaea5bdb0ea246 } from 'payload-video-streaming/client'
 import { LLMInstructionsDescription as LLMInstructionsDescription_3817bf644402e67bfe6577f60ef982de } from '@payloadcms/ui'
@@ -74,6 +75,7 @@ export const importMap = {
   "payload-video-streaming/client#ThumbnailCell": ThumbnailCell_848a3c5ae510bbdc6faaea5bdb0ea246,
   "payload-video-streaming/client#VideoField": VideoField_848a3c5ae510bbdc6faaea5bdb0ea246,
   "payload-video-streaming/client#PosterPicker": PosterPicker_848a3c5ae510bbdc6faaea5bdb0ea246,
+  "payload-video-streaming/client#VideoStatsField": VideoStatsField_848a3c5ae510bbdc6faaea5bdb0ea246,
   "payload-video-streaming/client#DurationCell": DurationCell_848a3c5ae510bbdc6faaea5bdb0ea246,
   "payload-video-streaming/client#ListUploader": ListUploader_848a3c5ae510bbdc6faaea5bdb0ea246,
   "@payloadcms/ui#LLMInstructionsDescription": LLMInstructionsDescription_3817bf644402e67bfe6577f60ef982de,

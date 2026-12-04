@@ -4,7 +4,7 @@ Read how often and how long each video is watched, from the provider that hosts 
 
 ## In the admin
 
-Each video's edit view has a **Viewing stats** panel, for users who may read stats (`access.stats`). It loads when it's open, and shows tables:
+Each video's edit view has a **Viewing stats** panel below the poster section (a `viewingStats` UI field), for users who may read stats (`access.stats`). It loads when it's open and in view, and shows tables:
 
 - **Totals:** views, watch time, unique viewers and average watch time per view, as far as the provider reports them.
 - **By day:** days with activity, newest first, or every day of the range.
@@ -26,7 +26,7 @@ videoPlugin({
 })
 ```
 
-The panel is also exported for custom admin views: `VideoStatsPanel` from `payload-video-streaming/client`.
+For custom admin views, `payload-video-streaming/client` exports the panel (`VideoStatsPanel`, given an API client and a video id) and the field (`VideoStatsField`).
 
 ## Reading stats
 
