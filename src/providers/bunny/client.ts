@@ -2,6 +2,8 @@ import type {
   BunnyAddCaptionRequest,
   BunnyCreateVideoRequest,
   BunnyFetchVideoRequest,
+  BunnyHeatmap,
+  BunnyStatistics,
   BunnyStatusModel,
   BunnyTranscribeRequest,
   BunnyUpdateVideoRequest,
@@ -38,6 +40,8 @@ type RequestOptions = {
   body?: BodyInit | null
   headers?: Record<string, string>
   json?: unknown
+  /** The path is relative to the library (`/library/{id}`), not to its videos. */
+  library?: boolean
   method?: string
   query?: Record<string, boolean | number | string | undefined>
 }
@@ -74,9 +78,14 @@ export class BunnyStreamClient {
     this.retryBaseDelayMs = options.retryBaseDelayMs ?? 500
   }
 
+  /** Base URL of this library's endpoints. */
+  get libraryUrl(): string {
+    return `${this.apiBaseUrl}/library/${encodeURIComponent(this.libraryId)}`
+  }
+
   /** Base URL of this library's video endpoints. */
   get videosUrl(): string {
-    return `${this.apiBaseUrl}/library/${encodeURIComponent(this.libraryId)}/videos`
+    return `${this.libraryUrl}/videos`
   }
 
   // ---------------------------------------------------------------------------
@@ -84,7 +93,7 @@ export class BunnyStreamClient {
   // ---------------------------------------------------------------------------
 
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    const url = new URL(`${this.videosUrl}${path}`)
+    const url = new URL(`${options.library ? this.libraryUrl : this.videosUrl}${path}`)
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) {
         url.searchParams.set(key, String(value))
@@ -209,6 +218,20 @@ export class BunnyStreamClient {
   /** Sets the thumbnail from one of the generated ones (`thumbnail_1.jpg`…) or an image URL. */
   setThumbnail(videoId: string, thumbnailUrl: string): Promise<BunnyStatusModel> {
     return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}/thumbnail`, { method: 'POST', query: { thumbnailUrl } })
+  }
+
+  // ---------------------------------------------------------------------------
+  // Statistics
+  // ---------------------------------------------------------------------------
+
+  /** Views and watch time of the library, or of one video (`videoGuid`), by UTC day or hour. */
+  getStatistics(query: { dateFrom: string; dateTo: string; hourly: boolean; videoGuid?: string }): Promise<BunnyStatistics> {
+    return this.request<BunnyStatistics>('/statistics', { library: true, query })
+  }
+
+  /** A video's attention heatmap (segment index → 0–100, the most-watched segment is 100). */
+  getHeatmap(videoId: string): Promise<BunnyHeatmap> {
+    return this.request<BunnyHeatmap>(`/${encodeURIComponent(videoId)}/heatmap`)
   }
 
   // ---------------------------------------------------------------------------

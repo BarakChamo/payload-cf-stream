@@ -5,6 +5,7 @@
 ### Added
 
 - **Viewing stats** (server API and REST; no admin UI yet). `getVideo(payload).stats(id, { range })` and `GET /:id/stats` return a video's views, watch time, unique viewers, countries and retention from its provider, in one shape for every provider, with `definitions` saying what each provider's numbers mean. `libraryStats()` and `GET /stats/library` return library totals. Results are cached for `stats.cacheSeconds` (default 15 minutes). Access: `access.stats`, by default update access to the video. Custom providers implement `capabilities.stats` and `stats.video()`. See [Viewing stats](./docs/stats.md).
+- **Bunny: viewing stats.** Views, watch time (seconds), countries and retention (Bunny's heatmap), by day or hour, one year back, per video and for the library, from Bunny's statistics API with the existing library API key. Only playback in Bunny's player is counted. `FakeBunnyStream` serves deterministic statistics and heatmaps. See [the Bunny guide](./docs/providers/bunny.md#viewing-stats).
 
 ### Fixed
 

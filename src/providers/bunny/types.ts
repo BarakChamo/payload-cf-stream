@@ -181,6 +181,19 @@ export type BunnyTranscribeRequest = {
   targetLanguages?: null | string[]
 }
 
+/** `VideoStatisticsModel`: charts keyed by UTC bucket start (`2026-11-01T00:00:00Z`). */
+export type BunnyStatistics = {
+  countryViewCounts?: null | Record<string, number>
+  countryWatchTime?: null | Record<string, number>
+  /** 0–100; `-1` when there isn't enough data. Per video only. */
+  engagementScore?: number
+  viewsChart?: null | Record<string, number>
+  watchTimeChart?: null | Record<string, number>
+}
+
+/** `VideoHeatmapModel`: segment index → intensity (0–100, the most-watched segment is 100). */
+export type BunnyHeatmap = { heatmap?: null | Record<string, number> }
+
 /** The JSON body of a Bunny Stream webhook. */
 export type BunnyWebhookPayload = {
   EventId?: string
