@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
 import { expected } from './providers.js'
+import { login } from './auth.js'
 
 const P = expected()
 
@@ -10,16 +11,6 @@ const P = expected()
  */
 test.skip(process.env.E2E_REAL_PROVIDER === '1', 'Uses the fake server’s HLS fixture and test controls')
 
-const login = async (page: Page) => {
-  await page.goto('/admin')
-  const email = page.locator('input[name="email"]')
-  if (await email.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await email.fill('dev@payloadcms.com')
-    await page.locator('input[name="password"]').fill('test')
-    await page.locator('button[type="submit"]').click()
-  }
-  await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
-}
 
 type Doc = { id: number | string; assetId: string; playbackId?: null | string }
 
@@ -72,7 +63,10 @@ test.describe('Video blocks and players on the frontend', () => {
       data: {
         content: lexical(video.id, 'Rich text intro'),
         heroVideo: video.id,
-        layout: [{ aspectRatio: 'square', autoplay: true, blockType: 'video', caption: 'Hero clip', loop: true, startTime: 1, video: video.id }],
+        layout: [
+          { aspectRatio: 'square', autoplay: true, blockType: 'video', caption: 'Hero clip', loop: true, startTime: 1, video: video.id },
+          { background: video.id, blockType: 'hero', cta: { href: '/signup', label: 'Sign up' }, heading: 'Your own block' },
+        ],
         title: 'Frontend example page',
       },
     })
@@ -130,6 +124,54 @@ test.describe('Video blocks and players on the frontend', () => {
     // The layout block's settings reach the player.
     const block = players.nth(1)
     expect(await block.evaluate((el: HTMLVideoElement) => ({ loop: el.loop, muted: el.muted }))).toEqual({ loop: true, muted: true })
+  })
+
+  test('logged-out visitors watch embedded videos, though the video documents are private', async ({ page }) => {
+    // The dev app's videos collection is readable by admins and owners only (dev/payload.config.ts).
+    expect((await page.request.get(`/api/videos/${video.id}`)).status()).toBe(403)
+    expect((await page.request.get(`/api/videos/${video.id}/playback`)).status()).toBe(404)
+    // The page embeds the video, so visitors who can read the page can watch it.
+    await page.goto(`/examples/video/${pageId}`)
+    await expect(page.locator('iframe')).toHaveAttribute('src', new RegExp(`${P.iframePath(video)}(\\?|$)`))
+  })
+
+  test('your own block with a video renders its own player (custom-block example)', async ({ page }) => {
+    await page.goto(`/examples/custom-block/${pageId}`)
+    const hero = page.locator('section[data-hero-block]')
+    await expect(hero.getByRole('heading', { name: 'Your own block' })).toBeVisible()
+    await expect(hero.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/signup')
+    const background = hero.locator('video[data-player="hls.js"]')
+    await expect(background).toHaveAttribute('poster', P.poster(video))
+    expect(await background.evaluate((el: HTMLVideoElement) => ({ controls: el.controls, loop: el.loop, muted: el.muted }))).toEqual({
+      controls: false,
+      loop: true,
+      muted: true,
+    })
+    await expect.poll(() => background.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 }).toBeGreaterThanOrEqual(1)
+    // The plugin's video block on the same page uses the same player.
+    await expect(page.locator('figure[data-video-block] video[data-player="hls.js"]')).toHaveCount(1)
+  })
+
+  test('a page per video reads the video document, so it follows the collection access (video-page example)', async ({ page }) => {
+    const visitor = await page.goto(`/examples/video-page/${video.id}`)
+    expect(visitor?.status()).toBe(404)
+    await login(page)
+    await page.goto(`/examples/video-page/${video.id}`)
+    await expect(page.locator('[data-video-page] h1')).toHaveText('Frontend block video')
+    await expect(page.locator('[data-video-page] iframe')).toHaveAttribute('src', new RegExp(`${P.iframePath(video)}(\\?|$)`))
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', P.poster(video))
+  })
+
+  test('a client-only player fetches the video by id (client-side example)', async ({ page }) => {
+    await page.goto(`/examples/client-side/${video.id}`)
+    // Logged out: the video document is private, so there's nothing to play.
+    await expect(page.locator('[data-video-placeholder]')).toBeVisible()
+    await expect(page.locator('video')).toHaveCount(0)
+    await login(page)
+    await page.goto(`/examples/client-side/${video.id}`)
+    const player = page.locator('video[data-player="hls.js"]')
+    await expect(player).toHaveAttribute('poster', P.poster(video))
+    await expect.poll(() => player.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 }).toBeGreaterThanOrEqual(1)
   })
 
   test('private videos play through signed URLs (signed in the browser when the server has no signing key)', async ({ page }) => {

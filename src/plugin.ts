@@ -1,9 +1,10 @@
-import type { Config, Plugin, TaskConfig } from 'payload'
+import type { Access, CollectionConfig, Config, Plugin, TaskConfig, Where } from 'payload'
 
 import type { SyncPendingResult, VideoPluginOptions } from './types.js'
 
 import { videoBlock } from './blocks.js'
 import { buildVideosCollection } from './collection.js'
+import { embeddedVideoIds } from './fields.js'
 import { resolveOptions } from './options.js'
 import { SERVICE_KEY, VideoService } from './service.js'
 
@@ -34,6 +35,9 @@ export const videoPlugin =
     }
     if (pluginOptions.collection?.override) {
       collection = pluginOptions.collection.override(collection)
+    }
+    if (enabled && options.playback.embedded) {
+      collection = withEmbeddedReads(collection, options)
     }
     collections.push(collection)
     config.collections = collections
@@ -77,3 +81,33 @@ export const videoPlugin =
 
     return config
   }
+
+/**
+ * Wraps the videos collection's read access: whatever it allows, plus the videos that documents read
+ * in the same request embed (see `videoField()`), unless they're restricted (signed playback, or not
+ * approved with `moderation`). Payload's default (logged-in users) applies when no access is set.
+ */
+const withEmbeddedReads = (
+  collection: CollectionConfig,
+  options: ReturnType<typeof resolveOptions>,
+): CollectionConfig => {
+  const original: Access = collection.access?.read ?? (({ req }) => Boolean(req.user))
+  const unrestricted: Where[] = [{ or: [{ signedPlayback: { equals: false } }, { signedPlayback: { exists: false } }] }]
+  if (options.moderation) {
+    const field = options.moderation.field
+    unrestricted.push({ or: [{ [field]: { equals: 'approved' } }, { [field]: { exists: false } }] })
+  }
+  const read: Access = async (args) => {
+    const base = await original(args)
+    if (base === true) {
+      return true
+    }
+    const ids = embeddedVideoIds(args.req, collection.slug)
+    if (ids.length === 0) {
+      return base
+    }
+    const embedded: Where = { and: [{ id: { in: ids } }, ...unrestricted] }
+    return base && typeof base === 'object' ? { or: [base, embedded] } : embedded
+  }
+  return { ...collection, access: { ...collection.access, read } }
+}

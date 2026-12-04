@@ -4,7 +4,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Access, buildConfig } from 'payload'
 import {
-  approvedOrOwner,
   ownerOr,
   videoBlockReferences,
   videoField,
@@ -13,6 +12,7 @@ import {
   type VideoPluginOptions,
 } from 'payload-video-streaming'
 
+import { heroBlock } from '../examples/frontend/custom-block/heroBlockConfig.js'
 import { devMember, devUser } from './helpers/credentials.js'
 import { loadDevEnv } from './helpers/env.js'
 import { devProvider, fakeProvider } from './helpers/fake.js'
@@ -34,8 +34,9 @@ const provider = devProvider()
 // This app's access choices (the plugin leaves access to you; default: logged-in users only):
 // - Admin users (`users`) manage every video. Site members (`members`) upload their own from the
 //   frontend (examples/frontend/member-upload), and see and edit only those.
-// - Everyone, visitors included, sees approved videos: the frontend example routes are public. Member
-//   uploads wait for an admin's approval. Private videos stay protected by `signedPlayback`.
+// - Nobody else can list or read video documents. Visitors still watch the videos embedded in the
+//   public pages (`playback.embedded`), except restricted ones: member uploads until an admin approves
+//   them, and signed videos (`signedPlayback`).
 const isAdmin: Access = ({ req }) => req.user?.collection === 'users'
 const MEMBER_QUOTA = 5
 const memberUploads = {
@@ -43,7 +44,7 @@ const memberUploads = {
     access: {
       create: ({ req }) => Boolean(req.user),
       delete: ownerOr(isAdmin, { collection: 'members' }),
-      read: approvedOrOwner({ or: isAdmin, ownerCollection: 'members' }),
+      read: ownerOr(isAdmin, { collection: 'members' }),
       update: ownerOr(isAdmin, { collection: 'members' }),
     },
   },
@@ -119,7 +120,8 @@ export default buildConfig({
       fields: [
         { name: 'title', type: 'text', required: true },
         videoField({ name: 'heroVideo', label: 'Hero video' }),
-        { name: 'layout', type: 'blocks', ...videoBlockReferences('video') },
+        // The plugin's video block and a block of your own with a video (examples/frontend/custom-block).
+        { name: 'layout', type: 'blocks', ...videoBlockReferences('video', 'hero') },
         {
           name: 'content',
           type: 'richText',
@@ -130,6 +132,7 @@ export default buildConfig({
       ],
     },
   ],
+  blocks: [heroBlock],
   db: sqliteAdapter({
     client: { url: process.env.DATABASE_URL || `file:${path.resolve(dirname, process.env.DEV_DB_FILE || 'dev.db')}` },
   }),

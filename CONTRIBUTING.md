@@ -13,7 +13,36 @@ npm run dev          # admin at http://payload-video-streaming.localhost/admin, 
 
 Use Bun only to install dependencies (`bun install`, `bun add`); run everything else with Node and the npm scripts (Vitest, Playwright, tsx).
 
-You don't need a provider account, Docker or a database server. The dev app and the tests use SQLite, an in-memory MongoDB, an embedded Postgres and built-in fakes of the provider APIs. See [Local development](./README.md#local-development) for details.
+You don't need a provider account, Docker or a database server. The dev app and the tests use SQLite, an in-memory MongoDB, an embedded Postgres and built-in fakes of the provider APIs.
+
+### The dev app
+
+```bash
+npm run dev          # http://payload-video-streaming.localhost/admin (auto-login dev@payloadcms.com / test)
+npm run dev:direct   # the same without portless: http://localhost:3000/admin
+```
+
+- **Database:** a SQLite file.
+- **Provider:** `VIDEO_PROVIDER` picks it: `cloudflare` (the default), `mux` or `bunny`.
+- **Fake provider:** without credentials for that provider in `.env` (see [`.env.example`](./.env.example)), or with `VIDEO_FAKE=1`, it also starts the **fake provider**: an in-memory emulator of the provider's API, uploads and delivery.
+- **Examples:** the routes under `/examples/…` render the pages in [`examples/frontend`](./examples/frontend).
+
+About portless:
+- **Named URLs:** `npm run dev` goes through [portless](https://github.com/vercel-labs/portless), which gives the app a stable named URL instead of a port, and gives the fake its own (`fake.payload-video-streaming.localhost`).
+- **Certificates:** portless serves HTTPS and asks for `sudo` once to trust its certificate authority. For plain HTTP without `sudo`, run `npx portless proxy start --unprivileged` first.
+- **Without portless:** `PORTLESS=0 npm run dev` skips it.
+
+### Tests
+
+```bash
+npm run test:unit                    # pure modules
+npm run test:int                     # real Payload + a fake provider; TEST_DB=sqlite|mongodb|postgres, TEST_PROVIDER=cloudflare|mux|bunny
+npm run test:e2e                     # Playwright, admin UI and frontend against the fake; VIDEO_PROVIDER=cloudflare|mux|bunny
+npm run test:live                    # real provider APIs, each only when its credentials are in .env
+npm run test:payload3                # everything against Payload 3
+```
+
+MongoDB and Postgres run as local processes, so no Docker is needed. [TESTING.md](./TESTING.md) has the full report.
 
 ## Before you open a pull request
 
@@ -35,7 +64,7 @@ The live provider suite (`npm run test:live`) uploads real videos and needs cred
 
 - **Support both Payload versions.** Code goes through the small compatibility helpers in `src/utils` wherever Payload 3 and 4 differ. Never import from `next/*` in the components; use `@payloadcms/ui`.
 - **Add tests with every change.** Unit tests cover pure modules, integration tests cover anything that touches Payload, and E2E tests cover admin UI behaviour. If you add a provider API call, also teach that provider's fake (`src/testing/<provider>.ts`, e.g. `src/testing/cloudflare.ts`) to handle it. Provider-neutral behaviour is tested in `test/int`; provider-specific behaviour in `test/int/<provider>` and `test/unit/<provider>`.
-- **Update the docs.** New options go in the README options table, and user-visible changes get a line under "Unreleased" in [CHANGELOG.md](./CHANGELOG.md).
+- **Update the docs.** New options go in [docs/configuration.md](./docs/configuration.md), and user-visible changes get a line under "Unreleased" in [CHANGELOG.md](./CHANGELOG.md).
 - **Keep the core provider-neutral.** The core (`src/core`, `src/service.ts`, `src/collection.ts`, `src/endpoints`) never imports a provider. Provider code lives in `src/providers/<provider>` and is reached only through the `VideoProvider` interface and its `capabilities`.
 - **Dependency policy: REST at runtime, SDKs for types only.**
   - Providers are called through their REST APIs with `fetch`. No provider SDK is a dependency or a peer dependency; `tus-js-client` stays the only runtime dependency, and the browser uploader imports it lazily.

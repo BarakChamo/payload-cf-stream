@@ -155,6 +155,7 @@ export const resolveOptions = (
       coverDuration,
       expiresIn,
       maxTokenTtlSeconds,
+      embedded: options.playback?.embedded ?? true,
       populateOnRead: options.playback?.populateOnRead ?? true,
     },
     providers,

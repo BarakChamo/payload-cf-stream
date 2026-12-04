@@ -222,6 +222,14 @@ export type VideoPluginOptions = {
      * Default: true.
      */
     populateOnRead?: boolean
+    /**
+     * Visitors can watch the videos embedded in documents they can read (`videoField()`, video blocks,
+     * rich text), even when they can't read the videos collection itself. Restricted videos are
+     * excluded: signed playback, unapproved ones (with `moderation`), and those `access.playback`
+     * denies. Video documents still can't be listed or fetched by id without read access.
+     * Default true; `false` makes playback follow the videos collection's read access only.
+     */
+    embedded?: boolean
   }
   /** The video providers, e.g. `[cloudflareStream({ … })]`. Required unless `disabled`. */
   providers: VideoProvider[]
@@ -302,6 +310,7 @@ export type ResolvedVideoOptions = {
     expiresIn: number
     /** Longest token lifetime every configured provider accepts. */
     maxTokenTtlSeconds: number
+    embedded: boolean
     populateOnRead: boolean
   }
   providers: VideoProvider[]

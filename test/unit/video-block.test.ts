@@ -126,16 +126,24 @@ describe('collection.access option', () => {
       (c) => c.slug === 'videos',
     )!
 
-  it("leaves Payload's defaults in place unless set", () => {
-    expect(videos().access?.read).toBeUndefined()
+  const args = (user: null | object, context: Record<string, unknown> = {}) => ({ req: { context, user } }) as never
+
+  it("keeps Payload's default read access (logged-in users), plus embedded videos", async () => {
+    const read = videos().access!.read!
+    expect(await read(args({ id: 1 }))).toBe(true)
+    expect(await read(args(null))).toBe(false)
+    const embedded = await read(args(null, { 'payload-video-streaming:embedded:videos': new Set([7]) }))
+    expect(embedded).toMatchObject({ and: [{ id: { in: [7] } }, expect.anything()] })
   })
 
-  it('passes access functions through to the collection', () => {
-    const read = () => true
+  it('passes access functions through to the collection', async () => {
+    const read = () => ({ title: { equals: 'x' } })
     const update = () => false
     const collection = videos({ collection: { access: { read, update } } })
-    expect(collection.access?.read).toBe(read)
+    expect(await collection.access!.read!(args(null))).toEqual({ title: { equals: 'x' } })
     expect(collection.access?.update).toBe(update)
+    expect(videos({ collection: { access: { read, update } }, playback: { embedded: false } }).access?.read).toBe(read)
+    expect(videos({ playback: { embedded: false } }).access?.read).toBeUndefined()
   })
 
   it('runs before collection.override, which can still change it', () => {

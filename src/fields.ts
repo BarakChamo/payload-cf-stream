@@ -1,6 +1,46 @@
-import type { Field, RelationshipField } from 'payload'
+import type { Field, FieldHook, PayloadRequest, RelationshipField } from 'payload'
 
 import { DEFAULT_COLLECTION_SLUG } from './options.js'
+
+/** `req.context` key holding the ids of the videos a request's documents embed. */
+export const embeddedVideosKey = (collectionSlug: string): string => `payload-video-streaming:embedded:${collectionSlug}`
+
+/** Ids of the videos that documents read in this request embed through `videoField()`. */
+export const embeddedVideoIds = (req: Pick<PayloadRequest, 'context'>, collectionSlug: string): (number | string)[] => {
+  const set = req.context?.[embeddedVideosKey(collectionSlug)]
+  return set instanceof Set ? [...(set as Set<number | string>)] : []
+}
+
+const idOf = (value: unknown): number | string | undefined => {
+  if (typeof value === 'string' || typeof value === 'number') {
+    return value
+  }
+  if (value && typeof value === 'object') {
+    const v = value as { id?: unknown; value?: unknown }
+    return idOf('value' in v ? v.value : v.id)
+  }
+  return undefined
+}
+
+/**
+ * Remembers which videos the document being read embeds, before Payload populates the relationship.
+ * The videos collection's read access lets this request read those videos (unless they're
+ * restricted), so visitors can watch videos on pages they can read. See `playback.embedded`.
+ */
+const rememberEmbedded =
+  (collectionSlug: string): FieldHook =>
+  ({ req, value }) => {
+    const ids = (Array.isArray(value) ? value : [value]).map(idOf).filter((id) => id !== undefined)
+    if (ids.length && req?.context) {
+      const key = embeddedVideosKey(collectionSlug)
+      const set = (req.context[key] as Set<number | string> | undefined) ?? new Set<number | string>()
+      for (const id of ids) {
+        set.add(id)
+      }
+      req.context[key] = set
+    }
+    return value
+  }
 
 export type VideoFieldArgs = {
   /** Slug of the videos collection if you changed it. */
@@ -43,6 +83,7 @@ export const videoField = ({
     type: 'relationship',
     ...(withUpload ? { admin: withUpload } : {}),
     hasMany,
+    hooks: { ...rest.hooks, afterRead: [rememberEmbedded(collectionSlug), ...(rest.hooks?.afterRead ?? [])] },
     relationTo: collectionSlug,
   } as Field
 }
