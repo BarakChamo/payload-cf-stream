@@ -81,17 +81,17 @@ The first five are the names Mux's own SDKs read.
 | --- | --- | --- |
 | Browser uploads | yes | `put-chunked`: resumable `PUT`s with `Content-Range` to a one-time URL, in 256 KiB multiples; pause, resume and cancel work |
 | Import from URL | yes | `POST /video/v1/assets` with `inputs[].url` |
-| Server uploads | yes | a direct upload sent from the server, then the plugin waits for the asset |
+| Server uploads | yes | a direct upload sent from the server, then the plugin waits for the asset; each chunk is retried on network errors, `429` and `5xx` |
 | Encoding progress | yes | Mux reports `progress` while transcoding non-standard input and while optimizing; while ingesting it's 0, so the admin shows no percentage |
 | Signed playback | yes, optional (off by default), for all videos | `signedPlayback` (`MUX_SIGNED_PLAYBACK`); needs a signing key; switching swaps playback ids (below) |
 | Allowed origins per video | no | use a [playback restriction](https://www.mux.com/docs/guides/secure-video-playback) (`playback.playbackRestrictionId`) for the whole environment |
-| Poster frame | yes | any frame; the asset's `thumbnail_time`, set once the video is ready |
+| Poster frame | yes | any frame; the asset's `thumbnail_time`, set once the video is ready (kept below its duration). Clearing the field calls `DELETE /video/v1/assets/{id}/thumbnail-time`, back to Mux's default frame (the middle of the video) |
 | Animated poster | yes | the editor's clip as animated WebP (`animated.webp?start=&end=`, up to 10 s), signed into the `g` token for private videos |
 | Image poster | yes | shown by Mux Player through its `poster` parameter |
 | Seek previews | yes | Mux's `storyboard.vtt` (sprite tiles), with a storyboard token for private videos |
 | Captions upload | yes | WebVTT, fetched by Mux from a signed URL on your server |
 | Generated captions | yes | en, es, it, pt, de, fr, auto (stable); pl, ru, nl, ca, tr, sv, uk, no, fi, sk, el, cs, hr, da, ro, bg (beta) |
-| Downloads | yes, per video | static renditions `highest.mp4` (MP4) and `audio.m4a` (audio) |
+| Downloads | yes, per video | static renditions `highest.mp4` (MP4) and `audio.m4a` (audio); assets on the deprecated `mp4_support` are shown but not changed ([below](#assets-on-the-deprecated-mp4_support)) |
 | DASH | no | `source.dash` is not set |
 | Webhooks | yes | `Mux-Signature` HMAC, deduplicated by event id |
 | Adopt an existing environment | yes | cursor-paginated `GET /video/v1/assets`; `creator` matches `meta.creator_id` |
@@ -149,13 +149,20 @@ Generated captions use `POST /video/v1/assets/:id/tracks/:audioTrackId/generate-
 
 *MP4* creates the `highest` static rendition and *Audio* the `audio-only` one. They take longer than the stream. Once ready, `playback.urls.downloadMp4` points at `stream.mux.com/{id}/highest.mp4` (signed with the `v` token for private videos). Add `?download=name` to make browsers save it.
 
+#### Assets on the deprecated `mp4_support`
+
+Assets created by an older integration (for example ones brought in with `adoptExisting()`) may make their MP4s with Mux's deprecated [`mp4_support`](https://www.mux.com/docs/guides/enable-static-mp4-renditions#migrate-from-the-deprecated-mp4_support-parameter) instead of static renditions. Mux doesn't allow the two on one asset. For these assets the plugin:
+
+- shows their files as downloads: *MP4* is `capped-1080p.mp4` (or the best of `high.mp4`, `medium.mp4`, `low.mp4` for `standard`), *Audio* is `audio.m4a`. Their state comes from the asset's single `static_renditions.status`, since these files have no status of their own; `playback.urls.downloadMp4` points at the legacy file.
+- refuses to create or remove downloads with a `409` that explains why. The plugin doesn't switch the asset over itself, because that deletes the MP4s, whose URLs may be in use elsewhere. To manage the asset's downloads here, set `mp4_support` to `none` (`PUT /video/v1/assets/{id}/mp4-support` with `{"mp4_support":"none"}`), then enable the downloads again.
+
 ### Player options
 
 `videoIframeSrc()` maps the player options to [player.mux.com](https://player.mux.com/reference.md) parameters: `autoplay`, `muted` (always with autoplay), `loop`, `controls=false`, `start-time` (seconds), `preload` and `poster`. player.mux.com has no parameter for a default caption track, so `defaultTextTrack` is ignored. player.mux.com plays embeds with Video.js; `?player=mux-player` keeps the older Mux Player.
 
 ## Limits
 
-- Rate limits: `POST` requests about 1 per second sustained (burst 20), other requests about 5 per second (burst 100). The client retries `429` (and `5xx` on idempotent requests) with exponential backoff, honouring `Retry-After`, up to three times.
+- Rate limits: `POST` requests about 1 per second sustained (burst 20), other requests about 5 per second (burst 100). The client retries `429` (and `5xx` on idempotent requests) with exponential backoff, honouring `Retry-After`, up to three times. Server uploads (`uploadFile()`) retry each chunk the same way on network errors, `429` and `5xx`, resending the same byte range (the upload URL is resumable); a chunk that still fails ends the upload with a `MuxError` naming the bytes.
 - Upload URLs expire after `upload.timeoutSeconds` (default one hour).
 - `passthrough` holds at most 255 characters, so a document's `meta` must fit in 255 characters of JSON. Titles are cut at 512 characters, `creator` at 128.
 - The plugin keeps one playback id per policy and ignores DRM playback ids.
@@ -176,7 +183,9 @@ Still unverified (the suite doesn't reach them):
 | Item | What the plugin assumes | How the fake models it |
 | --- | --- | --- |
 | Maximum upload size and duration | size not documented, duration 12 hours; the plugin enforces neither | no limits |
-| Resent chunks | bytes sent twice (a chunk resent after a pause) are ignored, as in Google Cloud Storage resumable uploads, which back Mux's upload URLs | ignores overlaps, rejects gaps with 400 |
+| Resent chunks | bytes sent twice (a chunk resent after a pause, or retried after a failure) are ignored, as in Google Cloud Storage resumable uploads, which back Mux's upload URLs | ignores overlaps, rejects gaps with 400; `failUploadRequests()` simulates failed chunks |
+| Clearing the poster time | `DELETE …/thumbnail-time` answers `204` and the asset no longer has `thumbnail_time` (per Mux's docs) | does exactly that; `PATCH` `thumbnail_time` is refused unless the asset is ready and the time is below its duration |
+| `mp4_support` assets | `static_renditions.status` is the aggregate state and `files` (no `id` or `status`) appear once ready, per Mux's docs and `@mux/ts` | `setMp4Support()` produces such an asset; static renditions are refused on it |
 | `PATCH` `meta` | replaces the whole object, so the plugin sends `creator_id`/`external_id` back with a new title | replaces it |
 | Clearing `passthrough` | an empty string is accepted | accepted |
 | Captions by URL | Mux fetches *our signed caption-source URL* soon after `POST …/tracks` (the live test used a public file, since it needs a public `serverURL`) | doesn't fetch; records the URL (`trackSources`) and marks the track ready after a delay |

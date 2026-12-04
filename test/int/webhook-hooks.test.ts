@@ -90,6 +90,20 @@ describe('beforeChange: pushing edits to the provider', () => {
     }
   })
 
+  it('clears the poster time at the provider when the field is emptied, so a sync does not bring it back', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx, { duration: 5 })
+    expect((await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { thumbnailTime: 1.25 } })).status).toBe(200)
+    if (CAPABILITIES.thumbnailTime) {
+      expect((await ctx.provider.getAsset({ assetId }))!.thumbnailTime).toBeCloseTo(1.25, 2)
+    }
+    expect((await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { thumbnailTime: null } })).status).toBe(200)
+    const asset = await ctx.provider.getAsset({ assetId })
+    // Back to the provider's default frame: none set (Mux), the first frame (Cloudflare); Bunny has no poster time.
+    expect(asset!.thumbnailTime ?? 0).toBe(0)
+    await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
+    expect((await getDoc(ctx, doc.id)).thumbnailTime ?? 0).toBe(0)
+  })
+
   it('does not call the provider when nothing syncable changed', async () => {
     const { assetId, doc } = await createVideoDoc(ctx)
     const before = ctx.fake.requests.length

@@ -35,6 +35,7 @@ import {
   muxDownloadsToNeutral,
   muxTracksToCaptions,
   muxUploadError,
+  usesLegacyMp4Support,
 } from './mapping.js'
 import { resolveMuxOptions } from './options.js'
 import { signMuxToken } from './signing.js'
@@ -73,6 +74,23 @@ const requireAssetId = (ref: ProviderRef): string => {
     throw httpError(409, 'this video has no Mux asset yet (the upload has not finished)')
   }
   return ref.assetId
+}
+
+/**
+ * Downloads are static renditions, which Mux doesn't allow on assets that still use the deprecated
+ * `mp4_support` (e.g. adopted from an older integration). Switching is left to the owner: it deletes
+ * the existing MP4s, whose URLs may be in use elsewhere.
+ */
+const assertStaticRenditions = (asset: MuxAsset): void => {
+  if (usesLegacyMp4Support(asset)) {
+    throw httpError(
+      409,
+      `this video's Mux asset (${asset.id}) makes its MP4s with Mux's deprecated \`mp4_support\` ("${asset.mp4_support}"), ` +
+        'which Mux does not allow alongside the static renditions this plugin manages downloads with. ' +
+        `To manage its downloads here, set \`mp4_support\` to \`none\` (PUT /video/v1/assets/${asset.id}/mp4-support with {"mp4_support":"none"}; ` +
+        'this deletes its current MP4 files), then enable downloads again.',
+    )
+  }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -145,6 +163,7 @@ export class MuxVideoProvider implements VideoProvider {
       list: async (ref) => this.downloadsOf(await this.client.getAsset(requireAssetId(ref))),
       remove: async (ref, type) => {
         const asset = await this.client.getAsset(requireAssetId(ref))
+        assertStaticRenditions(asset)
         const file = findStaticRendition(asset, type)
         if (file?.id) {
           await this.client.deleteStaticRendition(asset.id, file.id)
@@ -310,12 +329,19 @@ export class MuxVideoProvider implements VideoProvider {
     }
     // Mux only takes a poster time on a ready asset, below its duration (400 otherwise). Until it's
     // ready, the time is applied when the asset becomes ready (the core pushes it then).
-    if (patch.thumbnailTime !== undefined && patch.thumbnailTime !== null && asset.status === 'ready') {
+    if (typeof patch.thumbnailTime === 'number' && asset.status === 'ready') {
       const duration = asset.duration
       body.thumbnail_time = duration ? Math.min(Math.max(0, patch.thumbnailTime), Math.max(0, duration - 0.1)) : Math.max(0, patch.thumbnailTime)
     }
     if (Object.keys(body).length) {
       asset = await this.client.updateAsset(assetId, body)
+      changed = true
+    }
+    // `null` clears it: Mux then picks its default frame (`0` is a valid time, so clearing has its own endpoint).
+    if (patch.thumbnailTime === null && typeof asset.thumbnail_time === 'number') {
+      await this.client.deleteThumbnailTime(assetId)
+      const { thumbnail_time: _cleared, ...rest } = asset
+      asset = rest
       changed = true
     }
     if (patch.signedPlayback !== undefined && patch.signedPlayback !== isSignedAsset(asset)) {
@@ -423,6 +449,9 @@ export class MuxVideoProvider implements VideoProvider {
 
   async playback(asset: StoredAsset, options: PlaybackOptions): Promise<PlaybackResult> {
     const mp4 = asset.downloads?.mp4 === 'ready'
+    // Assets on the deprecated `mp4_support` serve e.g. `capped-1080p.mp4` instead of `highest.mp4`.
+    const stored = asset.providerData as MuxAsset | null | undefined
+    const mp4File = mp4 && stored && usesLegacyMp4Support(stored) ? findStaticRendition(stored, 'default')?.name : undefined
     const poster = asset.poster
     // An animated poster is the editor's clip, as WebP (a fraction of the GIF's size).
     const clip: MuxAnimatedOptions | undefined =
@@ -434,6 +463,7 @@ export class MuxVideoProvider implements VideoProvider {
       animatedFormat: clip ? ('webp' as const) : undefined,
       bases: this.options.delivery,
       mp4,
+      mp4File,
       thumbnail: this.options.playback.thumbnail,
     }
     if (asset.signedPlayback && !(options.sign && this.options.signingKey)) {
@@ -520,6 +550,7 @@ export class MuxVideoProvider implements VideoProvider {
   private async createDownload(ref: ProviderRef, type: DownloadType): Promise<Downloads> {
     const assetId = requireAssetId(ref)
     const asset = await this.client.getAsset(assetId)
+    assertStaticRenditions(asset)
     const existing = findStaticRendition(asset, type)
     if (existing?.id && (existing.status === 'errored' || existing.status === 'skipped')) {
       await this.client.deleteStaticRendition(assetId, existing.id)

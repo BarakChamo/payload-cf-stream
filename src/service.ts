@@ -814,8 +814,9 @@ export class VideoService {
     if (caps.allowedOrigins && changed('allowedOrigins')) {
       patch.allowedOrigins = doc.allowedOrigins ?? []
     }
-    if (caps.thumbnailTime && changed('thumbnailTime') && typeof doc.thumbnailTime === 'number') {
-      patch.thumbnailTime = doc.thumbnailTime
+    if (caps.thumbnailTime && changed('thumbnailTime')) {
+      // Cleared in the admin: clear it at the provider too, or the next sync would bring the old time back.
+      patch.thumbnailTime = typeof doc.thumbnailTime === 'number' ? doc.thumbnailTime : null
     }
     if (changed('title') || changed('meta')) {
       patch.meta = doc.meta ?? {}

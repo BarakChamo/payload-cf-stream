@@ -66,6 +66,12 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const enc = encodeURIComponent
 
+/** The useful part of a fetch network error (undici puts the code in `cause`, e.g. ECONNRESET). */
+const networkDetail = (err: unknown): string => {
+  const cause = err as Error & { cause?: { code?: string; message?: string } }
+  return cause?.cause?.code ?? cause?.cause?.message ?? cause?.message ?? String(err)
+}
+
 /**
  * Minimal, dependency-free client for the Mux Video REST API (HTTP Basic auth, `{ data }` envelopes).
  * Retries 429 and 5xx responses with exponential backoff, honouring `Retry-After`.
@@ -126,22 +132,17 @@ export class MuxClient {
       } catch (err) {
         if (idempotent && attempt < this.maxRetries) {
           attempt++
-          await sleep(this.retryBaseDelayMs * 2 ** (attempt - 1))
+          await sleep(this.backoff(attempt))
           continue
         }
-        const cause = err as Error & { cause?: { code?: string; message?: string } }
-        const detail = cause.cause?.code ?? cause.cause?.message ?? cause.message
-        throw new MuxError(`Could not reach the Mux API (${method} ${url.pathname}): ${detail}`, 0)
+        throw new MuxError(`Could not reach the Mux API (${method} ${url.pathname}): ${networkDetail(err)}`, 0)
       }
       // 429: Mux rate limits (POST ~1/s, others ~5/s). Safe to retry any method: the request was refused.
       const retryable = response.status === 429 || (response.status >= 500 && (idempotent || response.status === 503))
       if (retryable && attempt < this.maxRetries) {
         attempt++
-        const retryAfter = Number(response.headers.get('retry-after'))
-        const delay =
-          Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30_000) : this.retryBaseDelayMs * 2 ** (attempt - 1)
         await response.body?.cancel().catch(() => undefined)
-        await sleep(delay)
+        await sleep(this.backoff(attempt, response))
         continue
       }
       const text = await response.text()
@@ -181,32 +182,62 @@ export class MuxClient {
   /**
    * Sends a file to a direct-upload URL: one `PUT` when it fits in `chunkSize`, otherwise resumable
    * `PUT`s with `Content-Range` headers (308 = continue). No Mux credentials are sent: the URL is signed.
+   * Each request is retried on network errors, 429 and 5xx (`maxRetries`, backoff from `retryBaseDelayMs`);
+   * a final failure is a `MuxError` naming the bytes that could not be sent.
    */
   async putFile(url: string, file: Blob, chunkSize = 0): Promise<void> {
     const total = file.size
     if (!chunkSize || total <= chunkSize) {
-      const res = await this.fetchImpl(url, { body: file, method: 'PUT' })
-      await res.body?.cancel().catch(() => undefined)
-      if (!res.ok) {
-        throw new MuxError(`Mux upload failed (HTTP ${res.status})`, res.status)
-      }
+      await this.putChunk(url, file, undefined, `the file (${total} bytes)`)
       return
     }
     let offset = 0
     while (offset < total) {
       const end = Math.min(offset + chunkSize, total)
-      const res = await this.fetchImpl(url, {
-        body: file.slice(offset, end),
-        headers: { 'Content-Range': `bytes ${offset}-${end - 1}/${total}` },
-        method: 'PUT',
-      })
-      await res.body?.cancel().catch(() => undefined)
-      if (res.status !== 308 && !res.ok) {
-        throw new MuxError(`Mux upload failed (HTTP ${res.status})`, res.status)
-      }
+      const res = await this.putChunk(url, file.slice(offset, end), `bytes ${offset}-${end - 1}/${total}`, `bytes ${offset}-${end - 1} of ${total}`)
       const range = /bytes=\d+-(\d+)/.exec(res.headers.get('range') ?? '')
       offset = range ? Number(range[1]) + 1 : end
     }
+  }
+
+  /**
+   * One `PUT` to a direct-upload URL. Network errors, 429 and 5xx are retried with exponential
+   * backoff: the URL is resumable, so sending the same byte range again is safe (bytes the server
+   * already has are ignored). Resolves on 2xx and 308 (resume incomplete).
+   */
+  private async putChunk(url: string, body: Blob, contentRange: string | undefined, what: string): Promise<Response> {
+    let attempt = 0
+    while (true) {
+      let res: Response
+      try {
+        res = await this.fetchImpl(url, { body, headers: contentRange ? { 'Content-Range': contentRange } : {}, method: 'PUT' })
+      } catch (err) {
+        if (attempt < this.maxRetries) {
+          attempt++
+          await sleep(this.backoff(attempt))
+          continue
+        }
+        throw new MuxError(`Mux upload failed: could not send ${what} after ${attempt + 1} attempts (${networkDetail(err)})`, 0)
+      }
+      await res.body?.cancel().catch(() => undefined)
+      if (res.ok || res.status === 308) {
+        return res
+      }
+      const retryable = res.status === 429 || res.status >= 500
+      if (retryable && attempt < this.maxRetries) {
+        attempt++
+        await sleep(this.backoff(attempt, res))
+        continue
+      }
+      const tries = attempt ? ` after ${attempt + 1} attempts` : ''
+      throw new MuxError(`Mux upload failed (HTTP ${res.status}) sending ${what}${tries}`, res.status)
+    }
+  }
+
+  /** The delay before retry number `attempt` (1-based): `Retry-After` when the response has one, else exponential. */
+  private backoff(attempt: number, response?: Response): number {
+    const retryAfter = Number(response?.headers.get('retry-after'))
+    return Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30_000) : this.retryBaseDelayMs * 2 ** (attempt - 1)
   }
 
   // ---------------------------------------------------------------------------
@@ -227,6 +258,11 @@ export class MuxClient {
 
   updateAsset(assetId: string, body: MuxUpdateAssetRequest): Promise<MuxAsset> {
     return this.request<MuxAsset>(`/video/v1/assets/${enc(assetId)}`, { json: body, method: 'PATCH' })
+  }
+
+  /** Clears the asset's `thumbnail_time`, returning it to Mux's default frame (the middle of the video). */
+  async deleteThumbnailTime(assetId: string): Promise<void> {
+    await this.request(`/video/v1/assets/${enc(assetId)}/thumbnail-time`, { method: 'DELETE' })
   }
 
   /** Deletes an asset. Resolves `false` if it did not exist. */

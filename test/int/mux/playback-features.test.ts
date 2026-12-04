@@ -163,6 +163,28 @@ describe('downloads (static renditions)', () => {
     expect((await ctx.api('DELETE', `/${SLUG}/${doc.id}/downloads/audio`, { as: 'editor' })).status).toBe(200)
     expect(ctx.fake.assets.get(assetId)!.static_renditions!.files!.map((f) => f.resolution)).toEqual(['highest'])
   })
+
+  it('shows the MP4s of an adopted asset on the deprecated mp4_support, and explains why they cannot be changed here', async () => {
+    const { assetId, doc } = await createVideoDoc(ctx)
+    ctx.fake.setMp4Support(assetId, 'capped-1080p', 'preparing')
+    const list = async () => ((await (await ctx.api('GET', `/${SLUG}/${doc.id}/downloads`, { as: 'viewer' })).json()) as any).downloads
+    expect(await list()).toEqual({ default: { percent: null, status: 'processing', url: null } })
+    ctx.fake.setMp4Support(assetId, 'capped-1080p', 'ready')
+    expect(await list()).toMatchObject({ default: { status: 'ready', url: expect.stringMatching(/\/capped-1080p\.mp4$/) } })
+    // Synced from the provider data: playback offers the legacy file.
+    await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
+    const { urls } = await playback(doc.id)
+    expect(urls.downloadMp4).toMatch(/\/capped-1080p\.mp4$/)
+
+    for (const res of [
+      await ctx.api('POST', `/${SLUG}/${doc.id}/downloads`, { as: 'editor', body: { type: 'audio' } }),
+      await ctx.api('DELETE', `/${SLUG}/${doc.id}/downloads/default`, { as: 'editor' }),
+    ]) {
+      expect(res.status).toBe(409)
+      expect(JSON.stringify(await res.json())).toMatch(/deprecated `mp4_support`.*mp4_support.*none/)
+    }
+    expect(ctx.fake.assets.get(assetId)).toMatchObject({ mp4_support: 'capped-1080p', static_renditions: { status: 'ready' } })
+  })
 })
 
 describe('adopting an existing environment', () => {

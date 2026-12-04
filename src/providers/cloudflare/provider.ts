@@ -313,7 +313,10 @@ export class CloudflareStreamProvider implements VideoProvider {
     if (patch.allowedOrigins !== undefined) {
       settings.allowedOrigins = patch.allowedOrigins
     }
-    if (patch.thumbnailTime !== undefined) {
+    if (patch.thumbnailTime === null) {
+      // Cleared: Cloudflare's default poster is the first frame (`thumbnailTimestampPct` 0).
+      settings.thumbnailTimestampPct = 0
+    } else if (patch.thumbnailTime !== undefined) {
       // Cloudflare stores the poster position as a fraction of the duration.
       let duration = context.duration
       if (!duration || duration <= 0) {

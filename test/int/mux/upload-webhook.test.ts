@@ -174,6 +174,39 @@ describe('server uploads and imports', () => {
     expect(ctx.fake.uploads.get(asset.upload_id!)).toMatchObject({ cors_origin: '*', received: 1234 })
   })
 
+  describe('failed chunks', () => {
+    const client = () => ctx.provider.client as unknown as { retryBaseDelayMs: number }
+    let delay: number
+    let chunkSize: number
+    beforeAll(() => {
+      delay = client().retryBaseDelayMs
+      chunkSize = ctx.provider.options.upload.chunkSize
+      client().retryBaseDelayMs = 1
+      ;(ctx.provider.options.upload as { chunkSize: number }).chunkSize = 256 * 1024
+    })
+    afterAll(() => {
+      client().retryBaseDelayMs = delay
+      ;(ctx.provider.options.upload as { chunkSize: number }).chunkSize = chunkSize
+    })
+
+    it('resends a chunk after a dropped connection or a 5xx, and the upload completes', async () => {
+      const before = ctx.fake.requests.length
+      ctx.fake.failUploadRequests('disconnect', 503)
+      const doc = await getVideo(ctx.payload).uploadFile({ file: new Uint8Array(600 * 1024), filename: 'flaky.mp4' })
+      const asset = ctx.fake.assets.get(doc.assetId!)!
+      expect(ctx.fake.uploads.get(asset.upload_id!)).toMatchObject({ received: 600 * 1024, status: 'asset_created' })
+      // 3 chunks, the first one sent three times.
+      expect(ctx.fake.requests.slice(before).filter((r) => r.method === 'PUT' && r.path.startsWith('/upload/'))).toHaveLength(5)
+    })
+
+    it('gives up after a few attempts with a clear error', async () => {
+      ctx.fake.failUploadRequests(502, 502, 502, 502)
+      await expect(getVideo(ctx.payload).uploadFile({ file: new Uint8Array(1234), filename: 'down.mp4' })).rejects.toThrow(
+        /Mux upload failed \(HTTP 502\) sending the file \(1234 bytes\) after 4 attempts/,
+      )
+    })
+  })
+
   it("imports from a URL with the provider's playback policy (signedPlayback setting)", async () => {
     const options = ctx.provider.options as { signedPlayback?: boolean }
     options.signedPlayback = true

@@ -58,6 +58,9 @@ export type MuxStaticRendition = {
   type?: 'advanced' | 'standard'
 }
 
+/** The deprecated `mp4_support` setting. */
+export type MuxMp4Support = 'audio-only' | 'audio-only,capped-1080p' | 'capped-1080p' | 'none' | 'standard'
+
 export type MuxAssetMeta = {
   creator_id?: string
   external_id?: string
@@ -80,11 +83,18 @@ export type MuxAsset = {
   max_resolution_tier?: '1080p' | '1440p' | '2160p'
   max_stored_resolution?: 'Audio only' | 'FHD' | 'HD' | 'SD' | 'UHD'
   meta?: MuxAssetMeta
+  /**
+   * Deprecated way of creating MP4s, still found on older assets. Mux doesn't allow mixing it with
+   * the static renditions API: such assets report one aggregate `static_renditions.status`, and their
+   * files have no `id` or `status`.
+   */
+  mp4_support?: MuxMp4Support
   passthrough?: string
   playback_ids?: MuxPlaybackId[]
   progress?: MuxAssetProgress
   resolution_tier?: '1080p' | '1440p' | '2160p' | '720p' | 'audio-only'
-  static_renditions?: { files?: MuxStaticRendition[]; status?: string }
+  /** `status` is the aggregate state of `mp4_support` renditions only (not of the static renditions API). */
+  static_renditions?: { files?: MuxStaticRendition[]; status?: 'disabled' | 'errored' | 'preparing' | 'ready' }
   status: MuxAssetStatus
   test?: boolean
   thumbnail_time?: number

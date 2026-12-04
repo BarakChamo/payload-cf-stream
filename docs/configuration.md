@@ -134,7 +134,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `playback.iframe` / `playback.thumbnail` | (none) | Default iframe player and thumbnail options |
 | `fetch` | global `fetch` | Custom fetch (tests) |
 
-Cloudflare stores the poster position as a fraction of the duration. The plugin's `thumbnailTime` is in seconds, so a poster time chosen before the duration is known is applied as soon as the video is ready.
+Cloudflare stores the poster position as a fraction of the duration. The plugin's `thumbnailTime` is in seconds, so a poster time chosen before the duration is known is applied as soon as the video is ready. Clearing the poster time sets it back to `0`, Cloudflare's default (the first frame).
 
 ## `muxVideo()`
 

@@ -4,6 +4,7 @@ import type { MuxAsset } from '../../../src/providers/mux/types.js'
 
 import {
   currentPlaybackId,
+  findStaticRendition,
   isSignedAsset,
   MUX_ASSET_STATUS_MAP,
   MUX_UPLOAD_STATUS_MAP,
@@ -12,6 +13,7 @@ import {
   muxDownloadsToNeutral,
   muxTracksToCaptions,
   muxUploadError,
+  usesLegacyMp4Support,
 } from '../../../src/providers/mux/mapping.js'
 import { MUX_ASSET_STATUSES, MUX_UPLOAD_STATUSES } from '../../../src/providers/mux/types.js'
 
@@ -142,5 +144,52 @@ describe('captions and downloads', () => {
       default: { percent: null, status: 'error', url: null },
     })
     expect(muxDownloadsToNeutral(asset())).toEqual({})
+  })
+})
+
+describe('assets on the deprecated mp4_support', () => {
+  const url = (file: string) => `https://stream/p/${file}`
+
+  it('detects them (mp4_support set to anything but none)', () => {
+    expect(usesLegacyMp4Support(asset())).toBe(false)
+    expect(usesLegacyMp4Support(asset({ mp4_support: 'none' }))).toBe(false)
+    expect(usesLegacyMp4Support(asset({ mp4_support: 'capped-1080p' }))).toBe(true)
+  })
+
+  it('reads the files from the aggregate static_renditions.status (files have no status or id)', () => {
+    const ready = asset({
+      mp4_support: 'audio-only,capped-1080p',
+      static_renditions: { files: [{ ext: 'm4a', name: 'audio.m4a' }, { ext: 'mp4', name: 'capped-1080p.mp4' }], status: 'ready' },
+    })
+    expect(muxDownloadsToNeutral(ready, url)).toEqual({
+      audio: { percent: 100, status: 'ready', url: 'https://stream/p/audio.m4a' },
+      default: { percent: 100, status: 'ready', url: 'https://stream/p/capped-1080p.mp4' },
+    })
+    expect(findStaticRendition(ready, 'default')?.name).toBe('capped-1080p.mp4')
+  })
+
+  it('picks the best of the standard files', () => {
+    const standard = asset({
+      mp4_support: 'standard',
+      static_renditions: { files: [{ name: 'low.mp4' }, { name: 'medium.mp4' }, { name: 'high.mp4' }], status: 'ready' },
+    })
+    expect(muxDownloadsToNeutral(standard, url)).toEqual({ default: { percent: 100, status: 'ready', url: 'https://stream/p/high.mp4' } })
+    const small = asset({ mp4_support: 'standard', static_renditions: { files: [{ name: 'low.mp4' }], status: 'ready' } })
+    expect(findStaticRendition(small, 'default')?.name).toBe('low.mp4')
+  })
+
+  it('shows the requested files as processing or failed before Mux lists them, and nothing when disabled', () => {
+    expect(muxDownloadsToNeutral(asset({ mp4_support: 'audio-only,capped-1080p', static_renditions: { status: 'preparing' } }))).toEqual({
+      audio: { percent: null, status: 'processing', url: null },
+      default: { percent: null, status: 'processing', url: null },
+    })
+    expect(muxDownloadsToNeutral(asset({ mp4_support: 'capped-1080p' }))).toEqual({ default: { percent: null, status: 'processing', url: null } })
+    expect(muxDownloadsToNeutral(asset({ mp4_support: 'audio-only', static_renditions: { status: 'errored' } }))).toEqual({
+      audio: { percent: null, status: 'error', url: null },
+    })
+    expect(muxDownloadsToNeutral(asset({ mp4_support: 'capped-1080p', static_renditions: { status: 'disabled' } }))).toEqual({})
+    // Ready without an audio file (a video without sound): only what Mux lists.
+    const silent = asset({ mp4_support: 'audio-only,capped-1080p', static_renditions: { files: [{ name: 'capped-1080p.mp4' }], status: 'ready' } })
+    expect(muxDownloadsToNeutral(silent, url)).toEqual({ default: { percent: 100, status: 'ready', url: 'https://stream/p/capped-1080p.mp4' } })
   })
 })
