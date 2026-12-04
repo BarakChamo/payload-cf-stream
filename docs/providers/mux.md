@@ -95,6 +95,7 @@ The first five are the names Mux's own SDKs read.
 | DASH | no | `source.dash` is not set |
 | Webhooks | yes | `Mux-Signature` HMAC, deduplicated by event id |
 | Adopt an existing environment | yes | cursor-paginated `GET /video/v1/assets`; `creator` matches `meta.creator_id` |
+| Viewing stats | yes | Mux Data: views, playing time, unique viewers, countries, retention; by day or hour; 100 days. Needs a token with **Mux Data** read access and a Mux Data SDK in the player ([below](#viewing-stats)) |
 
 The plugin's capability object is exported as `MUX_CAPABILITIES`.
 
@@ -160,6 +161,26 @@ Assets created by an older integration (for example ones brought in with `adoptE
 
 `videoIframeSrc()` maps the player options to [player.mux.com](https://player.mux.com/reference.md) parameters: `autoplay`, `muted` (always with autoplay), `loop`, `controls=false`, `start-time` (seconds), `preload` and `poster`. player.mux.com has no parameter for a default caption track, so `defaultTextTrack` is ignored. player.mux.com plays embeds with Video.js; `?player=mux-player` keeps the older Mux Player.
 
+## Viewing stats
+
+`stats()` and `GET /api/videos/:id/stats` ([Viewing stats](../stats.md)) read [Mux Data](https://www.mux.com/docs/guides/data):
+
+| Metric | From | Notes |
+| --- | --- | --- |
+| `views` | `views` (timeseries) | views *started* in each bucket (Mux counts engagement by view start) |
+| `watchTimeSeconds` | `playing_time` (timeseries, sum) | Mux's *Playing Time*: time the video was actually playing, without startup, rebuffering, seeking or pauses. Mux reports milliseconds; the plugin converts to seconds |
+| `uniqueViewers` | `unique_viewers` (overall) | distinct Mux Data viewer ids (one per browser or device unless your player sets `viewer_user_id`); totals only, since unique viewers don't add up across buckets |
+| `countries` | `views` broken down by `country` | views and playing time (`total_playing_time`) per country, most viewed first |
+| `retention` | the [engagement heatmap](https://www.mux.com/docs/guides/engagement-hotspots-and-heatmaps) (beta) | Mux's engagement per evenly spaced slice of the video (10 to 1000 slices); left out when Mux has none (too few completed views, or the beta isn't available) |
+
+Library totals are the same metrics without the asset filter, and without retention. A video's stats take five `GET /data/v1/…` requests, two at a time (Mux allows about 5 requests a second; `429`s are retried), and are cached for `stats.cacheSeconds`.
+
+**History:** Mux Data keeps 100 days; longer ranges are shortened (`clamped: true`). Mux snaps ranges to its buckets, so ranges are whole UTC days or hours.
+
+**Views only exist when the player reports them.** Mux Data counts what a [Mux Data SDK](https://www.mux.com/docs/guides/track-your-video-performance) in the player sends, not what Mux delivers. [Mux Player](https://www.mux.com/docs/guides/mux-player-web) and the player.mux.com iframe the plugin embeds have it built in (`disable-mux-data` turns it off). If you play the HLS URL with hls.js, Video.js or a native player, add [`mux-embed`](https://www.mux.com/docs/guides/monitor-hls-js) (or the SDK for your player) with your environment key, or those plays are not counted. Retention needs a recent SDK version ([the list](https://www.mux.com/docs/guides/engagement-hotspots-and-heatmaps#sdk-version-requirements)).
+
+**Token permission:** the access token needs **Mux Data** read access as well as Mux Video. Mux can't add permissions to an existing token: create a new one in *Settings → Access Tokens* with both, and replace `MUX_TOKEN_ID` and `MUX_TOKEN_SECRET`. Without it, Mux answers `401`/`403` and the stats endpoint answers `502` with a message saying so.
+
 ## Limits
 
 - Rate limits: `POST` requests about 1 per second sustained (burst 20), other requests about 5 per second (burst 100). The client retries `429` (and `5xx` on idempotent requests) with exponential backoff, honouring `Retry-After`, up to three times. Server uploads (`uploadFile()`) retry each chunk the same way on network errors, `429` and `5xx`, resending the same byte range (the upload URL is resumable); a chunk that still fails ends the upload with a `MuxError` naming the bytes.
@@ -178,6 +199,8 @@ The integration was built from Mux's documentation and OpenAPI spec (read on 202
 - Posters and storyboards (2026-12-04, `test/live/posters.test.ts`): `animated.webp` clips by start and end, frames by `time`, `storyboard.vtt` with sprite tiles, and a `poster` parameter on the player URL.
 - Webhooks (2026-12-04, `test/live/webhook-delivery-mux.test.ts`): a webhook registered in the dashboard, verified with its signing secret (`Mux-Signature`), moved a direct upload to `ready` through `video.upload.asset_created` and `video.asset.ready` alone, about 10 seconds after the upload.
 
+- Viewing stats (2026-12-04, read-only `GET /data/v1/…` calls with the library's token, last 30 and 100 days): the token had Mux Data access; `overall` answers `{ data: { value, total_views, total_playing_time, total_watch_time, global_value }, meta: { granularity, aggregation: 'view_start' }, timeframe }`, `timeseries` rows are `[ISO time, value, views]` with `null` for empty buckets, `breakdown` is a list of rows (`field`, `views`, `value`, `total_playing_time`, …), and the heatmap is `data.heatmap` (all zeros for an asset without views). Mux extends the end of a timeframe to the end of its bucket (so the plugin passes the second before `to`), and refuses timeframes older than 100 days (`invalid_timeframe`). The environment had no views, so the numbers were all zero.
+
 Still unverified (the suite doesn't reach them):
 
 | Item | What the plugin assumes | How the fake models it |
@@ -191,4 +214,6 @@ Still unverified (the suite doesn't reach them):
 | Captions by URL | Mux fetches *our signed caption-source URL* soon after `POST …/tracks` (the live test used a public file, since it needs a public `serverURL`) | doesn't fetch; records the URL (`trackSources`) and marks the track ready after a delay |
 | Webhook timestamps | rejected when more than `toleranceSeconds` in the past *or* future (Mux's SDK checks only the past) | signs with the current time |
 | Upload `cors_origin` | the browser's `Origin` header is the right value | stored, not enforced |
+| Stats with real views | `playing_time` sums are milliseconds (as `total_playing_time` and the subview `playing_time` unit), and `views` timeseries values are view counts; the heatmap's values are 0–1 (values above 1 are scaled to the peak) | `FAKE_MUX_DATA`: one view an hour per asset, 30 s each, US/US/GB; a 10-point heatmap |
+| Stats without Mux Data permission | Mux answers `401` or `403` | `setDataAccess(false)`: `403` |
 | Generated captions for `auto` | Mux picks the language; the track then has a real `language_code` | uses the audio track's language |

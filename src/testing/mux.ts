@@ -76,6 +76,22 @@ const newId = () => randomBytes(18).toString('base64url').replace(/[-_]/g, 'x')
 const placeholderSvg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#433"/><polygon points="65,30 65,60 95,45" fill="#fff"/></svg>'
 
+const HOUR_SECONDS = 3600
+
+/**
+ * The fake's Mux Data audience, per asset: one view starting every hour, alternating between countries
+ * (US, US, GB), each playing for 30 seconds, and one unique viewer per UTC day with views. Library
+ * metrics add up every asset the fake holds; an unknown asset has no views (as at Mux).
+ */
+export const FAKE_MUX_DATA = {
+  countries: ['US', 'US', 'GB'],
+  playingTimeMsPerView: 30_000,
+  viewsPerHour: 1,
+} as const
+
+/** Mux's ISO bucket start: no milliseconds. */
+const muxIso = (seconds: number) => new Date(seconds * 1000).toISOString().replace('.000Z', 'Z')
+
 const RENDITION_FILES: Partial<Record<MuxStaticRenditionResolution, NonNullable<MuxStaticRendition['name']>>> = {
   'audio-only': 'audio.m4a',
   highest: 'highest.mp4',
@@ -133,6 +149,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
   private readonly options: { autoProcess: boolean; enforceChunkMultiple: boolean; hlsFixtureDir?: string; port: number; processingDelayMs: number; publicUrl?: string }
   private server: null | Server = null
   private readonly timers = new Set<NodeJS.Timeout>()
+  private dataAccess = true
   private uploadFailures: ('disconnect' | number)[] = []
 
   constructor(options: FakeMuxOptions = {}) {
@@ -208,6 +225,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
     this.webhook = null
     this.keys.clear()
     this.uploadFailures = []
+    this.dataAccess = true
   }
 
   // ---------------------------------------------------------------------------
@@ -314,6 +332,14 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
    */
   failUploadRequests(...failures: ('disconnect' | number)[]): void {
     this.uploadFailures = [...failures]
+  }
+
+  /**
+   * `false`: the token has no Mux Data permission, so Data API requests (`/data/v1/…`) answer 403, as Mux
+   * does for a token created without it.
+   */
+  setDataAccess(enabled: boolean): void {
+    this.dataAccess = enabled
   }
 
   setStatus(assetId: string, status: VideoStatus, error?: { code: string; message: string }): void {
@@ -695,6 +721,101 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
     res.end()
   }
 
+  /** The Mux Data endpoints the provider reads stats from, with `FAKE_MUX_DATA`'s audience. */
+  private routeData(url: URL, req: IncomingMessage, res: ServerResponse): void {
+    if (req.headers.authorization !== `Basic ${Buffer.from(`${this.tokenId}:${this.tokenSecret}`).toString('base64')}`) {
+      return json(res, 401, muxError('unauthorized', 'Unauthorized request'))
+    }
+    if (!this.dataAccess) {
+      return json(res, 403, muxError('forbidden', 'This access token does not have permission to access this resource'))
+    }
+    const frame = url.searchParams.getAll('timeframe[]').map(Number)
+    if (frame.length !== 2 || frame.some((n) => !Number.isInteger(n)) || frame[0]! > frame[1]!) {
+      return json(res, 400, muxError('bad_request', 'Invalid timeframe value provided'))
+    }
+    const assetFilter = url.searchParams
+      .getAll('filters[]')
+      .map((f) => /^asset_id:(.+)$/.exec(f)?.[1])
+      .find(Boolean)
+    const assets = assetFilter ? (this.assets.has(assetFilter) ? 1 : 0) : this.assets.size
+    const groupBy = url.searchParams.get('group_by')
+    const unit = groupBy === 'hour' ? HOUR_SECONDS : 86_400
+    // Like Mux: the timeframe is snapped to whole buckets, the end extended to the end of its bucket.
+    const start = Math.floor(frame[0]! / unit) * unit
+    const end = Math.floor(frame[1]! / unit) * unit + unit - 1
+    const hours = (from: number, to: number) => {
+      const out: number[] = []
+      for (let h = Math.ceil(from / HOUR_SECONDS) * HOUR_SECONDS; h <= to; h += HOUR_SECONDS) {
+        out.push(h)
+      }
+      return out
+    }
+    const envelope = (data: unknown, rows: null | number) =>
+      json(res, 200, { data, meta: { aggregation: 'view_start', granularity: groupBy ?? 'day' }, timeframe: [start, end], total_row_count: rows })
+    const viewsIn = (from: number, to: number) => hours(from, to).length * FAKE_MUX_DATA.viewsPerHour * assets
+
+    const heatmap = /^\/data\/v1\/engagement\/assets\/([^/]+)\/heatmap$/.exec(url.pathname)
+    if (heatmap) {
+      const known = this.assets.has(decodeURIComponent(heatmap[1]!))
+      // Engagement falls from everyone at the start to 60% at the end; an asset without views is all zeros.
+      return envelope({ asset_id: decodeURIComponent(heatmap[1]!), heatmap: Array.from({ length: known ? 10 : 100 }, (_v, i) => (known ? 1 - i * (0.4 / 9) : 0)) }, null)
+    }
+    const metric = /^\/data\/v1\/metrics\/([a-z_]+)\/(overall|timeseries|breakdown)$/.exec(url.pathname)
+    if (!metric || !['playing_time', 'unique_viewers', 'views'].includes(metric[1]!)) {
+      return json(res, 404, muxError('not_found', 'Not Found'))
+    }
+    const [, id, view] = metric
+    const value = (from: number, to: number) => {
+      const views = viewsIn(from, to)
+      if (id === 'unique_viewers') {
+        const days = new Set(hours(from, to).map((h) => Math.floor(h / 86_400)))
+        return views ? days.size * assets : 0
+      }
+      return id === 'playing_time' ? views * FAKE_MUX_DATA.playingTimeMsPerView : views
+    }
+    if (view === 'overall') {
+      const views = viewsIn(start, end)
+      return envelope(
+        {
+          global_value: null,
+          total_playing_time: views ? views * FAKE_MUX_DATA.playingTimeMsPerView : null,
+          total_views: views,
+          total_watch_time: views ? views * FAKE_MUX_DATA.playingTimeMsPerView : null,
+          value: value(start, end),
+        },
+        null,
+      )
+    }
+    if (view === 'timeseries') {
+      if (groupBy !== 'day' && groupBy !== 'hour') {
+        return json(res, 400, muxError('bad_request', 'group_by must be set'))
+      }
+      const rows: (null | number | string)[][] = []
+      for (let t = start; t <= end; t += unit) {
+        const views = viewsIn(t, t + unit - 1)
+        rows.push([muxIso(t), views ? value(t, t + unit - 1) : null, views || null])
+      }
+      return envelope(rows, rows.length)
+    }
+    if (groupBy !== 'country') {
+      return json(res, 400, muxError('bad_request', 'The fake breaks down by country only'))
+    }
+    const byCountry = new Map<string, number>()
+    for (const h of hours(start, end)) {
+      const country = FAKE_MUX_DATA.countries[(h / HOUR_SECONDS) % FAKE_MUX_DATA.countries.length]!
+      byCountry.set(country, (byCountry.get(country) ?? 0) + FAKE_MUX_DATA.viewsPerHour * assets)
+    }
+    const rows = [...byCountry]
+      .filter(([, views]) => views > 0)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, Number(url.searchParams.get('limit') ?? 25))
+      .map(([field, views]) => {
+        const ms = views * FAKE_MUX_DATA.playingTimeMsPerView
+        return { field, negative_impact: 0, total_playing_time: ms, total_watch_time: ms, value: id === 'playing_time' ? ms : views, views }
+      })
+    return envelope(rows, rows.length)
+  }
+
   private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', this.baseUrl || 'http://127.0.0.1')
     const method = (req.method ?? 'GET').toUpperCase()
@@ -737,6 +858,9 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
     }
 
     // ---- API ----
+    if (url.pathname.startsWith('/data/v1/')) {
+      return this.routeData(url, req, res)
+    }
     if (!url.pathname.startsWith('/video/v1/') && !url.pathname.startsWith('/system/v1/')) {
       return json(res, 404, muxError('not_found', 'Not Found'))
     }

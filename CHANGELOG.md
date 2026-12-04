@@ -5,6 +5,7 @@
 ### Added
 
 - **Viewing stats** (server API and REST; no admin UI yet). `getVideo(payload).stats(id, { range })` and `GET /:id/stats` return a video's views, watch time, unique viewers, countries and retention from its provider, in one shape for every provider, with `definitions` saying what each provider's numbers mean. `libraryStats()` and `GET /stats/library` return library totals. Results are cached for `stats.cacheSeconds` (default 15 minutes). Access: `access.stats`, by default update access to the video. Custom providers implement `capabilities.stats` and `stats.video()`. See [Viewing stats](./docs/stats.md).
+- **Mux:** viewing stats from Mux Data: views, playing time, unique viewers, countries and retention (the engagement heatmap, beta), by day or hour, 100 days back, for a video or the library. Needs an access token with **Mux Data** read access (a new token: permissions can't be added to an existing one) and a Mux Data SDK in the player (built into Mux Player; `mux-embed` for hls.js). The fake Mux serves the Data API (`FAKE_MUX_DATA`, `setDataAccess(false)`). See [the Mux guide](./docs/providers/mux.md#viewing-stats).
 
 ### Fixed
 

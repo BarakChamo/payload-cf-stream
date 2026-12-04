@@ -52,10 +52,10 @@ A metric the provider doesn't report is left out, never reported as `0`.
 | | Cloudflare Stream | Mux | Bunny Stream |
 | --- | --- | --- | --- |
 | Views | ✘ | ✔ | ✔ |
-| Watch time | ✔ minutes delivered by the CDN (sampled) | ✔ playing time | ✔ |
+| Watch time | ✔ minutes delivered by the CDN (sampled) | ✔ playing time (excludes startup, rebuffering, seeking) | ✔ |
 | Unique viewers | ✘ | ✔ | ✘ |
 | Countries | ✔ | ✔ | ✔ |
-| Retention | ✘ | ✔ (Mux's engagement heatmap) | ✔ (Bunny's heatmap) |
+| Retention | ✘ | ✔ (Mux's engagement heatmap, beta) | ✔ (Bunny's heatmap) |
 | By hour | ✔ | ✔ | ✔ |
 | History | 92 days | 100 days | 1 year |
 | Library totals | ✔ | ✔ | ✔ |

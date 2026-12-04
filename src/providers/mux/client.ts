@@ -3,8 +3,12 @@ import type {
   MuxCreateAssetRequest,
   MuxCreateTrackRequest,
   MuxCreateUploadRequest,
+  MuxEngagementHeatmap,
   MuxListAssetsQuery,
   MuxListAssetsResponse,
+  MuxMetricBreakdown,
+  MuxMetricOverall,
+  MuxMetricTimeseries,
   MuxPlaybackId,
   MuxPlaybackPolicy,
   MuxSigningKey,
@@ -59,7 +63,18 @@ export class MuxError extends ProviderError {
 type RequestOptions = {
   json?: unknown
   method?: string
-  query?: Record<string, number | string | undefined>
+  /** Arrays repeat the parameter (`timeframe[]=…&timeframe[]=…`). */
+  query?: Record<string, (number | string)[] | number | string | undefined>
+}
+
+/** Query of a Mux Data request. `timeframe` is a pair of epoch seconds, both ends inclusive. */
+export type MuxDataQuery = {
+  filters?: string[]
+  group_by?: string
+  limit?: number
+  order_by?: string
+  order_direction?: 'asc' | 'desc'
+  timeframe: [number, number]
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -111,7 +126,11 @@ export class MuxClient {
   async requestRaw<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const url = new URL(`${this.apiBaseUrl}${path}`)
     for (const [key, value] of Object.entries(options.query ?? {})) {
-      if (value !== undefined) {
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          url.searchParams.append(key, String(item))
+        }
+      } else if (value !== undefined) {
         url.searchParams.set(key, String(value))
       }
     }
@@ -339,5 +358,22 @@ export class MuxClient {
 
   async deleteSigningKey(id: string): Promise<void> {
     await this.request(`/system/v1/signing-keys/${enc(id)}`, { method: 'DELETE' })
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mux Data (needs an access token with Mux Data read permission)
+  // ---------------------------------------------------------------------------
+
+  /** A Data metric (`views`, `playing_time`, `unique_viewers`, …) over a timeframe: overall, as a timeseries, or broken down. */
+  dataMetric(metric: string, view: 'overall', query: MuxDataQuery): Promise<MuxMetricOverall>
+  dataMetric(metric: string, view: 'timeseries', query: MuxDataQuery): Promise<MuxMetricTimeseries>
+  dataMetric(metric: string, view: 'breakdown', query: MuxDataQuery): Promise<MuxMetricBreakdown>
+  dataMetric(metric: string, view: 'breakdown' | 'overall' | 'timeseries', { filters, timeframe, ...query }: MuxDataQuery): Promise<unknown> {
+    return this.requestRaw(`/data/v1/metrics/${enc(metric)}/${view}`, { query: { ...query, 'filters[]': filters, 'timeframe[]': timeframe } })
+  }
+
+  /** An asset's engagement heatmap (beta). */
+  engagementHeatmap(assetId: string, timeframe: [number, number]): Promise<MuxEngagementHeatmap> {
+    return this.requestRaw(`/data/v1/engagement/assets/${enc(assetId)}/heatmap`, { query: { 'timeframe[]': timeframe } })
   }
 }
