@@ -43,6 +43,15 @@ describe('validateProvider', () => {
     )
   })
 
+  it('checks stats against the implementation, including library stats', () => {
+    expect(() => validateProvider(new StubProvider({ stats: true }))).not.toThrow()
+    const caps = { granularities: ['day'], historyDays: 30, library: true, metrics: ['views'] }
+    expect(() => validateProvider(withCaps({ stats: caps } as never))).toThrow(/declares the stats.*does not implement/)
+    const videoOnly = { stats: { video: async () => ({}) as never } }
+    expect(() => validateProvider(withCaps({ stats: caps } as never, videoOnly))).toThrow(/stats.library/)
+    expect(() => validateProvider(withCaps({ stats: { ...caps, library: false } } as never, videoOnly))).not.toThrow()
+  })
+
   it('accepts library-managed downloads without per-video methods', () => {
     expect(() => validateProvider(withCaps({ downloads: { managed: 'library', types: ['default'] } }))).not.toThrow()
   })

@@ -1,10 +1,12 @@
 import type { Endpoint, PayloadHandler, PayloadRequest } from 'payload'
 
 import type { DownloadType } from '../core/provider.js'
+import type { StatsGranularity, StatsRangeName } from '../core/stats.js'
 import type { VideoService } from '../service.js'
 import type { VideoDoc } from '../types.js'
 
 import { isProviderError } from '../core/errors.js'
+import { STATS_RANGES } from '../core/stats.js'
 import { hasCollectionAccess, resolveCollectionAccess } from '../utils/access.js'
 import { errorResponse, jsonResponse, readJsonBody, readRawBody, routeParam, searchParam } from '../utils/request.js'
 
@@ -78,7 +80,7 @@ const authorize = async (
   service: VideoService,
   req: PayloadRequest,
   operation: 'read' | 'update',
-  extra?: 'manage' | 'playback' | 'upload',
+  extra?: 'manage' | 'playback' | 'stats' | 'upload',
 ): Promise<VideoDoc> => {
   const id = requireId(req)
   const slug = service.collectionSlug
@@ -332,6 +334,53 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     path: '/:id/playback',
   }
 
+  const statsOptions = (req: PayloadRequest) => {
+    const range = searchParam(req, 'range')
+    const granularity = searchParam(req, 'granularity')
+    if (range && !(range in STATS_RANGES)) {
+      throw new HttpError(400, `\`range\` must be one of ${Object.keys(STATS_RANGES).join(', ')}`)
+    }
+    if (granularity && granularity !== 'day' && granularity !== 'hour') {
+      throw new HttpError(400, '`granularity` must be `day` or `hour`')
+    }
+    return {
+      from: searchParam(req, 'from') || undefined,
+      granularity: (granularity || undefined) as StatsGranularity | undefined,
+      range: (range || undefined) as StatsRangeName | undefined,
+      refresh: parseBoolean(searchParam(req, 'refresh')),
+      to: searchParam(req, 'to') || undefined,
+    }
+  }
+  const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
+
+  /** One video's viewing stats. Needs `access.stats`, or else update access to the video. */
+  const videoStats: Endpoint = {
+    handler: handle(async (req) => {
+      const custom = service.options.access.stats
+      const doc = await authorize(service, req, custom ? 'read' : 'update', custom ? 'stats' : undefined)
+      requireUploaded(doc)
+      return jsonResponse(await service.stats(doc, statsOptions(req), req), noStore)
+    }),
+    method: 'get',
+    path: '/:id/stats',
+  }
+
+  /** A provider's library-wide stats (`?provider=`). Needs `access.stats`, or else unrestricted update access. */
+  const libraryStats: Endpoint = {
+    handler: handle(async (req) => {
+      const custom = service.options.access.stats
+      const allowed = custom
+        ? await service.checkExtraAccess(custom, req)
+        : (await resolveCollectionAccess({ collectionSlug: slug, operation: 'update', req })) === true
+      if (!allowed) {
+        throw new HttpError(req.user ? 403 : 401, 'You are not allowed to perform this action.')
+      }
+      return jsonResponse(await service.libraryStats({ ...statsOptions(req), provider: searchParam(req, 'provider') || undefined }, req), noStore)
+    }),
+    method: 'get',
+    path: '/stats/library',
+  }
+
   const sync: Endpoint = {
     handler: handle(async (req) => {
       const doc = await authorize(service, req, 'update', 'manage')
@@ -497,11 +546,13 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     syncPending,
     webhook,
     webhookStatus,
+    libraryStats,
     storyboard,
     captionSource,
     ...providerEndpoints,
     playback,
     posterChoices,
+    videoStats,
     sync,
     listCaptions,
     uploadCaption,

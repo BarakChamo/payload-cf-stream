@@ -7,6 +7,8 @@
  */
 import type { PayloadRequest } from 'payload'
 
+import type { ProviderStats, StatsCapability } from './stats.js'
+
 import type { VideoStatus } from './status.js'
 
 /** Identifies a provider asset. Mux knows only the upload id until the file has arrived. */
@@ -324,6 +326,8 @@ export type ProviderCapabilities = {
    * the plugin serves a WebVTT track of `frameUrl()` frames, or `storyboardVtt()`'s. Default: none.
    */
   storyboard?: 'generated' | 'native' | false
+  /** Viewing stats (`stats`): which metrics, how far back, and whether library totals exist. Default: none. */
+  stats?: StatsCapability
   /** Protocols `createDirectUpload` may return. */
   uploadProtocols: readonly UploadProtocol[]
   /** The provider can send signed webhooks (configured separately, see `webhook`). */
@@ -407,6 +411,8 @@ export interface VideoProvider {
   frameUrl?(thumbnailUrl: string, seconds: number, size?: { height?: number; width?: number }): string
   /** The generated storyboard's WebVTT (e.g. over sprites), given the signed playback `thumbnail`. */
   storyboardVtt?(asset: StoredAsset, thumbnailUrl: string): null | string
+  /** Viewing stats. Present exactly when `capabilities.stats` is set. */
+  readonly stats?: ProviderStats
   /** Generated thumbnails editors can choose as the poster (`posterFrame: 'choices'`), in order. */
   posterChoices?(asset: StoredAsset): string[]
   /** Uploads a file from the server. Present when `capabilities.serverUpload`. */

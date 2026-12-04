@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Viewing stats** (server API and REST; no admin UI yet). `getVideo(payload).stats(id, { range })` and `GET /:id/stats` return a video's views, watch time, unique viewers, countries and retention from its provider, in one shape for every provider, with `definitions` saying what each provider's numbers mean. `libraryStats()` and `GET /stats/library` return library totals. Results are cached for `stats.cacheSeconds` (default 15 minutes). Access: `access.stats`, by default update access to the video. Custom providers implement `capabilities.stats` and `stats.video()`. See [Viewing stats](./docs/stats.md).
+
 ### Fixed
 
 - **Cloudflare:** browser uploads send the file named after the video's title (new optional `fileName` on `post` uploads), because Cloudflare renames videos after the uploaded file. The Cloudflare dashboard now shows the title, as it already did for server uploads.

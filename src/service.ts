@@ -25,9 +25,12 @@ import type {
   VideoPlayback,
 } from './types.js'
 
+import type { StatsCapability, StatsOptions, StatsQuery, VideoStats, VideoStatsResult } from './core/stats.js'
+
 import { posterCapabilities } from './core/provider.js'
 import { ProviderRegistry } from './core/registry.js'
 import { buildStoryboardVtt } from './core/storyboard.js'
+import { resolveStatsQuery } from './core/stats.js'
 import { SETTLED_STATUSES } from './core/status.js'
 import { createLocalRequest } from './utils/localReq.js'
 
@@ -44,6 +47,9 @@ type DocData = Partial<Omit<VideoDoc, 'id'>>
 const WEBHOOK_DEDUPE_SIZE = 1000
 
 const WEBHOOK_STATUS_KV_PREFIX = 'payload-video-streaming:webhook:'
+/** KV key prefix of cached viewing stats. */
+const STATS_KV_PREFIX = 'payload-video-streaming:stats:'
+type CachedStats = { clamped: boolean; fetchedAt: string; stats: VideoStats }
 
 /** Height of generated storyboard thumbnails, in pixels. */
 const STORYBOARD_HEIGHT = 90
@@ -1217,6 +1223,61 @@ export class VideoService {
   // ---------------------------------------------------------------------------
   // Access helpers
   // ---------------------------------------------------------------------------
+
+  /**
+   * Viewing stats of a video, from its provider: a named range (`7d`, `30d`, `90d`; default `30d`) or
+   * `from`/`to`, by day or hour. Results are cached for `stats.cacheSeconds`. Metrics the provider
+   * doesn't report are absent, and `definitions` says what the numbers mean.
+   */
+  async stats(docOrId: number | string | VideoDoc, options: StatsOptions = {}, reqArg?: PayloadRequest): Promise<VideoStatsResult> {
+    const req = await this.resolveReq(reqArg)
+    const doc = typeof docOrId === 'object' ? docOrId : await this.findDoc(docOrId, req)
+    if (!doc.assetId) {
+      throw httpError(409, 'This video has not been uploaded yet')
+    }
+    const provider = this.providerFor(doc)
+    const ref = { assetId: doc.assetId, playbackId: doc.playbackId }
+    return this.cachedStats(provider, doc.assetId, options, req, (query) => provider.stats!.video(ref, query))
+  }
+
+  /** Library-wide viewing stats of a provider (default: the default provider). See `stats()`. */
+  async libraryStats(options: { provider?: string } & StatsOptions = {}, reqArg?: PayloadRequest): Promise<VideoStatsResult> {
+    const req = await this.resolveReq(reqArg)
+    const provider = this.providers.get(options.provider ?? this.providers.defaultId)
+    const capability = provider.capabilities.stats
+    this.providers.require(provider, 'library-wide viewing stats', Boolean(capability && capability.library))
+    return this.cachedStats(provider, '*', options, req, (query) => provider.stats!.library!(query))
+  }
+
+  private async cachedStats(
+    provider: VideoProvider,
+    target: string,
+    options: StatsOptions,
+    req: PayloadRequest,
+    fetchStats: (query: StatsQuery) => Promise<VideoStats>,
+  ): Promise<VideoStatsResult> {
+    const capability = provider.capabilities.stats
+    this.providers.require(provider, 'viewing stats', Boolean(capability && provider.stats))
+    const { clamped, query } = resolveStatsQuery(options, capability as Exclude<StatsCapability, false>)
+    const ttl = this.options.stats.cacheSeconds
+    // Named ranges end "now", so they share an entry until it expires; explicit dates have their own.
+    const span = options.from ? `${query.from.toISOString()}_${query.to.toISOString()}` : (options.range ?? '30d')
+    const key = `${STATS_KV_PREFIX}${provider.id}:${target}:${query.granularity}:${span}`
+    if (ttl > 0 && !options.refresh) {
+      const hit = await req.payload.kv.get<CachedStats>(key).catch(() => null)
+      if (hit && Date.now() - Date.parse(hit.fetchedAt) < ttl * 1000) {
+        return { ...hit.stats, cached: true, clamped: hit.clamped, fetchedAt: hit.fetchedAt, provider: provider.id }
+      }
+    }
+    const stats = await fetchStats(query)
+    const fetchedAt = new Date().toISOString()
+    if (ttl > 0) {
+      await req.payload.kv.set(key, { clamped, fetchedAt, stats } satisfies CachedStats).catch((err: unknown) => {
+        req.payload.logger.debug({ err, msg: `[${PKG}] could not cache stats` })
+      })
+    }
+    return { ...stats, cached: false, clamped, fetchedAt, provider: provider.id }
+  }
 
   async checkExtraAccess(fn: undefined | VideoAccess, req: PayloadRequest, doc?: VideoDoc): Promise<boolean> {
     if (!fn) {

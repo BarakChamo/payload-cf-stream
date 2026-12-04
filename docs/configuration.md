@@ -81,6 +81,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `access.upload` | collection `create` (or `update` when replacing) | Extra check for creating uploads and imports |
 | `access.playback` | collection `read` | Extra check before handing out signed playback tokens |
 | `access.manage` | collection `update` | Extra check for captions, downloads and sync |
+| `access.stats` | collection `update` (library stats: unrestricted `update`) | Who may read viewing stats. See [Viewing stats](./stats.md) |
 | `upload.signedPlayback` | `false` | Signed playback for providers that don't set their own `signedPlayback`. See [Signed videos](./rendering.md#signed-private-videos) |
 | `upload.thumbnailTime` | (none) | Default poster frame, in seconds |
 | `upload.creator` | uploading user's ID | `(req) => string` stored as the asset's `creator` |
@@ -95,6 +96,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `playback.expiresIn` | `3600` | Signed token lifetime in seconds (at most the providers' maximum; Cloudflare's is 86400) |
 | `playback.coverDuration` | `{ factor: 2, marginSeconds: 600 }` | Extends tokens to `duration × factor + marginSeconds` so they outlast the video (still capped). `false` always uses `expiresIn` |
 | `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |
+| `stats.cacheSeconds` | `900` | How long viewing stats are reused before asking the provider again. `0` turns caching off |
 | `poster.imageCollection` | (none) | An upload collection (e.g. `media`) editors can pick poster images from. Without it, posters are frames or animated clips. See [Posters](./rendering.md#posters) |
 | `playback.embeddedFields` | `[]` | More fields visitors get on embedded videos, besides those a player needs (`EMBEDDED_VIDEO_FIELDS`). See [Rendering videos](./rendering.md#who-can-watch) |
 | `playback.embedded` | `true` | Visitors who can read a document can watch the videos it embeds (video fields, blocks, rich text), even without read access to the videos collection. Restricted videos are excluded: signed playback, unapproved ones with `moderation`, and those `access.playback` denies. See [Rendering videos](./rendering.md#who-can-watch) |

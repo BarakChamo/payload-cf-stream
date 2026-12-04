@@ -27,6 +27,7 @@ export const validateProvider = (provider: VideoProvider): void => {
     ['adoptExisting', caps.adoptExisting, typeof provider.listAssets === 'function'],
     ['captions', Boolean(caps.captions), Boolean(provider.captions)],
     ['downloads (managed per video)', caps.downloads !== false && caps.downloads.managed === 'video', Boolean(provider.downloads)],
+    ['stats', Boolean(caps.stats), Boolean(provider.stats)],
   ]
   for (const [name, declared, implemented] of pairs) {
     if (declared !== implemented) {
@@ -40,6 +41,9 @@ export const validateProvider = (provider: VideoProvider): void => {
   }
   if (caps.captions && caps.captions.generate !== (typeof provider.captions?.generate === 'function')) {
     fail(`provider "${id}": \`capabilities.captions.generate\` must match \`captions.generate\``)
+  }
+  if (caps.stats && caps.stats.library !== (typeof provider.stats?.library === 'function')) {
+    fail(`provider "${id}": \`capabilities.stats.library\` must match \`stats.library\``)
   }
   if (caps.posterFrame === 'choices' && typeof provider.posterChoices !== 'function') {
     fail(`provider "${id}" declares \`posterFrame: 'choices'\` but does not implement \`posterChoices()\``)

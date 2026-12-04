@@ -149,6 +149,11 @@ export type VideoPluginOptions = {
      * Default: anyone with collection `read` access to the video.
      */
     playback?: VideoAccess
+    /**
+     * Who may read viewing stats. Default: collection `update` access to the video; for library-wide
+     * stats, unrestricted `update` access.
+     */
+    stats?: VideoAccess
     /** Create uploads / imports. Default: collection `create` access (or `update` when replacing). */
     upload?: VideoAccess
   }
@@ -224,6 +229,11 @@ export type VideoPluginOptions = {
    * and admin components. `providers` may be empty.
    */
   disabled?: boolean
+  /** Viewing stats (`getVideo(payload).stats()`, `GET /:id/stats`). */
+  stats?: {
+    /** How long fetched stats are reused, in seconds. Providers rate-limit analytics queries. Default 900. 0 disables caching. */
+    cacheSeconds?: number
+  }
   /** Posters editors choose in the admin. */
   poster?: {
     /**
@@ -340,6 +350,7 @@ export type ResolvedVideoOptions = {
   moderation?: ResolvedModeration
   ownership?: ResolvedOwnership
   poster: { imageCollection?: string }
+  stats: { cacheSeconds: number }
   playback: {
     coverDuration: { factor: number; marginSeconds: number } | false
     expiresIn: number

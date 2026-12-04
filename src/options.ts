@@ -28,6 +28,11 @@ export const resolveOptions = (
   if (!Array.isArray(providers)) {
     fail('`providers` must be an array, e.g. `providers: [cloudflareStream({ … })]`')
   }
+  const cacheSeconds = options.stats?.cacheSeconds
+  if (cacheSeconds !== undefined && !(cacheSeconds >= 0)) {
+    fail('`stats.cacheSeconds` must be 0 or more')
+  }
+
   if (!options.disabled && providers.length === 0) {
     fail(
       '`providers` is required: pass at least one provider, e.g. `providers: [cloudflareStream({ … })]` from ' +
@@ -150,6 +155,7 @@ export const resolveOptions = (
     deleteFromProvider: options.deleteFromProvider ?? true,
     hooks: options.hooks ?? {},
     poster: { imageCollection: options.poster?.imageCollection || undefined },
+    stats: { cacheSeconds: options.stats?.cacheSeconds ?? 900 },
     moderation,
     ownership,
     playback: {
