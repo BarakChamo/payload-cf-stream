@@ -62,6 +62,7 @@ Run locally on 2026-12-04 after 0.4.0. Every provider-neutral integration and E2
 | Real webhook delivery, **Cloudflare** (`test/live/webhook-delivery.test.ts`) | ✅ 1/1 on 2026-12-04 (account webhook restored to none afterwards) | n/a |
 | Real webhook delivery, **Mux** (`test/live/webhook-delivery-mux.test.ts`, dashboard-registered URL) | ✅ 1/1 on 2026-12-04 (ready about 10 s after upload, from the webhook alone) | n/a |
 | Real webhook delivery, **Bunny** (`test/live/webhook-delivery-bunny.test.ts`, dashboard-registered URL, signed with the Read-Only API key) | ✅ 1/1 on 2026-12-04 (ready about 2 min after upload, from the webhook alone) | n/a |
+| Viewing stats end to end against **real** Cloudflare, Mux and Bunny (`npm run live:stats`: import, three WebKit playback sessions each, poll `stats()`) | ✅ on 2026-12-04: Cloudflare 60 s delivered; Bunny 3 views, 28 s; Mux 2 views, 2 unique viewers, 66 s, with retention; all within six minutes; test videos deleted | n/a |
 | Build (`tsc` declarations + SWC) and `npm run check:dist` | ✅ 942.5 kB unpacked without source maps (budget 1.1 MB); no `cloudflare` or `@mux/ts` reference in `dist/` | n/a |
 
 No database ran in a container. Coverage was last measured before the multi-provider work (91% of statements, 85% of branches of the server code); the admin React components are covered by the E2E suite instead.

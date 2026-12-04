@@ -15,11 +15,13 @@ import type {
   UploadInput,
   VideoProvider,
 } from '../../core/provider.js'
+import type { ProviderStats } from '../../core/stats.js'
 import type { CloudflareStreamOptions, ResolvedCloudflareStreamOptions } from './options.js'
 import type { StreamAccessRule, StreamVideo, StreamVideoSettings } from './types.js'
 
 import { CLOUDFLARE_GENERATED_CAPTION_LANGUAGES } from './types.js'
 
+import { CLOUDFLARE_STATS_CAPABILITY, StreamAnalytics } from './analytics.js'
 import { CloudflareStreamError, hasCustomMeta, StreamClient } from './client.js'
 import { captionToNeutral, downloadsToNeutral, secondsToPct, videoToAsset } from './mapping.js'
 import { MAX_TOKEN_TTL_SECONDS, resolveCloudflareOptions } from './options.js'
@@ -49,6 +51,8 @@ export const CLOUDFLARE_CAPABILITIES: ProviderCapabilities = {
   posterFrame: 'time',
   animatedPoster: 'clip',
   storyboard: 'generated',
+  // Minutes delivered and countries, from the GraphQL Analytics API (see analytics.ts).
+  stats: CLOUDFLARE_STATS_CAPABILITY,
   uploadProtocols: ['post', 'tus'],
   webhooks: true,
 }
@@ -74,6 +78,7 @@ export class CloudflareStreamProvider implements VideoProvider {
   readonly label: string
   readonly maxTokenTtlSeconds = MAX_TOKEN_TTL_SECONDS
   readonly options: ResolvedCloudflareStreamOptions
+  readonly stats: ProviderStats
   readonly webhook?: ProviderWebhook
   readonly webhookSetup: WebhookSetup = {
     apiRegistration: true,
@@ -99,6 +104,18 @@ export class CloudflareStreamProvider implements VideoProvider {
       apiToken: this.options.apiToken,
       fetch: this.options.fetch,
     })
+
+    const analytics = new StreamAnalytics({
+      accountId: this.options.accountId,
+      fetch: this.options.fetch,
+      token: this.options.analyticsToken ?? this.options.apiToken,
+      // The GraphQL endpoint lives next to the REST API: https://api.cloudflare.com/client/v4/graphql.
+      url: `${this.client.apiBaseUrl}/graphql`,
+    })
+    this.stats = {
+      library: (query) => analytics.stats(query),
+      video: (ref, query) => analytics.stats(query, ref.assetId),
+    }
 
     this.captions = {
       generate: async (ref, language) => {

@@ -61,6 +61,17 @@ Or let `videoOptionsFromEnv()` read the [environment variables](../configuration
 | Downloads | MP4 and audio, per video |
 | HLS / DASH | ✓ / ✓ |
 | Webhooks | `Webhook-Signature` HMAC with a timestamp |
+| Viewing stats | Minutes delivered and countries, by day or hour, per video and library-wide. See [Viewing stats](#viewing-stats) |
+
+## Viewing stats
+
+[Viewing stats](../stats.md) come from Cloudflare's [GraphQL Analytics API](https://developers.cloudflare.com/stream/getting-analytics/fetching-bulk-analytics/) (`streamMinutesViewedAdaptiveGroups`).
+
+- **What's measured:** minutes of video Cloudflare's CDN delivered (HLS, DASH and WebRTC), reported as `watchTimeSeconds`, by day or hour, and by viewer country (ISO 3166-1 alpha-2; Cloudflare's unknown `XX` and Tor `T1` are left out of `countries`). It counts every player, not only Cloudflare's. Cloudflare has no views or unique viewers for this data, so `views` and `uniqueViewers` are absent, and there is no retention.
+- **Sampled:** Cloudflare samples analytics, so the minutes are close to, but not exactly, the minutes on your invoice. `definitions.watchTime` says so.
+- **History and window:** Cloudflare keeps 92 days, and one query may span at most 32 days. The plugin reads up to 91 whole days back (a day boundary 92 days back is already out of reach) and splits longer ranges into 32-day chunks, sent in one GraphQL request. Cloudflare allows 300 GraphQL queries per 5 minutes per user; each chunk is two queries, and results are cached for `stats.cacheSeconds`.
+- **Token permission:** the GraphQL API needs a token with **Account > Account Analytics > Read**, which a Stream token often lacks. Add the permission to your `apiToken`, or create a separate token and set it as `analyticsToken` (`CLOUDFLARE_STREAM_ANALYTICS_TOKEN`). Without it, Cloudflare answers `not authorized for that account` and the stats endpoint returns 502 with a message naming the permission.
+- **Unique viewers** exist only in Cloudflare's client-side CMCD dataset (`streamCMCDAdaptiveGroups`), which counts player sessions rather than people, keeps 31 days and needs a CMCD-capable player, so the plugin doesn't report them.
 
 ## Good to know
 
@@ -81,6 +92,8 @@ Behaviour the docs leave open, checked against a real account on 2026-12-04:
 - **Fractional thumbnail times** (`?time=1.25s`, as generated storyboards request) return the frame at that time: 1 s, 1.25 s, 1.33 s, 1.5 s and 2 s each gave a different image.
 - **`meta` on a pending tus upload** can be set with an update before any bytes arrive.
 - **A server upload's file name replaces `meta.name`.** The plugin names the file after the video's title, so Cloudflare's dashboard shows the title.
+- **Analytics limits** (the `settings` node of the GraphQL API): `streamMinutesViewedAdaptiveGroups` allows a 32-day window (`maxDuration` 2764800 s) and 92 days of history (`notOlderThan` 7948800 s), measured from the current time. A query starting at the day boundary 92 days back is rejected (`cannot request data older than 13w1d`), so the plugin reads 91 days. Errors come back with HTTP 200, e.g. `not authorized for that account` (`extensions.code: "authz"`); a token Cloudflare doesn't recognise gets HTTP 400 `9106 Authentication failed`. Checked on 2026-12-04.
+- **Viewing stats end to end** (`npm run live:stats`, 2026-12-04): three ~35-second sessions of a 10-second clip played on loop in WebKit through the HLS URL showed up as 60 seconds (one sampled minute) for the video and the library, with the viewer's country, already when the first poll ran, under six minutes after playback started.
 
 ## Testing without an account
 

@@ -17,6 +17,16 @@ describe('videoOptionsFromEnv', () => {
     expect(() => resolveOptions(o)).not.toThrow()
   })
 
+  it('reads the stats options', () => {
+    expect(videoOptionsFromEnv({}, cloudflareEnv).stats).toEqual({})
+    expect(videoOptionsFromEnv({}, { ...cloudflareEnv, VIDEO_STATS: 'false' }).stats).toBe(false)
+    const o = videoOptionsFromEnv({}, { ...cloudflareEnv, VIDEO_STATS_CACHE_SECONDS: '60', VIDEO_STATS_DEFAULT_RANGE: '7d', VIDEO_STATS_PROVIDERS: 'cloudflare, mux' })
+    expect(o.stats).toEqual({ cacheSeconds: 60, defaultRange: '7d', providers: ['cloudflare', 'mux'] })
+    // Options passed in code win.
+    expect(videoOptionsFromEnv({ stats: { cacheSeconds: 5 } }, { ...cloudflareEnv, VIDEO_STATS_CACHE_SECONDS: '60' }).stats).toEqual({ cacheSeconds: 5 })
+    expect(videoOptionsFromEnv({ stats: false }, cloudflareEnv).stats).toBe(false)
+  })
+
   it('configures no provider without credentials', () => {
     const o = videoOptionsFromEnv({}, {})
     expect(o.providers).toEqual([])

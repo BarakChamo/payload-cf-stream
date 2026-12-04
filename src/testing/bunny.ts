@@ -36,6 +36,8 @@ export type FakeBunnyProviderOptions = Pick<
 export type FakeBunnyLibrary = {
   /** `EnableMP4Fallback`: videos finished from now on get `play_{height}p.mp4` files. */
   mp4Fallback: boolean
+  /** The player's attention heatmap (`/videos/{id}/heatmap` is empty when off). */
+  heatmap: boolean
   /** Embed view and CDN token authentication. */
   tokenAuth: boolean
   /** Where finished/failed notifications go (`WebhookUrl`). */
@@ -52,6 +54,9 @@ type FakeVideo = BunnyVideo & {
   thumbnailSource?: string
   upload?: { length: number; offset: number }
 }
+
+/** Watch time per view in the fake's statistics, in seconds (Bunny's unit). */
+export const FAKE_BUNNY_WATCH_SECONDS = 30
 
 const CORS = {
   'access-control-allow-headers': '*',
@@ -120,7 +125,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
     this.readOnlyApiKey = options.readOnlyApiKey ?? 'fake-bunny-read-only-key'
     this.embedTokenKey = options.embedTokenKey ?? 'fake-bunny-embed-token-key'
     this.cdnTokenKey = options.cdnTokenKey ?? 'fake-bunny-cdn-token-key'
-    this.library = { mp4Fallback: false, tokenAuth: false, webhookSecret: this.readOnlyApiKey, webhookUrl: null }
+    this.library = { heatmap: true, mp4Fallback: false, tokenAuth: false, webhookSecret: this.readOnlyApiKey, webhookUrl: null }
     this.options = {
       autoProcess: options.autoProcess ?? true,
       hlsFixtureDir: options.hlsFixtureDir,
@@ -190,7 +195,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
     this.videos.clear()
     this.requests.length = 0
     this.sentWebhooks.length = 0
-    Object.assign(this.library, { mp4Fallback: false, tokenAuth: false, webhookSecret: this.readOnlyApiKey, webhookUrl: null })
+    Object.assign(this.library, { heatmap: true, mp4Fallback: false, tokenAuth: false, webhookSecret: this.readOnlyApiKey, webhookUrl: null })
   }
 
   // ---------------------------------------------------------------------------
@@ -343,6 +348,52 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
     video.thumbnailCount = 5
     video.storageSize ||= 1024
     video.hasMP4Fallback = this.library.mp4Fallback
+  }
+
+  /**
+   * `GET /library/{id}/statistics`, like Bunny: whole UTC days from `dateFrom` through `dateTo`,
+   * daily or hourly, at most a year back. Deterministic: every finished video gets one view and
+   * `FAKE_BUNNY_WATCH_SECONDS` of watch time per hour, two thirds of views from the US and a third
+   * from Germany (by hour, rounded down).
+   */
+  private statistics(res: ServerResponse, params: URLSearchParams) {
+    const DAY = 86_400_000
+    const day = (value: null | string, fallback: number) => {
+      const t = value ? Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(value) || !value.includes('T') ? value : `${value}Z`) : Number.NaN
+      return Math.floor((Number.isNaN(t) ? fallback : t) / DAY) * DAY
+    }
+    const now = Date.now()
+    const earliest = day(null, now - 365 * DAY)
+    const to = day(params.get('dateTo'), now)
+    if (to < earliest) {
+      return json(res, 400, statusModel(400, 'Cannot request statistics older than 1 year.'))
+    }
+    const from = Math.max(earliest, day(params.get('dateFrom'), now - 30 * DAY))
+    const guid = params.get('videoGuid')
+    if (guid && !this.videos.has(guid)) {
+      return json(res, 404, { status: 404, title: 'Not Found' })
+    }
+    const videos = [...this.videos.values()].filter((v) => (!guid || v.guid === guid) && v.status === BUNNY_VIDEO_STATUS.Finished).length
+    const hourly = params.get('hourly') === 'true'
+    const step = hourly ? 3_600_000 : DAY
+    const perBucket = hourly ? 1 : 24
+    const viewsChart: Record<string, number> = {}
+    const watchTimeChart: Record<string, number> = {}
+    for (let t = from; t < to + DAY; t += step) {
+      const key = new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z')
+      viewsChart[key] = videos * perBucket
+      watchTimeChart[key] = videos * perBucket * FAKE_BUNNY_WATCH_SECONDS
+    }
+    const views = Object.values(viewsChart).reduce((a, b) => a + b, 0)
+    const de = Math.floor(views / 3)
+    const byCountry = (n: number) => (views ? { DE: n * de, US: n * (views - de) } : {})
+    return json(res, 200, {
+      countryViewCounts: byCountry(1),
+      countryWatchTime: byCountry(FAKE_BUNNY_WATCH_SECONDS),
+      engagementScore: guid && views ? 50 : -1,
+      viewsChart,
+      watchTimeChart,
+    })
   }
 
   private schedule(fn: () => void, delay: number) {
@@ -627,6 +678,14 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
       return
     }
 
+    // ---- Statistics (library-level path) ----
+    if (url.pathname === `/library/${this.libraryId}/statistics` && method === 'GET') {
+      if (req.headers.accesskey !== this.apiKey) {
+        return json(res, 401, statusModel(401, 'Authorization has been denied for this request.'))
+      }
+      return this.statistics(res, url.searchParams)
+    }
+
     // ---- Stream API ----
     const prefix = `/library/${this.libraryId}/videos`
     if (!url.pathname.startsWith(prefix)) {
@@ -717,6 +776,12 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
         void this.sendWebhook(video, BUNNY_WEBHOOK_STATUS.VideoDeleted)
         return json(res, 200, statusModel(200, 'OK'))
       }
+    }
+
+    if (second === 'heatmap' && !third && method === 'GET') {
+      // Ten segments, fading from 100 at the start; nothing for unfinished videos or with heatmaps off.
+      const on = this.library.heatmap && video.status === BUNNY_VIDEO_STATUS.Finished
+      return json(res, 200, { heatmap: on ? Object.fromEntries(Array.from({ length: 10 }, (_, i) => [String(i), 100 - i * 10])) : {} })
     }
 
     if (second === 'thumbnail' && method === 'POST') {

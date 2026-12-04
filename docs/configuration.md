@@ -23,6 +23,10 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `CLOUDFLARE_STREAM_SIGNED_PLAYBACK`, `MUX_SIGNED_PLAYBACK`, `BUNNY_STREAM_SIGNED_PLAYBACK` | each provider's `signedPlayback` |
 | `VIDEO_TOKEN_TTL_SECONDS` (or `CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS`) | `playback.expiresIn` |
 | `VIDEO_SYNC_CRON` (or `CLOUDFLARE_STREAM_SYNC_CRON`) | `syncPendingTask.cron` (e.g. `*/5 * * * *`) |
+| `VIDEO_STATS` | `false` turns viewing stats off |
+| `VIDEO_STATS_CACHE_SECONDS` | `stats.cacheSeconds` |
+| `VIDEO_STATS_DEFAULT_RANGE` | `stats.defaultRange` (`7d`, `30d`, `90d`) |
+| `VIDEO_STATS_PROVIDERS` | `stats.providers` (comma-separated ids) |
 
 **Cloudflare Stream** (configured when `CLOUDFLARE_ACCOUNT_ID` is set; `cloudflareOptionsFromEnv()` from `payload-video-streaming/cloudflare` reads the same variables):
 
@@ -30,6 +34,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | --- | --- |
 | `CLOUDFLARE_ACCOUNT_ID` | `accountId` (required) |
 | `CLOUDFLARE_STREAM_API_TOKEN` (or `CLOUDFLARE_API_TOKEN`) | `apiToken` (required) |
+| `CLOUDFLARE_STREAM_ANALYTICS_TOKEN` | `analyticsToken` |
 | `CLOUDFLARE_STREAM_CUSTOMER_CODE` | `customerCode` |
 | `CLOUDFLARE_STREAM_DELIVERY_BASE_URL` | `deliveryBaseUrl` |
 | `CLOUDFLARE_STREAM_API_BASE_URL` | `apiBaseUrl` |
@@ -81,6 +86,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `access.upload` | collection `create` (or `update` when replacing) | Extra check for creating uploads and imports |
 | `access.playback` | collection `read` | Extra check before handing out signed playback tokens |
 | `access.manage` | collection `update` | Extra check for captions, downloads and sync |
+| `access.stats` | collection `update` (library stats: unrestricted `update`) | Who may read viewing stats. See [Viewing stats](./stats.md) |
 | `upload.signedPlayback` | `false` | Signed playback for providers that don't set their own `signedPlayback`. See [Signed videos](./rendering.md#signed-private-videos) |
 | `upload.thumbnailTime` | (none) | Default poster frame, in seconds |
 | `upload.creator` | uploading user's ID | `(req) => string` stored as the asset's `creator` |
@@ -95,6 +101,10 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `playback.expiresIn` | `3600` | Signed token lifetime in seconds (at most the providers' maximum; Cloudflare's is 86400) |
 | `playback.coverDuration` | `{ factor: 2, marginSeconds: 600 }` | Extends tokens to `duration × factor + marginSeconds` so they outlast the video (still capped). `false` always uses `expiresIn` |
 | `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |
+| `stats` | on | Viewing stats. `false` turns them off (no endpoints). See [Viewing stats](./stats.md) |
+| `stats.cacheSeconds` | `900` | How long viewing stats are reused before asking the provider again. `0` turns caching off |
+| `stats.defaultRange` | `30d` | Range used when a request names none (`7d`, `30d`, `90d`) |
+| `stats.providers` | all | Only these providers (ids) serve stats |
 | `poster.imageCollection` | (none) | An upload collection (e.g. `media`) editors can pick poster images from. Without it, posters are frames or animated clips. See [Posters](./rendering.md#posters) |
 | `playback.embeddedFields` | `[]` | More fields visitors get on embedded videos, besides those a player needs (`EMBEDDED_VIDEO_FIELDS`). See [Rendering videos](./rendering.md#who-can-watch) |
 | `playback.embedded` | `true` | Visitors who can read a document can watch the videos it embeds (video fields, blocks, rich text), even without read access to the videos collection. Restricted videos are excluded: signed playback, unapproved ones with `moderation`, and those `access.playback` denies. See [Rendering videos](./rendering.md#who-can-watch) |
@@ -117,6 +127,7 @@ The admin UI's text comes from Payload's `i18n.translations`, under the `payload
 | --- | --- | --- |
 | `accountId` | (required) | Cloudflare account ID |
 | `apiToken` | (required) | API token with Stream:Edit |
+| `analyticsToken` | `apiToken` | API token with Account Analytics:Read, for [viewing stats](./providers/cloudflare.md#viewing-stats). Set it when `apiToken` lacks that permission |
 | `id` / `label` | `cloudflare` / `Cloudflare Stream` | Provider id stored on documents, and its admin label. Set `id` to configure two accounts |
 | `customerCode` | auto | `customer-<code>.cloudflarestream.com` |
 | `deliveryBaseUrl` | (none) | Base URL for playback URLs, e.g. a custom or regional hostname. Overrides `customerCode` |

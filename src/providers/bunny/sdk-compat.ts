@@ -10,7 +10,9 @@ import type {
   BunnyCaption,
   BunnyCreateVideoRequest,
   BunnyFetchVideoRequest,
+  BunnyHeatmap,
   BunnyMetaTag,
+  BunnyStatistics,
   BunnyTranscodingMessage,
   BunnyTranscribeRequest,
   BunnyUpdateVideoRequest,
@@ -35,6 +37,8 @@ type _IssueCodes = Assert<
 type _Video = Assert<Extends<Schemas['VideoModel'], Omit<BunnyVideo, 'status'> & { status: Schemas['VideoModelStatus'] }>>
 type _Caption = Assert<Extends<Schemas['CaptionModel'], BunnyCaption>>
 type _MetaTag = Assert<Extends<Schemas['MetaTagModel'], BunnyMetaTag>>
+type _Statistics = Assert<Extends<Schemas['VideoStatisticsModel'], BunnyStatistics>>
+type _Heatmap = Assert<Extends<Schemas['VideoHeatmapModel'], BunnyHeatmap>>
 type _Message = Assert<Extends<Schemas['TranscodingMessageModel'], BunnyTranscodingMessage>>
 
 // What we send is what the API accepts.

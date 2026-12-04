@@ -1,6 +1,7 @@
 'use client'
 
 import type { CaptionTrack, Downloads, DownloadType } from '../core/provider.js'
+import type { StatsOptions, VideoStatsResult } from '../core/stats.js'
 import type { CreateUploadResult, VideoDoc, VideoPlayback, WebhookStatus } from '../types.js'
 
 /** Error from the plugin's REST endpoints, with the HTTP status. */
@@ -15,6 +16,18 @@ export class VideoApiError extends Error {
 
 /** Reads in flight, shared by every client instance: components that load the same data at once make one request. */
 const inflight = new Map<string, Promise<unknown>>()
+
+/** Query string of a stats request (empty values left out). */
+const statsQuery = (options: Record<string, boolean | string | undefined>): string => {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined && value !== '' && value !== false) {
+      params.set(key, String(value))
+    }
+  }
+  const query = params.toString()
+  return query ? `?${query}` : ''
+}
 
 /** Minimal typed client for the plugin's REST endpoints, used by the admin components. */
 export const createPluginApi = (apiBase: string, collectionSlug: string) => {
@@ -71,6 +84,12 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
     playback: (id: number | string) => read<VideoPlayback>(`/${id}/playback`),
     /** Generated thumbnails editors can choose as the poster (providers with `posterFrame: 'choices'`). */
     posterChoices: (id: number | string) => read<{ choices: string[] }>(`/${id}/poster-choices`),
+    /** A provider's library-wide viewing stats. */
+    libraryStats: (options: { provider?: string } & Omit<StatsOptions, 'from' | 'to'> & { from?: string; to?: string } = {}) =>
+      read<VideoStatsResult>(`/stats/library${statsQuery(options)}`),
+    /** A video's viewing stats (cached on the server; `refresh` asks the provider again). */
+    stats: (id: number | string, options: Omit<StatsOptions, 'from' | 'to'> & { from?: string; to?: string } = {}) =>
+      read<VideoStatsResult>(`/${id}/stats${statsQuery(options)}`),
     sync: (id: number | string) => call<{ doc: VideoDoc }>(`/${id}/sync`, { method: 'POST' }),
     webhookStatus: () => read<{ providers: WebhookStatus[] }>('/webhooks/status'),
     uploadCaption: (id: number | string, language: string, file: File) => {

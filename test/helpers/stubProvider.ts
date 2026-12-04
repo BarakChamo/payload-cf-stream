@@ -3,6 +3,9 @@
  * webhook routing, provider endpoints and the two-step (upload → asset) flow that Mux uses.
  * No network; assets live in a Map.
  */
+import type { ProviderStats, StatsQuery, VideoStats } from '../../src/core/stats.js'
+
+import { fillSeries, statsBuckets } from '../../src/core/stats.js'
 import type {
   AssetPatch,
   CaptionTrack,
@@ -50,10 +53,45 @@ export class StubProvider implements VideoProvider {
   readonly webhook?: ProviderWebhook
   private counter = 0
 
-  constructor({ captions = false, id = 'stub', webhookSecret }: { captions?: boolean; id?: string; webhookSecret?: string } = {}) {
+  /** With `stats: true`: one view and one minute watched per day, for every video. */
+  readonly stats?: ProviderStats
+
+  constructor({
+    captions = false,
+    id = 'stub',
+    stats = false,
+    webhookSecret,
+  }: { captions?: boolean; id?: string; stats?: boolean; webhookSecret?: string } = {}) {
     this.id = id
     this.label = `Stub (${id})`
-    this.capabilities = captions ? { ...STUB_CAPABILITIES, captions: { generate: false, upload: true } } : STUB_CAPABILITIES
+    this.capabilities = {
+      ...STUB_CAPABILITIES,
+      ...(captions ? { captions: { generate: false, upload: true } } : {}),
+      ...(stats ? { stats: { granularities: ['day'], historyDays: 30, library: true, metrics: ['views', 'watchTime'] } } : {}),
+    }
+    if (stats) {
+      const answer = (query: StatsQuery): VideoStats => {
+        const series = fillSeries(query, new Map(statsBuckets(query).map((t) => [t, { views: 1, watchTimeSeconds: 60 }])), { views: true, watchTime: true })
+        return {
+          definitions: { views: 'Stub views', watchTime: 'Stub minutes' },
+          from: query.from.toISOString(),
+          granularity: query.granularity,
+          series,
+          to: query.to.toISOString(),
+          totals: { views: series.length, watchTimeSeconds: series.length * 60 },
+        }
+      }
+      this.stats = {
+        library: async (query) => {
+          this.calls.push('stats:library')
+          return answer(query)
+        },
+        video: async (ref, query) => {
+          this.calls.push(`stats:${ref.assetId}`)
+          return answer(query)
+        },
+      }
+    }
     if (captions) {
       // Like Mux: the provider fetches caption files from a URL the plugin publishes.
       this.captions = {

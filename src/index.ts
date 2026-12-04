@@ -35,6 +35,19 @@ export { posterCapabilities } from './core/provider.js'
 export { ProviderRegistry, validateProvider } from './core/registry.js'
 export { buildStoryboardVtt, formatVttTime, parseStoryboardVtt, storyboardCueAt, storyboardInterval } from './core/storyboard.js'
 export type { StoryboardCue } from './core/storyboard.js'
+export { fillSeries, resolveStatsQuery, STATS_RANGES, statsBuckets } from './core/stats.js'
+export type {
+  ProviderStats,
+  StatsCapability,
+  StatsGranularity,
+  StatsMetric,
+  StatsOptions,
+  StatsPoint,
+  StatsQuery,
+  StatsRangeName,
+  VideoStats,
+  VideoStatsResult,
+} from './core/stats.js'
 export { isVideoStatus, VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
 export type { VideoStatus } from './core/status.js'
 export { videoOptionsFromEnv } from './env.js'

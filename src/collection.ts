@@ -28,7 +28,11 @@ const readOnly = { readOnly: true } as const
 export const adminClientProps = (service: VideoService) => ({
   collectionSlug: service.collectionSlug,
   defaultProvider: service.providers.defaultId,
-  providers: service.providers.all.map(clientProviderInfo),
+  // The admin sees stats only where they're served (`stats` options), not just where the provider has them.
+  providers: service.providers.all.map((p) => {
+    const info = clientProviderInfo(p)
+    return service.statsEnabled(p) ? info : { ...info, capabilities: { ...info.capabilities, stats: false as const } }
+  }),
 })
 
 /** `provider:assetId`, unique, so the same asset can't be tracked twice (works on every database adapter). */

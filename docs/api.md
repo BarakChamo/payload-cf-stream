@@ -37,6 +37,8 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
 | `GET` | `/:id/poster-choices` | The generated thumbnails editors can choose as the poster (Bunny) |
 | `GET` | `/storyboard/:id.vtt` | A generated storyboard (Cloudflare, Bunny). Signed URL from `playback.urls.storyboard`; no session needed |
+| `GET` | `/:id/stats` | Viewing stats. Query: `range` or `from`/`to`, `granularity`, `refresh`. See [Viewing stats](./stats.md) |
+| `GET` | `/stats/library` | A provider's library-wide viewing stats (`?provider=`) |
 | `POST` | `/:id/sync` | Re-fetch status from the provider |
 | `POST` | `/sync-pending` | Refresh every document that's still processing (needs collection `update` access). Query: `limit` |
 | `GET` | `/:id/captions` | List captions |
@@ -130,6 +132,8 @@ await videos.syncPending({ limit: 50 })         // refresh everything still proc
 await videos.adoptExisting({ creator })         // create documents for untracked assets → { created, skipped }
 await videos.applySigning()                     // after changing a provider's signedPlayback → { updated, failed }
 await videos.webhookStatus(req, 'https://example.com') // per provider: URL to register, setup, last delivery/rejection
+await videos.stats(id, { range: '30d' })       // viewing stats from the provider (cached), see Viewing stats
+await videos.libraryStats({ provider: 'mux', range: '7d' })
 await videos.getPlayback(doc, { expiresIn: 600 })
 await videos.getPlayback(doc, { providerOptions: { accessRules: [{ type: 'ip.geoip.country', action: 'allow', country: ['US'] }] } })
 videos.provider()                               // the default provider; videos.provider('cloudflare') by id

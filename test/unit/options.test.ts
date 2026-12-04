@@ -202,3 +202,35 @@ describe('videoField', () => {
     expect(custom.admin!.components!.Field).toBe('my#Field')
   })
 })
+
+describe('stats options', () => {
+  const stub = () => new StubProvider({ stats: true })
+
+  it('are on for every provider by default, cached 15 minutes, 30 days by default', () => {
+    expect(resolveOptions({ providers: [stub()] }).stats).toEqual({ cacheSeconds: 900, defaultRange: '30d', enabled: true })
+  })
+
+  it('can be turned off, limited to providers, and configured', () => {
+    expect(resolveOptions({ providers: [stub()], stats: false }).stats.enabled).toBe(false)
+    expect(resolveOptions({ providers: [stub()], stats: { cacheSeconds: 0, defaultRange: '7d', providers: ['stub'] } }).stats).toEqual({
+      cacheSeconds: 0,
+      defaultRange: '7d',
+      enabled: true,
+      providers: ['stub'],
+    })
+  })
+
+  it('rejects bad values', () => {
+    expect(() => resolveOptions({ providers: [stub()], stats: { cacheSeconds: -1 } })).toThrow(/cacheSeconds/)
+    expect(() => resolveOptions({ providers: [stub()], stats: { defaultRange: '1y' as never } })).toThrow(/defaultRange/)
+    expect(() => resolveOptions({ providers: [stub()], stats: { providers: ['nope'] } })).toThrow(/unknown provider "nope"/)
+  })
+
+  it('mounts no stats endpoints when off', () => {
+    const paths = (options: object) =>
+      ((videoPlugin({ providers: [stub()], ...options })({} as Config) as Config).collections?.find((c: { slug: string }) => c.slug === 'videos')?.endpoints || []).map((e: { path: string }) => e.path)
+    expect(paths({})).toEqual(expect.arrayContaining(['/:id/stats', '/stats/library']))
+    expect(paths({ stats: false })).not.toEqual(expect.arrayContaining(['/:id/stats']))
+    expect(paths({ stats: false })).not.toContain('/stats/library')
+  })
+})

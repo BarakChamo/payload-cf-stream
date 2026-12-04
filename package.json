@@ -102,6 +102,7 @@
     "dev:fake": "tsx src/bin/fake.ts",
     "cleanup:live": "tsx scripts/cleanup-live.ts",
     "cleanup:live:bunny": "tsx scripts/cleanup-live-bunny.ts",
+    "live:stats": "tsx scripts/live-stats.ts",
     "cleanup:live:mux": "tsx scripts/cleanup-live-mux.ts",
     "test:payload3": "scripts/test-payload3.sh",
     "prepublishOnly": "npm run build",

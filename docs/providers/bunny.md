@@ -102,6 +102,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | Webhooks | yes | Optional; see below |
 | `adoptExisting()` | yes | Pages through the library, 1000 videos per request. `creator` filters by the creator meta tag the plugin writes |
 | Metadata | meta tags | `meta` is stored as Bunny meta tags, plus a `creator` tag |
+| Viewing stats | yes | Views, watch time, countries and the heatmap, by day or hour, a year back. See [Viewing stats](#viewing-stats) |
 
 ## Signed playback is library-wide
 
@@ -166,9 +167,28 @@ Errors come from the video's last error-level transcoding message: `error.code` 
 
 Leaving `player` out renders Bunny's player (`player.mediadelivery.net/embed/{library}/{video}`) with the block's options mapped to its parameters: `autoplay` (always sent, since Bunny's player otherwise autoplays), `muted`, `loop`, `t`, `preload` and `captions`. To drive the player from your page (play, pause, seek, events such as `ended` and `timeupdate`), use [`examples/players/BunnyPlayer.tsx`](../../examples/players/BunnyPlayer.tsx). [`examples/frontend/bunny-player`](../../examples/frontend/bunny-player/page.tsx) shows a page with play, pause and seek buttons and the playback position. Bunny's player implements [player.js](https://github.com/embedly/player.js), which was checked against a real library (`ready`, `play`, `pause`, `timeupdate` and `getCurrentTime`). Any HLS player also works with `source.hls`; see [examples/players](../../examples/players/README.md#bunny-stream-players).
 
+## Viewing stats
+
+`getVideo(payload).stats(id)` and `GET /api/videos/:id/stats` (see [Viewing stats](../stats.md)) read Bunny's statistics API (`GET /library/{id}/statistics`, with `videoGuid` for one video) and the video's heatmap (`GET /library/{id}/videos/{guid}/heatmap`). Library totals (`libraryStats()`, `GET /api/videos/stats/library`) use the same endpoint without `videoGuid`. Both use the library API key the plugin already has: no extra setup.
+
+| Metric | At Bunny |
+|---|---|
+| `views` | Playback starts, counted once per viewer session per video, with spam and bot filtering (Bunny's definition) |
+| `watchTimeSeconds` | Time spent watching; rewatches and repeat visits add to it. Bunny doesn't document the unit: it is **seconds**, checked against a real library (Bunny's player reported `TimeWatched: 5` after five seconds, and the statistics showed 5 per session) |
+| `countries` | ISO 3166-1 alpha-2 keys (`"JP"`), from IP geolocation at playback start. Unknown locations are left out |
+| `retention` | Bunny's heatmap: segment intensities from the start of the video, normalised so the most-watched segment is `1` (Bunny: 100). That is relative to the peak, not to the number of viewers who started; usually the peak is the start. It covers all time, not the requested range, and is left out when Bunny has none (the library's heatmap is off, or there is too little data) |
+| `uniqueViewers` | Not reported |
+
+- **History:** one year. Bunny moves earlier starts to a year ago and rejects ranges that end before then (`400 Cannot request statistics older than 1 year.`); the plugin clamps first (`historyDays: 365`).
+- **Granularity:** day or hour, in UTC. Bunny answers in whole UTC days (`dateTo` is an inclusive day, even for hourly data), so the plugin asks for the days the range touches and keeps only the buckets inside it. `countries` cover those whole days.
+- **Which players count:** Bunny's docs don't say. Bunny's player reports playback itself (`POST video.bunnycdn.com/.metrics/track-session`), and in a test (2026-12-04), a video played for minutes with hls.js straight from the CDN (`playlist.m3u8`) recorded no views, while the same file in Bunny's player did. Expect stats only for playback in Bunny's player (the default when `player` is left out).
+- **Watch time comes from the player's reports.** In the test, sessions whose last report was cut short (the tab closed) kept only what had been reported (5 s from the first report).
+- **Freshness:** views appeared within minutes in the test. Bunny documents no delay. The plugin caches results for `stats.cacheSeconds`.
+- The video's own `views` and `totalWatchTime` fields (in the video object) stayed `0` while the statistics API counted views; the plugin doesn't use them.
+
 ## Testing without an account
 
-`payload-video-streaming/testing` includes `FakeBunnyStream`, an in-process fake of the Stream API, the tus endpoint (it checks the signature headers), the library CDN and the embed player. It enforces embed and CDN tokens when `library.tokenAuth` is on, serves the shared HLS fixture (`hlsFixtureDir`), moves uploads through Bunny's statuses with `encodeProgress`, and sends webhooks with Bunny's real headers to `library.webhookUrl`.
+`payload-video-streaming/testing` includes `FakeBunnyStream`, an in-process fake of the Stream API, the tus endpoint (it checks the signature headers), the library CDN and the embed player. It enforces embed and CDN tokens when `library.tokenAuth` is on, serves the shared HLS fixture (`hlsFixtureDir`), moves uploads through Bunny's statuses with `encodeProgress`, sends webhooks with Bunny's real headers to `library.webhookUrl`, and serves statistics and heatmaps: every finished video gets one view and `FAKE_BUNNY_WATCH_SECONDS` (30) of watch time per hour, two thirds from the US and a third from Germany, and a ten-segment heatmap unless `library.heatmap` is off.
 
 ```bash
 npx payload-video-streaming fake --provider bunny     # standalone fake
@@ -183,6 +203,7 @@ The live suite (`test/live/bunny.test.ts`) runs when `BUNNY_STREAM_LIBRARY_ID`, 
 
 The live suite (`test/live/bunny.test.ts`, 7 tests) passed against a real library on 2026-12-03, as did the admin and frontend E2E suite run against it (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=bunny npm run test:e2e`). That confirmed:
 
+- Viewing stats (2026-12-04, `npm run live:stats`): three ~35-second sessions in Bunny's embed player showed up within minutes as 3 views and 28 seconds of watch time (the player reports less than the time played), with the country and the heatmap as retention. hls.js playing the CDN playlist directly recorded no views in an earlier test.
 - tus uploads with the server-signed headers (`AuthorizationSignature`, `AuthorizationExpire`, `VideoId`, `LibraryId`), and the `creator` meta tag.
 - `POST /videos/fetch` returns the new video's `id` (the plugin uses it), and imports encode like uploads.
 - Title and meta tag updates; caption upload, listing and deletion; listing the library page by page; deleting videos.
@@ -192,6 +213,7 @@ The live suite (`test/live/bunny.test.ts`, 7 tests) passed against a real librar
 - The encoding queue and "Block direct URL file access" behaviour described under [Limits](#limits-and-behaviour-to-know).
 - Posters (2026-12-04, `test/live/posters.test.ts`): choosing a generated thumbnail (Bunny copies it to `thumbnail_<hash>.jpg` with the same image), setting a public image as the thumbnail, and `preview.webp`/`preview.gif`.
 - Seek sprites (2026-12-04, by hand): for 150 s 1280×720, 6 s 640×480 and 25 s 360×640 videos, the sheets measured 1800×1008 (×3), 1800×1350 and 1800×3198; frame *k* showed second 2*k* (*k* under 10 s); the frame count equalled `thumbnailCount`; every tile of the generated track fell inside its sheet. The CDN needs a `Referer` with "Block direct URL file access" on, as for other files.
+- Viewing stats (2026-12-04, by hand, two short test videos deleted afterwards): the response shape (`viewsChart` and `watchTimeChart` keyed by bucket start such as `2026-12-04T00:00:00Z`, `countryViewCounts` and `countryWatchTime` keyed by alpha-2 code, `engagementScore` `-1` without enough data), watch time in seconds, `dateTo` as an inclusive day, the one-year limit, `404` for an unknown `videoGuid`, heatmaps (`{"heatmap":{"0":100}}` for a 4 s video, `{"heatmap":{}}` without views), and no views from hls.js playing the CDN playlist.
 - Webhooks (2026-12-04, `test/live/webhook-delivery-bunny.test.ts`): with the library's Webhook URL set, notifications signed with the **Read-Only API key** (`X-BunnyStream-Signature`, `v1`, `hmac-sha256`) verified, and moved a tus upload to `ready` alone.
 
 Still unverified (the test library has no token authentication configured):

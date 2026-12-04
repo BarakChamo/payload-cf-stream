@@ -2,6 +2,7 @@
  * Builds plugin options from environment variables. This is the one module that knows every provider:
  * it creates each provider whose variables are present.
  */
+import type { StatsRangeName } from './core/stats.js'
 import type { BunnyStreamOptions } from './providers/bunny/options.js'
 import type { CloudflareStreamOptions } from './providers/cloudflare/options.js'
 import type { MuxVideoOptions } from './providers/mux/options.js'
@@ -40,6 +41,10 @@ export type VideoOptionsFromEnvOverrides = {
  * | `VIDEO_SIGNED_PLAYBACK` (or `CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS`) | `upload.signedPlayback` |
  * | `VIDEO_TOKEN_TTL_SECONDS` (or `CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS`) | `playback.expiresIn` |
  * | `VIDEO_SYNC_CRON` (or `CLOUDFLARE_STREAM_SYNC_CRON`) | `syncPendingTask.cron` |
+ * | `VIDEO_STATS` (`false` turns viewing stats off) | `stats` |
+ * | `VIDEO_STATS_CACHE_SECONDS` | `stats.cacheSeconds` |
+ * | `VIDEO_STATS_DEFAULT_RANGE` (`7d`, `30d`, `90d`) | `stats.defaultRange` |
+ * | `VIDEO_STATS_PROVIDERS` (comma-separated ids) | `stats.providers` |
  *
  * Cloudflare Stream: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN` and the other
  * `CLOUDFLARE_STREAM_*` variables (see `cloudflareOptionsFromEnv`).
@@ -91,11 +96,22 @@ export const videoOptionsFromEnv = (
   const signedPlayback = envBool(env.VIDEO_SIGNED_PLAYBACK ?? env.CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS)
   const expiresIn = envNumber(env.VIDEO_TOKEN_TTL_SECONDS ?? env.CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS)
   const cron = env.VIDEO_SYNC_CRON || env.CLOUDFLARE_STREAM_SYNC_CRON || undefined
+  const statsCache = envNumber(env.VIDEO_STATS_CACHE_SECONDS)
+  const statsProviders = env.VIDEO_STATS_PROVIDERS?.split(',').map((s) => s.trim()).filter(Boolean)
+  const stats: VideoPluginOptions['stats'] =
+    envBool(env.VIDEO_STATS) === false
+      ? false
+      : {
+          ...(statsCache !== undefined ? { cacheSeconds: statsCache } : {}),
+          ...(env.VIDEO_STATS_DEFAULT_RANGE ? { defaultRange: env.VIDEO_STATS_DEFAULT_RANGE as StatsRangeName } : {}),
+          ...(statsProviders?.length ? { providers: statsProviders } : {}),
+        }
 
   return {
     ...(env.VIDEO_DEFAULT_PROVIDER ? { defaultProvider: env.VIDEO_DEFAULT_PROVIDER } : {}),
     ...(cron ? { syncPendingTask: { cron } } : {}),
     ...pluginOverrides,
+    stats: pluginOverrides.stats === false || stats === false ? false : { ...stats, ...pluginOverrides.stats },
     playback: { ...(expiresIn !== undefined ? { expiresIn } : {}), ...pluginOverrides.playback },
     providers: pluginOverrides.providers ?? providers,
     upload: { ...(signedPlayback !== undefined ? { signedPlayback } : {}), ...pluginOverrides.upload },

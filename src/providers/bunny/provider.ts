@@ -18,12 +18,14 @@ import type {
   UploadInput,
   VideoProvider,
 } from '../../core/provider.js'
+import type { ProviderStats } from '../../core/stats.js'
 import type { BunnyStreamOptions, ResolvedBunnyStreamOptions } from './options.js'
 import type { BunnyVideo, BunnyWebhookPayload } from './types.js'
 
 import { BunnyStreamClient, BunnyStreamError } from './client.js'
 import { captionToNeutral, metaTag, mp4FallbackFile, toMetaTags, videoToAsset } from './mapping.js'
 import { resolveBunnyOptions } from './options.js'
+import { bunnyStatsParams, statisticsToNeutral } from './stats.js'
 import { cdnToken, tusUploadSignature } from './signing.js'
 import { buildStoryboardVtt } from '../../core/storyboard.js'
 import { cdnFileUrl, embedUrl, hlsUrl, signedEmbedUrl, videoFileSigner } from './urls.js'
@@ -50,6 +52,8 @@ export const BUNNY_CAPABILITIES: ProviderCapabilities = {
   animatedPoster: 'preview',
   // Over Bunny's seek sprites (`storyboardVtt()`).
   storyboard: 'generated',
+  // GET /library/{id}/statistics (1 year back) and each video's heatmap.
+  stats: { granularities: ['day', 'hour'], historyDays: 365, library: true, metrics: ['countries', 'retention', 'views', 'watchTime'] },
   uploadProtocols: ['tus'],
   webhooks: true,
 }
@@ -83,6 +87,18 @@ export class BunnyStreamProvider implements VideoProvider {
   readonly id: string
   readonly label: string
   readonly options: ResolvedBunnyStreamOptions
+  readonly stats: ProviderStats = {
+    library: async (query) => statisticsToNeutral(await this.client.getStatistics(bunnyStatsParams(query)), query),
+    video: async (ref, query) => {
+      const guid = requireGuid(ref)
+      // The heatmap is missing when the library has it off or there is too little data: no retention then.
+      const [stats, heatmap] = await Promise.all([
+        this.client.getStatistics({ ...bunnyStatsParams(query), videoGuid: guid }),
+        this.client.getHeatmap(guid).catch(() => null),
+      ])
+      return statisticsToNeutral(stats, query, heatmap)
+    },
+  }
   readonly webhook?: ProviderWebhook
   readonly webhookSetup: WebhookSetup = {
     secret: 'BUNNY_STREAM_WEBHOOK_SECRET (`webhook.secret`)',

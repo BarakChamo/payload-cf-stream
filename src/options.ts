@@ -1,4 +1,5 @@
 import type { ResolvedVideoOptions, VideoPluginOptions } from './types.js'
+import { STATS_RANGES } from './core/stats.js'
 
 import { ProviderRegistry } from './core/registry.js'
 
@@ -28,6 +29,20 @@ export const resolveOptions = (
   if (!Array.isArray(providers)) {
     fail('`providers` must be an array, e.g. `providers: [cloudflareStream({ … })]`')
   }
+  const statsOptions = options.stats === false ? undefined : options.stats
+  const cacheSeconds = statsOptions?.cacheSeconds
+  if (cacheSeconds !== undefined && !(cacheSeconds >= 0)) {
+    fail('`stats.cacheSeconds` must be 0 or more')
+  }
+  if (statsOptions?.defaultRange && !(statsOptions.defaultRange in STATS_RANGES)) {
+    fail(`\`stats.defaultRange\` must be one of ${Object.keys(STATS_RANGES).join(', ')}`)
+  }
+  for (const id of statsOptions?.providers ?? []) {
+    if (!providers.some((p) => p.id === id)) {
+      fail(`\`stats.providers\` names an unknown provider "${id}"`)
+    }
+  }
+
   if (!options.disabled && providers.length === 0) {
     fail(
       '`providers` is required: pass at least one provider, e.g. `providers: [cloudflareStream({ … })]` from ' +
@@ -150,6 +165,12 @@ export const resolveOptions = (
     deleteFromProvider: options.deleteFromProvider ?? true,
     hooks: options.hooks ?? {},
     poster: { imageCollection: options.poster?.imageCollection || undefined },
+    stats: {
+      cacheSeconds: statsOptions?.cacheSeconds ?? 900,
+      defaultRange: statsOptions?.defaultRange ?? '30d',
+      enabled: options.stats !== false,
+      ...(statsOptions?.providers ? { providers: statsOptions.providers } : {}),
+    },
     moderation,
     ownership,
     playback: {
