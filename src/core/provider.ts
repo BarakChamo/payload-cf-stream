@@ -176,7 +176,11 @@ export type AssetPatch = {
   poster?: { choice: number } | { imageUrl: string } | null
   meta?: Record<string, unknown>
   signedPlayback?: boolean
-  thumbnailTime?: number
+  /**
+   * The poster frame, in seconds. `null` clears it, restoring the provider's default frame (Mux: the
+   * middle of the video; Cloudflare: the first frame). Providers without `thumbnailTime` never get it.
+   */
+  thumbnailTime?: null | number
   title?: string
 }
 

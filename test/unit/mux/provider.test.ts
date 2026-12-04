@@ -235,6 +235,62 @@ describe('MuxVideoProvider against the fake', () => {
     expect(fake.assets.get(assetId)).toMatchObject({ meta: { creator_id: 'user-1', title: 'New' }, passthrough: '{"campaign":"x"}', thumbnail_time: 1.5 })
   })
 
+  it('sets the poster time only on ready assets, below the duration', async () => {
+    const { assetId } = fake.addAsset()
+    expect(await mux.updateAsset({ assetId }, { thumbnailTime: 99 })).toMatchObject({ thumbnailTime: 4.9 })
+    const pending = fake.addAsset({ status: 'processing' })
+    const before = fake.requests.length
+    // Not ready: nothing to send yet (the core pushes it once the asset is ready).
+    expect(await mux.updateAsset({ assetId: pending.assetId }, { thumbnailTime: 1 })).toBeNull()
+    expect(fake.requests.slice(before).map((r) => r.method)).toEqual(['GET'])
+  })
+
+  it('clears the poster time with DELETE …/thumbnail-time', async () => {
+    const { assetId } = fake.addAsset()
+    await mux.updateAsset({ assetId }, { thumbnailTime: 2 })
+    const before = fake.requests.length
+    const cleared = await mux.updateAsset({ assetId }, { thumbnailTime: null })
+    expect(cleared).toMatchObject({ thumbnailTime: null })
+    expect(fake.assets.get(assetId)!.thumbnail_time).toBeUndefined()
+    expect(fake.requests.slice(before).map((r) => `${r.method} ${r.path}`)).toEqual([
+      `GET /video/v1/assets/${assetId}`,
+      `DELETE /video/v1/assets/${assetId}/thumbnail-time`,
+    ])
+    // Nothing set: nothing to clear.
+    expect(await mux.updateAsset({ assetId }, { thumbnailTime: null })).toBeNull()
+  })
+
+  it('reads downloads of assets on the deprecated mp4_support, and refuses to change them with a 409', async () => {
+    const { assetId, playbackId } = fake.addAsset()
+    fake.setMp4Support(assetId, 'capped-1080p', 'preparing')
+    expect(await mux.downloads.list({ assetId })).toEqual({ default: { percent: null, status: 'processing', url: null } })
+    fake.setMp4Support(assetId, 'audio-only,capped-1080p')
+    expect(await mux.downloads.list({ assetId })).toEqual({
+      audio: { percent: 100, status: 'ready', url: `${fake.url}/stream/${playbackId}/audio.m4a` },
+      default: { percent: 100, status: 'ready', url: `${fake.url}/stream/${playbackId}/capped-1080p.mp4` },
+    })
+    expect((await fetch(`${fake.url}/stream/${playbackId}/capped-1080p.mp4`)).status).toBe(200)
+
+    const before = fake.requests.length
+    for (const attempt of [() => mux.downloads.create({ assetId }, 'default'), () => mux.downloads.remove({ assetId }, 'audio')]) {
+      const err = (await attempt().catch((e: unknown) => e)) as Error & { status: number }
+      expect(err.status).toBe(409)
+      expect(err.message).toMatch(/deprecated `mp4_support` \("audio-only,capped-1080p"\)/)
+      expect(err.message).toContain(`PUT /video/v1/assets/${assetId}/mp4-support`)
+    }
+    // Nothing was changed at Mux.
+    expect(fake.requests.slice(before).every((r) => r.method === 'GET')).toBe(true)
+
+    // The MP4 in playback is the legacy file.
+    const stored = { assetId, downloads: { mp4: 'ready' }, playbackId, providerData: fake.assets.get(assetId) as never, signedPlayback: false }
+    const { urls } = await mux.playback(stored, { allowNetwork: false, expiresIn: 60, sign: true })
+    expect(urls!.downloadMp4).toBe(`${fake.url}/stream/${playbackId}/capped-1080p.mp4`)
+
+    // Once switched to `none`, downloads are managed as static renditions again.
+    fake.setMp4Support(assetId, 'none')
+    expect(await mux.downloads.create({ assetId }, 'default')).toEqual({ default: { percent: null, status: 'processing', url: null } })
+  })
+
   it('refuses caption generation in languages Mux does not support, and assets without audio', async () => {
     const { assetId } = fake.addAsset()
     await expect(mux.captions.generate!({ assetId }, 'xx')).rejects.toMatchObject({ status: 400 })

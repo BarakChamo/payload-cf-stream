@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Mux: clearing the poster time clears it at Mux.** Emptying `thumbnailTime` now calls `DELETE /video/v1/assets/{id}/thumbnail-time`, so Mux goes back to its default frame. Before, Mux kept the old time and the next sync wrote it back. The poster time is only sent to a ready asset and kept below its duration, as Mux requires.
+  - Core: `AssetPatch.thumbnailTime` takes `null` (clear). Cloudflare sets it back to `0`, its default (the first frame); Bunny has no poster time to push.
+- **Mux: assets on the deprecated `mp4_support`** (for example adopted with `adoptExisting()`) show their MP4s (`capped-1080p.mp4`, or `high`/`medium`/`low.mp4`, and `audio.m4a`) from the asset's aggregate `static_renditions.status`, instead of "processing" forever. `downloadMp4` points at the legacy file.
+  - Creating or removing a download on such an asset fails with a `409` that explains how to switch it (set `mp4_support` to `none`, then enable downloads again). The plugin doesn't switch it itself.
+
+### Changed
+
+- **Mux: server uploads retry failed chunks.** `uploadFile()` resends a chunk up to three times with exponential backoff on network errors, `429` and `5xx` (the upload URL is resumable). A chunk that still fails ends the upload with a `MuxError` naming the bytes, instead of a raw `TypeError`.
+
+### Testing
+
+- **Mux fake:** `DELETE …/thumbnail-time`, `PUT …/mp4-support`, `setMp4Support()` for assets on the deprecated `mp4_support`, and `failUploadRequests()` to fail upload chunks (an HTTP status or a dropped connection). `PATCH` `thumbnail_time` is refused unless the asset is ready and the time is below its duration, as at Mux.
+
 ## 0.3.0 (2026-12-04)
 
 ### Changed
