@@ -30,6 +30,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | --- | --- |
 | `CLOUDFLARE_ACCOUNT_ID` | `accountId` (required) |
 | `CLOUDFLARE_STREAM_API_TOKEN` (or `CLOUDFLARE_API_TOKEN`) | `apiToken` (required) |
+| `CLOUDFLARE_STREAM_ANALYTICS_TOKEN` | `analyticsToken` |
 | `CLOUDFLARE_STREAM_CUSTOMER_CODE` | `customerCode` |
 | `CLOUDFLARE_STREAM_DELIVERY_BASE_URL` | `deliveryBaseUrl` |
 | `CLOUDFLARE_STREAM_API_BASE_URL` | `apiBaseUrl` |
@@ -119,6 +120,7 @@ The admin UI's text comes from Payload's `i18n.translations`, under the `payload
 | --- | --- | --- |
 | `accountId` | (required) | Cloudflare account ID |
 | `apiToken` | (required) | API token with Stream:Edit |
+| `analyticsToken` | `apiToken` | API token with Account Analytics:Read, for [viewing stats](./providers/cloudflare.md#viewing-stats). Set it when `apiToken` lacks that permission |
 | `id` / `label` | `cloudflare` / `Cloudflare Stream` | Provider id stored on documents, and its admin label. Set `id` to configure two accounts |
 | `customerCode` | auto | `customer-<code>.cloudflarestream.com` |
 | `deliveryBaseUrl` | (none) | Base URL for playback URLs, e.g. a custom or regional hostname. Overrides `customerCode` |

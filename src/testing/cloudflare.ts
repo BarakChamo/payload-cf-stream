@@ -49,6 +49,14 @@ type FakeVideo = StreamVideo & {
 
 export type FakeStreamRequestLog = FakeRequestLog
 
+/** Minutes a video was watched in one hour from one country, as Cloudflare's analytics count them. */
+export type FakeMinutesViewed = { country: string; minutes: number; /** Any time within the hour. */ time: Date | string; uid: string }
+
+const DAY_MS = 86_400_000
+/** Cloudflare's limits for `streamMinutesViewedAdaptiveGroups`: 32 days per query, 92 days back. */
+const ANALYTICS_MAX_RANGE_MS = 32 * DAY_MS
+const ANALYTICS_RETENTION_MS = 92 * DAY_MS
+
 const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers })
   res.end(JSON.stringify(body))
@@ -102,6 +110,10 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
   readonly requests: FakeStreamRequestLog[] = []
   readonly videos = new Map<string, FakeVideo>()
   webhook: { notificationUrl: string; secret: string } | null = null
+  /** Viewing data `POST /client/v4/graphql` answers from (see `addMinutesViewed`). */
+  readonly minutesViewed: FakeMinutesViewed[] = []
+  /** Answer analytics queries like Cloudflare does for a token without Account Analytics: Read. */
+  denyAnalytics = false
   private baseUrl = ''
   private readonly keys = new Map<string, KeyObject>()
   private readonly options: Required<Omit<FakeCloudflareStreamOptions, 'accountId' | 'apiToken' | 'hlsFixtureDir' | 'port' | 'publicUrl'>> & {
@@ -192,6 +204,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
     this.requests.length = 0
     this.webhook = null
     this.keys.clear()
+    this.minutesViewed.length = 0
+    this.denyAnalytics = false
   }
 
   // ---------------------------------------------------------------------------
@@ -222,6 +236,59 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
     }
     video.modified = new Date().toISOString()
     return video
+  }
+
+  /** Records viewing for the analytics API (`streamMinutesViewedAdaptiveGroups`). */
+  addMinutesViewed(...rows: FakeMinutesViewed[]): void {
+    this.minutesViewed.push(...rows)
+  }
+
+  /**
+   * Answers the Stream queries of a GraphQL request: every `alias: streamMinutesViewedAdaptiveGroups(…)`
+   * node, filtered by `uid` and `datetime_geq`/`datetime_lt` variables and grouped by its dimension
+   * (`date`, `datetimeHour` or `clientCountryName`). Errors are shaped like Cloudflare's (HTTP 200).
+   */
+  private answerGraphql(body: { query?: string; variables?: Record<string, unknown> }): unknown {
+    const vars = body.variables ?? {}
+    const error = (message: string, code: string) => ({ data: null, errors: [{ extensions: { code }, message, path: null }] })
+    if (this.denyAnalytics || vars.accountTag !== this.accountId) {
+      return error('not authorized for that account', 'authz')
+    }
+    const nodes = /(\w+)\s*:\s*streamMinutesViewedAdaptiveGroups\(filter:\s*\{([^}]*)\}[^)]*\)\s*\{([^]*?)\}\s*\}/g
+    const account: Record<string, unknown[]> = {}
+    const now = Date.now()
+    for (const [, alias, filter, selection] of (body.query ?? '').matchAll(nodes)) {
+      const variable = (field: string) => {
+        const name = new RegExp(`${field}:\\s*\\$(\\w+)`).exec(filter!)?.[1]
+        return name ? (vars[name] as string | undefined) : undefined
+      }
+      const uid = variable('uid')
+      const from = Date.parse(variable('datetime_geq') ?? '')
+      const to = Date.parse(variable('datetime_lt') ?? '')
+      if (Number.isNaN(from) || Number.isNaN(to)) {
+        return error('the fake needs datetime_geq and datetime_lt filters', 'bad_request')
+      }
+      if (Math.min(to, now) - from > ANALYTICS_MAX_RANGE_MS) {
+        return error(`account "${this.accountId}" cannot request a time range wider than 4w4d`, 'quota')
+      }
+      if (now - from > ANALYTICS_RETENTION_MS) {
+        return error(`account "${this.accountId}" cannot request data older than 13w1d`, 'quota')
+      }
+      const dimension = ['datetimeHour', 'date', 'clientCountryName'].find((d) => new RegExp(`dimensions\\s*\\{\\s*${d}\\b`).test(selection!))!
+      const groups = new Map<string, number>()
+      for (const row of this.minutesViewed) {
+        const t = new Date(row.time).getTime()
+        if ((uid && row.uid !== uid) || t < from || t >= to) {
+          continue
+        }
+        const hour = new Date(Math.floor(t / 3_600_000) * 3_600_000).toISOString().replace('.000Z', 'Z')
+        const key = dimension === 'clientCountryName' ? row.country : dimension === 'date' ? hour.slice(0, 10) : hour
+        groups.set(key, (groups.get(key) ?? 0) + row.minutes)
+      }
+      const rows = [...groups].map(([key, minutes]) => ({ dimensions: { [dimension]: key }, sum: { minutesViewed: minutes } }))
+      account[alias!] = dimension === 'clientCountryName' ? rows.sort((a, b) => b.sum.minutesViewed - a.sum.minutesViewed) : rows.sort((a, b) => (String(a.dimensions[dimension]) < String(b.dimensions[dimension]) ? -1 : 1))
+    }
+    return { data: { viewer: { accounts: [account] } }, errors: null }
   }
 
   // Provider-neutral controls (FakeProviderServer)
@@ -633,6 +700,15 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
       res.writeHead(404)
       res.end()
       return
+    }
+
+    // ---- GraphQL Analytics: POST /client/v4/graphql ----
+    if (url.pathname === '/client/v4/graphql' && method === 'POST') {
+      if (req.headers.authorization !== `Bearer ${this.apiToken}`) {
+        // Cloudflare answers a token it doesn't know with its REST-style envelope.
+        return json(res, 400, failure(9106, 'Authentication failed (status: 400)'))
+      }
+      return json(res, 200, this.answerGraphql(JSON.parse((await readBody(req)).toString('utf8') || '{}') as never))
     }
 
     // ---- API ----
