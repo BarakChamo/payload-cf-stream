@@ -5,7 +5,7 @@ import React, { useState } from 'react'
 import type { ClientProviderInfo } from '../core/provider.js'
 
 import { BulkUploader } from './BulkUploader.js'
-import { styles } from './styles.js'
+import { Notice, PvsButton } from './ui.js'
 import { Uploader } from './Uploader.js'
 import { WebhookStatusPanel } from './WebhookStatusPanel.js'
 import { usePluginApi } from './usePluginApi.js'
@@ -27,30 +27,20 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
 
   const open = (id: number | string) => window.location.assign(`${adminRoute}/collections/${collectionSlug}/${id}`)
 
+  const providerName = providers.length > 1 ? 'your video provider' : (provider?.label ?? 'your video provider')
+
   return (
-    <div data-testid="video-list-uploader" style={{ ...styles.card, marginBottom: 16 }}>
-      <div style={styles.row}>
-        <span style={styles.muted}>
-          Videos are uploaded directly to {providers.length > 1 ? 'your video provider' : (provider?.label ?? 'your video provider')}.
-        </span>
-        <div style={styles.actions}>
-          <button
-            data-testid="video-open-upload"
-            onClick={() => setMode(mode === 'upload' ? 'closed' : 'upload')}
-            style={styles.button}
-            type="button"
-          >
+    <div className="pvs pvs-container pvs-card" data-testid="video-list-uploader" style={{ marginBottom: 'var(--pvs-space)' }}>
+      <div className="pvs-row">
+        <span className="pvs-muted">Videos upload straight from your browser to {providerName}.</span>
+        <div className="pvs-actions">
+          <PvsButton kind={mode === 'upload' || mode === 'bulk' ? 'secondary' : 'primary'} onClick={() => setMode(mode === 'upload' ? 'closed' : 'upload')} testId="video-open-upload">
             Upload video
-          </button>
+          </PvsButton>
           {canImport && (
-            <button
-              data-testid="video-open-import"
-              onClick={() => setMode(mode === 'import' ? 'closed' : 'import')}
-              style={styles.button}
-              type="button"
-            >
+            <PvsButton onClick={() => setMode(mode === 'import' ? 'closed' : 'import')} testId="video-open-import">
               Import from URL
-            </button>
+            </PvsButton>
           )}
         </div>
       </div>
@@ -78,6 +68,7 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
       )}
       {mode === 'import' && (
         <form
+          className="pvs-actions"
           onSubmit={(e) => {
             e.preventDefault()
             setBusy(true)
@@ -88,35 +79,32 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
               .catch((err: Error) => setError(err.message))
               .finally(() => setBusy(false))
           }}
-          style={styles.actions}
         >
           <input
             aria-label="Video URL"
+            className="pvs-input"
             data-testid="video-import-url"
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://example.com/video.mp4"
             required
-            style={{ ...styles.input, flex: '1 1 320px' }}
+            style={{ flex: '3 1 18rem' }}
             type="url"
             value={url}
           />
           <input
             aria-label="Title"
+            className="pvs-input"
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Title (optional)"
-            style={{ ...styles.input, flex: '0 1 200px' }}
+            style={{ flex: '1 1 10rem' }}
             value={title}
           />
-          <button data-testid="video-import-submit" disabled={busy} style={styles.button} type="submit">
+          <PvsButton disabled={busy} kind="primary" testId="video-import-submit" type="submit">
             {busy ? 'Importing…' : 'Import'}
-          </button>
+          </PvsButton>
         </form>
       )}
-      {error && (
-        <span role="alert" style={styles.error}>
-          {error}
-        </span>
-      )}
+      {error && <Notice tone="danger">{error}</Notice>}
     </div>
   )
 }

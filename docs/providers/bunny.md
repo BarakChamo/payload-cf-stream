@@ -93,7 +93,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | Animated poster | Bunny's own | `preview.webp`, made by Bunny; its range can't be chosen |
 | Image poster | yes | Set as the video's thumbnail. Bunny downloads the image, so it must be at a public URL. Private or local URLs (e.g. in development) keep Bunny's previous thumbnail, and a warning is logged; the plugin's own URLs still use the image |
 | Seek previews | no | Bunny makes seek sprites for its own player, in an undocumented layout, so there's no storyboard track for other players |
-| Signed playback | per library | See below. The admin shows the library's state read-only |
+| Signed playback | optional, per library | Bunny's embed and CDN token authentication, off unless you turn it on. See below. The admin shows the library's state read-only |
 | Allowed origins | per library | Use the library's allowed referrers in Bunny. The per-video field is hidden |
 | Captions upload | yes | WebVTT (or SRT), sent base64-encoded |
 | AI captions | yes | Bunny transcription, ISO 639-1 target languages. The track is named `<lang>-auto` |

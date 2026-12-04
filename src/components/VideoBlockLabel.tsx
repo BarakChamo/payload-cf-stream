@@ -6,7 +6,7 @@ import React, { useEffect, useState } from 'react'
 import type { VideoPlayback } from '../types.js'
 
 import { videoDocId } from '../frontend/source.js'
-import { STATUS_TEXT } from './styles.js'
+import { sizedThumbnail, StatusPill } from './ui.js'
 
 type Preview = { playback?: VideoPlayback | null; status?: string; title?: string }
 
@@ -47,17 +47,23 @@ export const VideoBlockLabel: React.FC<{ clientProps?: { collectionSlug?: string
   const number = typeof rowNumber === 'number' ? String(rowNumber + 1).padStart(2, '0') : ''
 
   return (
-    <span data-video-block-label="" style={{ alignItems: 'center', display: 'inline-flex', gap: 8, minWidth: 0 }}>
+    <span className="pvs pvs-block-label" data-video-block-label="">
       {thumb ? (
-        <img alt="" height={27} src={`${thumb}${thumb.includes('?') ? '&' : '?'}height=54`} style={{ borderRadius: 2, objectFit: 'cover' }} width={48} />
+        <img
+          alt=""
+          className="pvs-thumb pvs-block-label__thumb"
+          decoding="async"
+          height={27}
+          loading="lazy"
+          src={sizedThumbnail(thumb, preview?.playback?.provider, 54)}
+          width={48}
+        />
       ) : null}
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span className="pvs-block-label__title">
         {number ? `${number} ` : ''}
         {title}
       </span>
-      {preview?.status && preview.status !== 'ready' ? (
-        <span style={{ fontSize: 12, opacity: 0.7 }}>({STATUS_TEXT[preview.status] ?? preview.status})</span>
-      ) : null}
+      {preview?.status && preview.status !== 'ready' ? <StatusPill status={preview.status} /> : null}
     </span>
   )
 }

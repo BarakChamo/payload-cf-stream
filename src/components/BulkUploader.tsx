@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from 'react'
 
 import type { PluginApi } from './api.js'
 
-import { formatBytes, styles } from './styles.js'
+import { formatBytes } from './format.js'
+import { Notice, Progress, PvsButton, StatusPill } from './ui.js'
 import { type QueuedUpload, useUploadQueue } from './useUploadQueue.js'
 
 export type BulkUploaderProps = {
@@ -18,6 +19,15 @@ export type BulkUploaderProps = {
   onClose?: () => void
   /** Provider id for the new documents. */
   provider?: string
+}
+
+const TONE: Record<QueuedUpload['status'], 'error' | 'muted' | 'success' | 'warning'> = {
+  cancelled: 'muted',
+  done: 'success',
+  error: 'error',
+  paused: 'muted',
+  queued: 'muted',
+  uploading: 'warning',
 }
 
 const STATUS: Record<QueuedUpload['status'], string> = {
@@ -47,8 +57,9 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, do
   const done = queue.items.filter((i) => i.status === 'done').length
 
   return (
-    <div data-testid="video-bulk-uploader" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="pvs-stack" data-testid="video-bulk-uploader">
       <div
+        className={`pvs-dropzone pvs-dropzone--compact${dragging ? ' pvs-dropzone--active' : ''}`}
         data-testid="video-bulk-dropzone"
         onClick={() => inputRef.current?.click()}
         onDragLeave={() => setDragging(false)}
@@ -61,12 +72,16 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, do
           setDragging(false)
           queue.add(e.dataTransfer.files)
         }}
-        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            inputRef.current?.click()
+          }
+        }}
         role="button"
-        style={{ ...styles.dropzone(dragging), padding: 16 }}
         tabIndex={0}
       >
-        <span style={styles.muted}>Drop more videos here, or click to add files. Each becomes its own video.</span>
+        <span className="pvs-muted">Drop more videos here, or click to add files. Each becomes its own video.</span>
         <input
           accept="video/*,audio/*,.mkv,.mov,.mp4,.webm,.avi,.flv,.mpg,.mpeg,.mxf,.ts,.lxf,.gxf,.3gp,.ogg"
           data-testid="video-bulk-file-input"
@@ -82,74 +97,51 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, do
           type="file"
         />
       </div>
-      <table style={styles.table}>
-        <tbody>
-          {queue.items.map((item) => {
-            const pct = item.total ? (item.loaded / item.total) * 100 : 0
-            const id = item.result?.id
-            return (
-              <tr data-status={item.status} data-testid="video-bulk-item" key={item.key}>
-                <td style={{ ...styles.td, maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <ul className="pvs-list" aria-label="Uploads">
+        {queue.items.map((item) => {
+          const pct = item.total ? (item.loaded / item.total) * 100 : 0
+          const id = item.result?.id
+          const active = item.status === 'uploading' || item.status === 'paused'
+          return (
+            <li className="pvs-list__item" data-status={item.status} data-testid="video-bulk-item" key={item.key}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {id !== undefined && docHref && item.status === 'done' ? <a href={docHref(id)}>{item.file.name}</a> : item.file.name}
-                  <div style={styles.muted}>{formatBytes(item.file.size)}</div>
-                </td>
-                <td style={{ ...styles.td, width: '40%' }}>
-                  <div style={styles.muted}>
+                </div>
+                <div className="pvs-muted">{formatBytes(item.file.size)}</div>
+              </div>
+              <div className="pvs-stack" style={{ gap: 4 }}>
+                <span>
+                  <StatusPill tone={TONE[item.status]}>
                     {STATUS[item.status]}
-                    {(item.status === 'uploading' || item.status === 'paused') && ` · ${pct.toFixed(0)}%`}
-                  </div>
-                  {(item.status === 'uploading' || item.status === 'paused') && (
-                    <div style={styles.progressOuter}>
-                      <div style={styles.progressInner(pct)} />
-                    </div>
-                  )}
-                  {item.error && (
-                    <span role="alert" style={styles.error}>
-                      {item.error}
-                    </span>
-                  )}
-                </td>
-                <td style={{ ...styles.td, textAlign: 'right' }}>
-                  <div style={{ ...styles.actions, justifyContent: 'flex-end' }}>
-                    {item.status === 'uploading' && item.result && item.result.upload.protocol !== 'post' && (
-                      <button onClick={() => queue.pause(item.key)} style={styles.button} type="button">
-                        Pause
-                      </button>
-                    )}
-                    {item.status === 'paused' && (
-                      <button onClick={() => queue.resume(item.key)} style={styles.button} type="button">
-                        Resume
-                      </button>
-                    )}
-                    {['paused', 'queued', 'uploading'].includes(item.status) && (
-                      <button onClick={() => queue.cancel(item.key)} style={styles.button} type="button">
-                        Cancel
-                      </button>
-                    )}
-                    {(item.status === 'error' || item.status === 'cancelled') && (
-                      <button onClick={() => queue.retry(item.key)} style={styles.button} type="button">
-                        Retry
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      <div style={styles.row}>
-        <span data-testid="video-bulk-summary" style={styles.muted}>
+                    {active ? ` · ${pct.toFixed(0)}%` : ''}
+                  </StatusPill>
+                </span>
+                {active && <Progress label={`Uploading ${item.file.name}`} value={pct} />}
+                {item.error && <Notice tone="danger">{item.error}</Notice>}
+              </div>
+              <div className="pvs-actions pvs-actions--end">
+                {item.status === 'uploading' && item.result && item.result.upload.protocol !== 'post' && (
+                  <PvsButton onClick={() => queue.pause(item.key)}>Pause</PvsButton>
+                )}
+                {item.status === 'paused' && <PvsButton onClick={() => queue.resume(item.key)}>Resume</PvsButton>}
+                {['paused', 'queued', 'uploading'].includes(item.status) && <PvsButton onClick={() => queue.cancel(item.key)}>Cancel</PvsButton>}
+                {(item.status === 'error' || item.status === 'cancelled') && <PvsButton onClick={() => queue.retry(item.key)}>Retry</PvsButton>}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <div className="pvs-row">
+        <span aria-live="polite" className="pvs-muted" data-testid="video-bulk-summary">
           {done} of {queue.items.length} uploaded{running ? ` · ${running} in progress` : ''}
         </span>
-        <div style={styles.actions}>
-          <button onClick={queue.clearFinished} style={styles.button} type="button">
-            Clear finished
-          </button>
+        <div className="pvs-actions">
+          <PvsButton onClick={queue.clearFinished}>Clear finished</PvsButton>
           {onClose && (
-            <button disabled={running > 0} onClick={onClose} style={styles.button} type="button">
+            <PvsButton disabled={running > 0} kind="primary" onClick={onClose}>
               Close
-            </button>
+            </PvsButton>
           )}
         </div>
       </div>

@@ -63,6 +63,10 @@ The live provider suite (`npm run test:live`) uploads real videos and needs cred
 ## Guidelines
 
 - **Support both Payload versions.** Code goes through the small compatibility helpers in `src/utils` wherever Payload 3 and 4 differ. Never import from `next/*` in the components; use `@payloadcms/ui`.
+- **Admin UI: use Payload's components and tokens.**
+  - Use the building blocks in `src/components/ui.tsx`: Payload's `Button` and `Pill`, plus `Notice` and `Progress`. Use `CopyToClipboard` and `ShimmerEffect` from `@payloadcms/ui`.
+  - Style with the `pvs-` classes in `src/components/styles.css`. It maps Payload 4 tokens with Payload 3 fallbacks; no inline colors or hard-coded spacing.
+  - Panels are container queries (`pvs-container`), so check narrow widths and dark mode. The admin E2E suite runs on both Payload versions.
 - **Add tests with every change.** Unit tests cover pure modules, integration tests cover anything that touches Payload, and E2E tests cover admin UI behaviour. If you add a provider API call, also teach that provider's fake (`src/testing/<provider>.ts`, e.g. `src/testing/cloudflare.ts`) to handle it. Provider-neutral behaviour is tested in `test/int`; provider-specific behaviour in `test/int/<provider>` and `test/unit/<provider>`.
 - **Update the docs.** New options go in [docs/configuration.md](./docs/configuration.md), and user-visible changes get a line under "Unreleased" in [CHANGELOG.md](./CHANGELOG.md).
 - **Keep the core provider-neutral.** The core (`src/core`, `src/service.ts`, `src/collection.ts`, `src/endpoints`) never imports a provider. Provider code lives in `src/providers/<provider>` and is reached only through the `VideoProvider` interface and its `capabilities`.

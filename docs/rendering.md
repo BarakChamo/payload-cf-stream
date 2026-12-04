@@ -47,6 +47,14 @@ The video documents themselves stay as private as your collection access says. V
 
 ## Signed (private) videos
 
+Signed playback is optional on every provider, and off by default: videos play from public URLs unless you turn it on.
+
+| Provider | Where it's set | Signing key |
+| --- | --- | --- |
+| Cloudflare Stream | Per video | Optional. Without one, the playback endpoint asks Cloudflare's rate-limited `/token` API |
+| Mux | Per video | Required. Mux has no token API, so signed videos without a key have no playback URLs |
+| Bunny Stream | Per library, in Bunny's dashboard (embed and CDN token authentication) | The library's token keys, set before turning token authentication on |
+
 Turn on `signedPlayback` for a video (or `upload.signedPlayback` for every new one). Then:
 - **With a signing key**, every read includes freshly signed URLs, for readers that pass `access.playback`. That means `signingKey` on Cloudflare and Mux, and the token keys on Bunny.
 - **Without one**, reads return `urls: null`. `Video` then calls the playback endpoint, which can only sign through Cloudflare's rate-limited `/token` API. Mux and Bunny have no such API, so configure their keys.

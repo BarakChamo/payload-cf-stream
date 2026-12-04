@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### Admin UI
+
+- **Uses the admin's design tokens on Payload 3 and 4.**
+  - Panels, notices, inputs, lists and progress bars take their colors, borders and radii from Payload 4's `--color-*` and `--radius-*` tokens, falling back to Payload 3's `--theme-*` and `--style-radius-*`.
+  - Before, Payload 4 got hard-coded light colors, so buttons were unreadable in dark mode.
+  - Styles now ship as a stylesheet (`styles.css`) instead of inline styles, so hover, focus and drag states work.
+- **Payload's own components:**
+  - `Button` for every action;
+  - `Pill` for statuses;
+  - `CopyToClipboard` for URLs (webhook URL, playback URLs);
+  - `ShimmerEffect` while the player loads.
+- **Responsive:**
+  - Panels lay themselves out by the width they're given (container queries), from the main column to a phone.
+  - Caption, download and upload rows stack on narrow widths.
+  - The poster picker puts the saved poster above its controls.
+- **Tidier:**
+  - The video panel shows length, size and the provider ID as labeled facts.
+  - Captions and downloads are separate sections.
+  - Playback URLs come with copy buttons.
+  - The poster section no longer nests a card in Payload's collapsible.
+  - The poster type and Bunny's thumbnail number are set by the picker only, so their raw fields are hidden.
+  - The list view's Duration column reads `1:05` instead of `65`.
+- **Faster:**
+  - Components that load the same video's playback URLs at once share one request.
+  - Thumbnails load lazily, with fixed sizes.
+  - Thumbnails are resized only where the provider supports it, and signed URLs are never changed: adding `height` to a signed Mux thumbnail broke it.
+- **Accessibility:**
+  - Real tabs for the poster modes.
+  - Labeled progress bars and thumbnail choices.
+  - Errors announced as alerts.
+  - Keyboard focus outlines on dropzones, tabs and inputs.
+
 ### Features
 
 - **Poster picker:** the video's new **Poster** section in the admin chooses what viewers see before playback. The choice applies on save, and the saved poster is shown alongside. See [Posters](./docs/rendering.md#posters). The options:

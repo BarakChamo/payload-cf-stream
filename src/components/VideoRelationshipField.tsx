@@ -7,7 +7,7 @@ import React, { useState } from 'react'
 
 import type { ClientProviderInfo } from '../core/provider.js'
 
-import { styles } from './styles.js'
+import { PvsButton } from './ui.js'
 import { Uploader } from './Uploader.js'
 import { usePluginApi } from './usePluginApi.js'
 
@@ -52,12 +52,12 @@ export const VideoRelationshipField: React.FC<
   }
 
   return (
-    <div data-testid="video-relationship-field">
+    <div className="pvs pvs-container pvs-relationship" data-testid="video-relationship-field">
       <RelationshipField {...props} />
       {!disabled && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, marginTop: 8 }}>
+        <div className="pvs-relationship__upload pvs-stack">
           {open ? (
-            <div style={{ ...styles.card, marginBottom: 0 }}>
+            <div className="pvs-card">
               <Uploader
                 api={api}
                 label="Upload a new video"
@@ -68,27 +68,23 @@ export const VideoRelationshipField: React.FC<
                 }}
                 providers={providers}
               />
-              <div>
-                <button onClick={() => setOpen(false)} style={styles.button} type="button">
-                  Cancel
-                </button>
+              <div className="pvs-actions">
+                <PvsButton onClick={() => setOpen(false)}>Cancel</PvsButton>
               </div>
             </div>
           ) : (
-            <div style={styles.actions}>
-              <button
-                data-testid="video-relationship-upload"
+            <div className="pvs-actions">
+              <PvsButton
                 onClick={() => {
                   setUploaded(null)
                   setOpen(true)
                 }}
-                style={styles.button}
-                type="button"
+                testId="video-relationship-upload"
               >
                 Upload new video
-              </button>
+              </PvsButton>
               {uploaded && (
-                <span role="status" style={styles.muted}>
+                <span className="pvs-muted" role="status">
                   {uploaded}
                 </span>
               )}

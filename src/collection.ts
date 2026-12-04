@@ -188,6 +188,8 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
           {
             name: 'mode',
             type: 'select',
+            // Set by the picker's tabs.
+            admin: { hidden: true },
             defaultValue: 'frame',
             options: imageCollection ? [...POSTER_MODES] : POSTER_MODES.filter((m) => m.value !== 'image'),
             validate: validateMode as never,
@@ -195,10 +197,8 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
           {
             name: 'choice',
             type: 'number',
-            admin: {
-              condition: (data) => mode(data) === 'frame' && posterSupport(service, data).posterFrame === 'choices',
-              description: "Which of the provider's generated thumbnails to show (1 to 5).",
-            },
+            // Set by the picker's thumbnail grid.
+            admin: { hidden: true },
             label: 'Thumbnail',
             max: 5,
             min: 1,
@@ -370,7 +370,15 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       type: 'collapsible',
       admin: { initCollapsed: true, position: 'sidebar' },
       fields: [
-        { name: 'duration', type: 'number', admin: { ...readOnly, description: 'Seconds' } },
+        {
+          name: 'duration',
+          type: 'number',
+          admin: {
+            ...readOnly,
+            ...(enabled ? { components: { Cell: `${PKG}/client#DurationCell` } } : {}),
+            description: 'Seconds',
+          },
+        },
         {
           type: 'row',
           fields: [

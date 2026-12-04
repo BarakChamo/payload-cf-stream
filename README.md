@@ -22,7 +22,7 @@
 
 - **One `videos` collection, any provider.** Cloudflare Stream, Mux and Bunny Stream behind the same fields, admin and API. Configure one or several.
 - **Uploads skip your server.** Files go from the browser straight to the provider, large ones resume after interruptions, and editors can upload many at once.
-- **A real admin for video.** Upload, processing status, preview, replace, import from URL, a poster picker (any frame, an animated clip or an image), captions (uploaded or AI) and downloads. Editors can also upload straight from any video field.
+- **A real admin for video.** Upload, processing status, preview, replace, import from URL, a poster picker (any frame, an animated clip or an image), captions (uploaded or AI) and downloads. It's built from Payload's own components and design tokens, so it fits the admin in light and dark themes on Payload 3 and 4. Editors can also upload straight from any video field.
 - **Play it anywhere.** React components for video fields, blocks and rich text, with the provider's player or yours (hls.js, Video.js, Vidstack, Mux Player…).
 - **Public or private.** Visitors watch the videos your pages embed. Signed playback and access hooks decide who sees private ones.
 - **Member uploads.** Let your site's users upload, with ownership, review before publishing, limits and a drop-in form.
@@ -116,7 +116,7 @@ The admin shows only what a video's provider can do, and endpoints for anything 
 | Browser upload | POST (≤200 MB) or tus | resumable chunked PUT | tus, signed by your server |
 | Import by URL, server upload, adopt existing | ✓ | ✓ | ✓ |
 | Encoding progress | ✓ | ✓ (while transcoding) | ✓ |
-| Signed playback | per video | per video | library-wide |
+| Signed playback (optional, off by default) | per video; signing key optional | per video; signing key required | library-wide (Bunny token authentication) |
 | Per-video allowed origins | ✓ | — | — |
 | Poster | any frame, GIF clip, image | any frame, WebP clip, image | 1 of 5 thumbnails, preview, image |
 | Seek previews (storyboard) | ✓ (generated) | ✓ | — |
@@ -187,7 +187,10 @@ videoJSXConverters()                                     // video blocks in rich
 
 - **Video documents** follow your collection access. By default, only logged-in users can read them.
 - **Embedded videos** play for anyone who can read the page they're on. Signed videos, unapproved member uploads and anything `access.playback` denies are excluded.
-- **Signed playback:** turn on `signedPlayback` per video (or for every upload). Readers who pass `access.playback` get tokens that outlast the video.
+- **Signed playback** is optional and off by default.
+  - Turn it on per video, or for every upload with `upload.signedPlayback`. On Bunny it's a library setting instead.
+  - Readers who pass `access.playback` get tokens that outlast the video.
+  - Mux needs a signing key for signed videos. Cloudflare works without one, through its rate-limited token API.
 
 → [Who can watch](./docs/rendering.md#who-can-watch) and [signed videos](./docs/rendering.md#signed-private-videos)
 

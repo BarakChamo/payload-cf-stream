@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { PluginApi } from './api.js'
 
-import { statusTone, styles } from './styles.js'
+import { Notice, PvsButton, StatusPill } from './ui.js'
 
 type Caption = { generated?: boolean | null; label?: null | string; language: string; status?: null | string }
 
@@ -67,68 +67,51 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
   const validLanguage = LANGUAGE_RE.test(language)
 
   return (
-    <div data-testid="video-captions" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <h4 style={styles.heading}>Captions</h4>
+    <section className="pvs-section" data-testid="video-captions">
+      <h4 className="pvs-subtitle">Captions</h4>
       {captions === null ? (
-        <span style={styles.muted}>Loading…</span>
+        <span className="pvs-muted">Loading…</span>
       ) : captions.length === 0 ? (
-        <span style={styles.muted}>No captions yet.</span>
+        <span className="pvs-muted">No captions yet.</span>
       ) : (
-        <table style={styles.table}>
-          <tbody>
-            {captions.map((c) => (
-              <tr key={c.language}>
-                <td style={styles.td}>
-                  <code>{c.language}</code> {c.label && c.label !== c.language ? c.label : ''}
-                  {c.generated ? ' (AI)' : ''}
-                </td>
-                <td style={styles.td}>
-                  <span style={styles.badge(statusTone(c.status === 'processing' ? 'queued' : c.status))}>{c.status ?? 'ready'}</span>
-                </td>
-                <td style={{ ...styles.td, textAlign: 'right' }}>
-                  <button
-                    disabled={busy}
-                    onClick={() => void run(() => api.deleteCaption(id, c.language))}
-                    style={styles.button}
-                    type="button"
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="pvs-list">
+          {captions.map((c) => (
+            <li className="pvs-list__item" key={c.language}>
+              <span style={{ minWidth: 0 }}>
+                <code>{c.language}</code> {c.label && c.label !== c.language ? c.label : ''}
+                {c.generated ? ' (AI)' : ''}
+              </span>
+              <span>
+                <StatusPill status={c.status === 'processing' ? 'queued' : (c.status ?? 'ready')}>{c.status ?? 'ready'}</StatusPill>
+              </span>
+              <span className="pvs-actions pvs-actions--end">
+                <PvsButton disabled={busy} onClick={() => void run(() => api.deleteCaption(id, c.language))}>
+                  Delete
+                </PvsButton>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-      <div style={styles.actions}>
+      <div className="pvs-actions">
         <input
           aria-label="Caption language (BCP 47)"
+          className="pvs-input"
           data-testid="video-caption-language"
           onChange={(e) => setLanguage(e.target.value.trim())}
           placeholder="en"
-          style={{ ...styles.input, width: 90 }}
+          style={{ width: '6rem' }}
           value={language}
         />
         {canUpload && (
-          <button
-            data-testid="video-caption-upload"
-            disabled={busy || !validLanguage}
-            onClick={() => fileRef.current?.click()}
-            style={styles.button}
-            type="button"
-          >
+          <PvsButton disabled={busy || !validLanguage} onClick={() => fileRef.current?.click()} testId="video-caption-upload">
             Upload .vtt
-          </button>
+          </PvsButton>
         )}
         {canGenerate && (
-          <button
-            disabled={busy || !validLanguage}
-            onClick={() => void run(() => api.generateCaption(id, language))}
-            style={styles.button}
-            type="button"
-          >
+          <PvsButton disabled={busy || !validLanguage} onClick={() => void run(() => api.generateCaption(id, language))}>
             Generate with AI
-          </button>
+          </PvsButton>
         )}
         <input
           accept=".vtt,text/vtt"
@@ -145,12 +128,8 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
           type="file"
         />
       </div>
-      {!validLanguage && <span style={styles.error}>Use a language tag like “en” or “pt-BR”.</span>}
-      {error && (
-        <span role="alert" style={styles.error}>
-          {error}
-        </span>
-      )}
-    </div>
+      {!validLanguage && <Notice tone="warning">Use a language tag like “en” or “pt-BR”.</Notice>}
+      {error && <Notice tone="danger">{error}</Notice>}
+    </section>
   )
 }

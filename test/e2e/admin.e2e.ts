@@ -172,7 +172,7 @@ test.describe('Video admin UI', () => {
   test('captions: VTT upload and delete, AI generation; downloads can be removed', async ({ page }) => {
     await openReadyVideo(page, 'e2e captions')
     const captions = page.getByTestId('video-captions')
-    const row = (lang: string) => captions.locator('tr', { has: page.locator('code', { hasText: new RegExp(`^${lang}$`) }) })
+    const row = (lang: string) => captions.locator('li', { has: page.locator('code', { hasText: new RegExp(`^${lang}$`) }) })
 
     await captions.getByTestId('video-caption-language').fill('fr')
     await captions.getByTestId('video-caption-file').setInputFiles(VTT)
@@ -213,7 +213,7 @@ test.describe('Video admin UI', () => {
     await downloads.getByTestId(`video-enable-${type}`).click()
     await expect(downloads.getByTestId(`video-download-${type}`)).toBeVisible({ timeout: 30_000 })
     await downloads
-      .locator('tr', { has: page.getByTestId(`video-download-${type}`) })
+      .locator('li', { has: page.getByTestId(`video-download-${type}`) })
       .getByRole('button', { name: 'Remove' })
       .click()
     await expect(downloads.getByTestId(`video-enable-${type}`)).toBeVisible({ timeout: 30_000 })

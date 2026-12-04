@@ -82,7 +82,22 @@ await start(file, { title: 'My video' })
 
 [`examples/custom-upload/vanilla-upload.ts`](../examples/custom-upload/vanilla-upload.ts) handles the protocols by hand, without the package's client code. A webhook, the sync-pending job or `POST /:id/sync` then moves the document to `ready`.
 
-The admin components are exported from `payload-video-streaming/client`: `Uploader`, `BulkUploader`, `ListUploader`, `VideoField`, `VideoRelationshipField` (the `videoField()` input), `CaptionsManager`, `DownloadsPanel`, `ThumbnailCell`, `VideoBlockLabel`, `ChunkedUpload` and the `VideoApiError` class.
+The admin components are exported from `payload-video-streaming/client`:
+- **Uploading:** `Uploader`, `BulkUploader`, `ListUploader` and `VideoRelationshipField` (the `videoField()` input).
+- **The video panel:** `VideoField`, `CaptionsManager`, `DownloadsPanel` and `PosterPicker`.
+- **List cells and labels:** `ThumbnailCell`, `DurationCell` and `VideoBlockLabel`.
+- **Webhooks:** `WebhookStatusPanel`.
+- **Lower level:** `ChunkedUpload` and the `VideoApiError` class.
+
+### Admin styling
+
+The admin components use Payload's own `Button`, `Pill`, `CopyToClipboard` and `ShimmerEffect`, so they look like the rest of the admin.
+
+Everything else is styled by one stylesheet, `styles.css`, which ships with the components:
+- **Class names:** all start with `pvs-`.
+- **Colors and radii:** they come from the admin's design tokens. Payload 4's `--color-*` and `--radius-*` come first, then Payload 3's `--theme-*` and `--style-radius-*`. So light, dark and high-contrast themes apply on both versions.
+- **Plugin variables:** the tokens are mapped to `--pvs-*` variables (`--pvs-text`, `--pvs-bg-2`, `--pvs-border`, `--pvs-radius`…). Override them in your admin CSS to restyle the plugin.
+- **Layout:** panels use container queries, so they adapt to the width they're placed in.
 
 ## Access helpers
 

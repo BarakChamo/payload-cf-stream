@@ -50,7 +50,7 @@ Or let `videoOptionsFromEnv()` read the [environment variables](../configuration
 | --- | --- |
 | Browser upload | One POST for files up to `directUploadMaxBytes` (200 MB), resumable tus above that |
 | Import by URL, server upload, adopt an existing library | ✓ |
-| Signed playback | Per video. Signed locally with `signingKey`, or through the rate-limited `/token` API without one |
+| Signed playback | Optional, per video, off by default. Signed locally with `signingKey`, or through the rate-limited `/token` API without one |
 | Allowed origins | Per video |
 | Poster frame | Any frame (stored by Cloudflare as a fraction of the duration) |
 | Animated poster | The editor's clip as a GIF (`thumbnail.gif?time=&duration=`, 270p, 8 fps), also passed to the player as `poster` |

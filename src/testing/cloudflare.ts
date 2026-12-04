@@ -506,7 +506,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
       return
     }
 
-    // ---- tus upload: HEAD/PATCH /tus/:uid ----
+    // ---- tus upload: HEAD/PATCH/DELETE /tus/:uid ----
     const tusMatch = /^\/tus\/([a-f0-9]+)$/.exec(url.pathname)
     if (tusMatch) {
       const video = this.videos.get(tusMatch[1]!)
@@ -546,6 +546,13 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
           this.onUploaded(video)
         }
         res.writeHead(204, { ...tusHeaders, 'upload-offset': String(video.uploadOffset) })
+        res.end()
+        return
+      }
+      if (method === 'DELETE') {
+        // tus termination: a cancelled upload is discarded.
+        this.videos.delete(video.uid)
+        res.writeHead(204, { ...CORS, 'tus-resumable': '1.0.0' })
         res.end()
         return
       }

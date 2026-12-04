@@ -6,7 +6,8 @@ import type { ClientProviderInfo } from '../core/provider.js'
 import type { CreateUploadResult } from '../types.js'
 import type { PluginApi } from './api.js'
 
-import { formatBytes, styles } from './styles.js'
+import { formatBytes } from './format.js'
+import { Notice, Progress, PvsButton } from './ui.js'
 import { useVideoUpload } from './useVideoUpload.js'
 
 export type UploaderProps = {
@@ -61,49 +62,32 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
   if (state.phase === 'uploading' || state.phase === 'preparing') {
     const pct = state.phase === 'uploading' && state.total ? (state.loaded / state.total) * 100 : 0
     return (
-      <div data-testid="video-upload-progress" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={styles.row}>
-          <span>
+      <div className="pvs-stack" data-testid="video-upload-progress">
+        <div className="pvs-row">
+          <span aria-live="polite">
             {state.phase === 'preparing'
               ? 'Preparing upload…'
               : `${state.paused ? 'Paused' : 'Uploading'} — ${state.loaded > 0 ? formatBytes(state.loaded) : '0 B'} / ${formatBytes(state.total)} (${pct.toFixed(0)}%)`}
           </span>
           {state.phase === 'uploading' && (
-            <div style={styles.actions}>
+            <div className="pvs-actions">
               {state.result.upload.protocol !== 'post' &&
-                (state.paused ? (
-                  <button onClick={resume} style={styles.button} type="button">
-                    Resume
-                  </button>
-                ) : (
-                  <button onClick={pause} style={styles.button} type="button">
-                    Pause
-                  </button>
-                ))}
-              <button onClick={cancel} style={styles.button} type="button">
-                Cancel
-              </button>
+                (state.paused ? <PvsButton onClick={resume}>Resume</PvsButton> : <PvsButton onClick={pause}>Pause</PvsButton>)}
+              <PvsButton onClick={cancel}>Cancel</PvsButton>
             </div>
           )}
         </div>
-        <div style={styles.progressOuter}>
-          <div style={styles.progressInner(pct)} />
-        </div>
+        <Progress label="Upload progress" value={pct} />
       </div>
     )
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="pvs-stack">
       {id === undefined && providers.length > 1 && (
-        <label style={styles.actions}>
-          <span style={styles.muted}>Upload to</span>
-          <select
-            data-testid="video-provider-select"
-            onChange={(e) => setChosen(e.target.value)}
-            style={styles.input}
-            value={chosen}
-          >
+        <label className="pvs-actions">
+          <span className="pvs-muted">Upload to</span>
+          <select className="pvs-input" data-testid="video-provider-select" onChange={(e) => setChosen(e.target.value)} value={chosen}>
             {providers.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
@@ -113,6 +97,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
         </label>
       )}
       <div
+        className={`pvs-dropzone${dragging ? ' pvs-dropzone--active' : ''}`}
         data-testid="video-dropzone"
         onClick={() => inputRef.current?.click()}
         onDragLeave={() => setDragging(false)}
@@ -125,13 +110,17 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
           setDragging(false)
           handleFiles(e.dataTransfer.files)
         }}
-        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            inputRef.current?.click()
+          }
+        }}
         role="button"
-        style={styles.dropzone(dragging)}
         tabIndex={0}
       >
         <strong>{label}</strong>
-        <span style={styles.muted}>
+        <span className="pvs-muted">
           {onFiles
             ? 'Drag & drop video files here, or click to browse. Several files upload as separate videos.'
             : 'Drag & drop a video file here, or click to browse. Large files upload resumably.'}
@@ -150,13 +139,9 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
         />
       </div>
       {state.phase === 'error' && (
-        <div style={styles.row}>
-          <span role="alert" style={styles.error}>
-            {state.error}
-          </span>
-          <button onClick={reset} style={styles.button} type="button">
-            Dismiss
-          </button>
+        <div className="pvs-row">
+          <Notice tone="danger">{state.error}</Notice>
+          <PvsButton onClick={reset}>Dismiss</PvsButton>
         </div>
       )}
     </div>

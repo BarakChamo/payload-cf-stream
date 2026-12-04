@@ -83,7 +83,7 @@ The first five are the names Mux's own SDKs read.
 | Import from URL | yes | `POST /video/v1/assets` with `inputs[].url` |
 | Server uploads | yes | a direct upload sent from the server, then the plugin waits for the asset |
 | Encoding progress | yes | Mux reports `progress` while transcoding non-standard input and while optimizing; while ingesting it's 0, so the admin shows no percentage |
-| Signed playback per video | yes | by swapping playback ids (below) |
+| Signed playback per video | yes, optional (off by default) | needs a signing key; switching swaps playback ids (below) |
 | Allowed origins per video | no | use a [playback restriction](https://www.mux.com/docs/guides/secure-video-playback) (`playback.playbackRestrictionId`) for the whole environment |
 | Poster frame | yes | any frame; the asset's `thumbnail_time`, set once the video is ready |
 | Animated poster | yes | the editor's clip as animated WebP (`animated.webp?start=&end=`, up to 10 s), signed into the `g` token for private videos |
