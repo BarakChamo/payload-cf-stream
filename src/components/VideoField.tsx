@@ -3,6 +3,7 @@
 import { CopyToClipboard, ShimmerEffect, useDocumentInfo, useForm, useFormFields } from '@payloadcms/ui'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { StatsAdminSection, StatsRangeName } from '../core/stats.js'
 import type { ClientProviderInfo } from '../core/provider.js'
 import type { VideoTranslationKey } from '../translations/index.js'
 import type { VideoDoc, VideoPlayback } from '../types.js'
@@ -10,6 +11,7 @@ import type { PluginApi } from './api.js'
 
 import { CaptionsManager } from './CaptionsManager.js'
 import { DownloadsPanel } from './DownloadsPanel.js'
+import { VideoStatsPanel } from './VideoStatsPanel.js'
 import { formatBytes, formatDuration, statusText } from './format.js'
 import { Notice, Progress, PvsButton, StatusPill, withCode } from './ui.js'
 import { Uploader } from './Uploader.js'
@@ -23,6 +25,8 @@ export type VideoFieldClientProps = {
   pollIntervalMs?: number
   /** The configured providers and what they support. */
   providers?: ClientProviderInfo[]
+  /** The viewing stats panel (`stats.admin`); absent when it's off. */
+  stats?: { collapsed: boolean; defaultRange: StatsRangeName; sections: StatsAdminSection[] }
 }
 
 const FIELDS_FROM_SYNC = [
@@ -335,6 +339,18 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
           <h4 className="pvs-subtitle">{t('payload-video-streaming:downloads')}</h4>
           <span className="pvs-muted">{t('payload-video-streaming:downloadsLibrary', { provider: providerLabel })}</span>
         </section>
+      )}
+      {ready && caps?.stats && clientProps.stats && (
+        <VideoStatsPanel
+          api={api}
+          collapsed={clientProps.stats.collapsed}
+          defaultRange={clientProps.stats.defaultRange}
+          duration={info.duration}
+          historyDays={caps.stats.historyDays}
+          id={id}
+          key={`stats-${uid}`}
+          sections={clientProps.stats.sections}
+        />
       )}
     </div>
   )

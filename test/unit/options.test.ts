@@ -206,13 +206,28 @@ describe('videoField', () => {
 describe('stats options', () => {
   const stub = () => new StubProvider({ stats: true })
 
-  it('are on for every provider by default, cached 15 minutes, 30 days by default', () => {
-    expect(resolveOptions({ providers: [stub()] }).stats).toEqual({ cacheSeconds: 900, defaultRange: '30d', enabled: true })
+  it('are on for every provider by default, cached 15 minutes, 30 days by default, with every admin table', () => {
+    expect(resolveOptions({ providers: [stub()] }).stats).toEqual({
+      admin: { collapsed: false, sections: ['totals', 'daily', 'countries', 'retention'] },
+      cacheSeconds: 900,
+      defaultRange: '30d',
+      enabled: true,
+    })
+  })
+
+  it('configure the admin panel: its tables and whether it starts collapsed, or no panel', () => {
+    expect(resolveOptions({ providers: [stub()], stats: { admin: { collapsed: true, sections: ['daily', 'totals'] } } }).stats.admin).toEqual({
+      collapsed: true,
+      sections: ['daily', 'totals'],
+    })
+    expect(resolveOptions({ providers: [stub()], stats: { admin: false } }).stats.admin).toBe(false)
+    expect(() => resolveOptions({ providers: [stub()], stats: { admin: { sections: ['charts' as never] } } })).toThrow(/unknown section "charts"/)
   })
 
   it('can be turned off, limited to providers, and configured', () => {
     expect(resolveOptions({ providers: [stub()], stats: false }).stats.enabled).toBe(false)
     expect(resolveOptions({ providers: [stub()], stats: { cacheSeconds: 0, defaultRange: '7d', providers: ['stub'] } }).stats).toEqual({
+      admin: { collapsed: false, sections: ['totals', 'daily', 'countries', 'retention'] },
       cacheSeconds: 0,
       defaultRange: '7d',
       enabled: true,

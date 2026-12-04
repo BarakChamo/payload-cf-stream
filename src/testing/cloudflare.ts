@@ -558,6 +558,17 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
       return json(res, 200, envelope(this.publicVideo(video)), CORS)
     }
 
+    // ---- Test control (Cloudflare fake only): POST /__fake/videos/:uid/minutes-viewed { minutes, country?, time? } ----
+    const viewedMatch = /^\/__fake\/videos\/([a-f0-9]+)\/minutes-viewed$/.exec(url.pathname)
+    if (viewedMatch && method === 'POST') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}') as { country?: string; minutes?: number; time?: string }
+      if (!(typeof body.minutes === 'number' && body.minutes > 0)) {
+        return json(res, 400, failure(10005, 'minutes is required'), CORS)
+      }
+      this.addMinutesViewed({ country: body.country ?? 'US', minutes: body.minutes, time: body.time ?? new Date(), uid: viewedMatch[1]! })
+      return json(res, 200, envelope({ ok: true }), CORS)
+    }
+
     // ---- Basic browser upload: POST /upload/:uid (multipart, field "file") ----
     const uploadMatch = /^\/upload\/([a-f0-9]+)$/.exec(url.pathname)
     if (uploadMatch && method === 'POST') {

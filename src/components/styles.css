@@ -303,6 +303,76 @@
   margin-bottom: calc(var(--pvs-space) * 0.6);
 }
 
+/* A section that opens and closes, titled like other sections (e.g. viewing stats). */
+.pvs-disclosure.pvs-section > summary {
+  color: var(--pvs-text);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+/* ---- Tables (viewing stats) ------------------------------------------------------------- */
+
+.pvs-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.pvs-table table {
+  border-collapse: collapse;
+  font-size: 0.875em;
+  min-width: 100%;
+}
+
+.pvs-table th,
+.pvs-table td {
+  border-bottom: 1px solid var(--pvs-border);
+  padding: calc(var(--pvs-space) * 0.35) calc(var(--pvs-space) * 0.6);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.pvs-table th {
+  color: var(--pvs-text-2);
+  font-weight: 500;
+}
+
+.pvs-table tbody tr:hover {
+  background: var(--pvs-bg-2);
+}
+
+.pvs-table .pvs-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pvs-table-title {
+  font-size: 0.875em;
+  font-weight: 600;
+  margin: 0 0 calc(var(--pvs-space) * 0.4);
+}
+
+.pvs-link {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  color: var(--pvs-text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.875em;
+  padding: 0;
+  text-decoration: underline;
+}
+
+.pvs-link:hover {
+  color: var(--pvs-text);
+}
+
+.pvs-definitions {
+  font-size: 0.8125em;
+  margin: 0;
+  padding-left: 1.1em;
+}
+
 /* ---- Poster picker ---------------------------------------------------------------------- */
 
 .pvs-poster {

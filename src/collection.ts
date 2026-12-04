@@ -27,6 +27,10 @@ const readOnly = { readOnly: true } as const
 /** Props the admin components need: the collection and what each configured provider supports. */
 export const adminClientProps = (service: VideoService) => ({
   collectionSlug: service.collectionSlug,
+  // The stats panel: its tables and the range it opens on (absent when stats or the panel are off).
+  ...(service.options.stats.enabled && service.options.stats.admin
+    ? { stats: { ...service.options.stats.admin, defaultRange: service.options.stats.defaultRange } }
+    : {}),
   defaultProvider: service.providers.defaultId,
   // The admin sees stats only where they're served (`stats` options), not just where the provider has them.
   providers: service.providers.all.map((p) => {
