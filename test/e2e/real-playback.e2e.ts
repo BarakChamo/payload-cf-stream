@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { login } from './auth.js'
 
 /**
  * Frontend playback against a real provider account (E2E_REAL_PROVIDER=1): the example pages play
@@ -10,16 +11,6 @@ test.skip(process.env.E2E_REAL_PROVIDER !== '1', 'Needs a real provider account 
 const provider = process.env.VIDEO_PROVIDER || 'cloudflare'
 const SAMPLE = process.env.VIDEO_LIVE_IMPORT_URL || 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
 
-const login = async (page: Page) => {
-  await page.goto('/admin')
-  const email = page.locator('input[name="email"]')
-  if (await email.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await email.fill('dev@payloadcms.com')
-    await page.locator('input[name="password"]').fill('test')
-    await page.locator('button[type="submit"]').click()
-  }
-  await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
-}
 
 test.describe('Real playback on the frontend', () => {
   let videoId: number | string

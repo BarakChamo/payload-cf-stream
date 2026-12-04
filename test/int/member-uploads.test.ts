@@ -154,6 +154,20 @@ describe('moderation', () => {
   })
 })
 
+describe('moderation and embedded videos', () => {
+  it('keeps unapproved videos unwatchable where embedded, and shows approved ones', async () => {
+    const { body } = await upload('viewer')
+    const post = await ctx.payload.create({ collection: 'posts', data: { title: 'embeds', video: body.id } as never, overrideAccess: true })
+    const read = async () => {
+      const res = await ctx.api('GET', `/posts/${post.id}?depth=1`, { as: 'editor' })
+      return ((await res.json()) as { video: unknown }).video
+    }
+    expect(typeof (await read())).not.toBe('object') // pending: only the id
+    await ctx.payload.update({ id: body.id, collection: SLUG, data: { moderation: 'approved' } as never, overrideAccess: true })
+    expect(await read()).toMatchObject({ id: body.id, playback: expect.any(Object) })
+  })
+})
+
 describe('upload rules', () => {
   it('refuses files over maxFileSize (413)', async () => {
     const { body, res } = await upload('viewer', { size: MAX_SIZE + 1 })

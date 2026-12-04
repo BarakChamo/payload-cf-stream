@@ -2,7 +2,22 @@
 
 ## Unreleased
 
+### Changed
+
+- **Logged-out visitors can watch embedded videos** (`playback.embedded`, on by default).
+  - Previously, visitors who couldn't read the videos collection got only the video's id on pages that embed it, so it didn't play. Under Payload's default access (logged-in users only), logged-out visitors couldn't watch any video.
+  - Now, anyone who can read a document can watch the videos it embeds: video fields, video blocks, your own blocks containing a `videoField()`, and rich text.
+  - Restricted videos stay hidden: signed playback, unapproved videos with `moderation`, and those `access.playback` denies.
+  - Video documents still can't be listed or fetched by id without read access.
+  - Set `playback.embedded: false` for the previous behaviour.
+- **`access.playback` now also applies to reads:** when it denies a reader, the virtual `playback` field has no URLs, including for unsigned videos. Before, it only controlled signed tokens on reads and the playback endpoint.
+
 ### Features
+
+- **Rendering guide and examples:** [docs/rendering.md](./docs/rendering.md) covers which component to use for video fields, blocks, rich text, your own blocks, a page per video and client-only apps, plus who can watch and caching. New examples:
+  - your own block with a background video and a custom player ([custom-block](./examples/frontend/custom-block/));
+  - a page per video with Open Graph metadata ([video-page](./examples/frontend/video-page/page.tsx));
+  - a client-only player ([client-side](./examples/frontend/client-side/ClientOnlyVideo.tsx)).
 
 - **Member uploads:** let your site's users upload their own videos. See [docs/member-uploads.md](./docs/member-uploads.md).
   - `ownership` records each video's uploader in an `owner` relationship.
@@ -43,6 +58,9 @@
 - `.env.example` covers Mux and Bunny.
 
 ### Testing
+
+- **E2E runs without the dev app's autoLogin,** so frontend pages are tested as real logged-out visitors (autoLogin had signed every visitor in as the admin). The admin tests sign in through the login API.
+- `useUploadQueue` has unit tests: concurrency, order, pause, cancel, retry, failures and StrictMode.
 
 - **Webhooks verified against real accounts for all three providers:** each provider's signed webhook alone moved a real upload to `ready`. The Cloudflare delivery test can now reuse an existing public URL (`VIDEO_LIVE_WEBHOOK_PUBLIC_URL`).
 - **Real webhook delivery for Mux and Bunny:** `test/live/webhook-delivery-mux.test.ts` and `webhook-delivery-bunny.test.ts` serves Payload on a fixed port behind a public URL (e.g. a cloudflared tunnel). It then checks that the provider's signed webhooks alone move an upload to `ready`.

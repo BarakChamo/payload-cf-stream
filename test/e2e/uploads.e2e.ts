@@ -1,6 +1,7 @@
 import { type Browser, expect, type Page, test } from '@playwright/test'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { login as loginAdmin } from './auth.js'
 
 /**
  * Upload flows beyond a single admin upload: several files at once from the list view, uploading from
@@ -14,16 +15,6 @@ const VTT = path.join(fixtures, 'sample.en.vtt')
 const real = process.env.E2E_REAL_PROVIDER === '1'
 const READY_TIMEOUT = real ? 480_000 : 30_000
 
-const loginAdmin = async (page: Page) => {
-  await page.goto('/admin')
-  const email = page.locator('input[name="email"]')
-  if (await email.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await email.fill('dev@payloadcms.com')
-    await page.locator('input[name="password"]').fill('test')
-    await page.locator('button[type="submit"]').click()
-  }
-  await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
-}
 
 type Doc = { id: number | string; moderation?: string; owner?: unknown; status?: string; title?: string }
 
@@ -118,29 +109,44 @@ test.describe('Upload flows', () => {
     await expect(mine).toHaveAttribute('data-moderation', 'pending', { timeout: 30_000 })
     await expect(mine).toContainText('Waiting for review')
 
-    // Other members don't see it until an admin approves it. (Not checked anonymously: the dev app's
-    // admin autoLogin signs in every request that has no session as the dev admin.)
+    // Video documents are private in the dev app (admins, and each member's own). Visitors watch
+    // videos embedded in public pages, once an admin approves them.
     const admin = await freshPage(browser)
     await loginAdmin(admin)
     const [video] = await findVideos(admin, 'Member clip')
     expect(video).toMatchObject({ moderation: 'pending', status: 'ready' })
+    const created = await admin.request.post('/api/pages', { data: { heroVideo: video!.id, title: 'Member clip page' } })
+    expect(created.status()).toBe(201)
+    const pageId = ((await created.json()) as { doc: { id: number | string } }).doc.id
+
     await admin.request.post('/api/members', { data: { email: 'other-member@example.com', name: 'Other', password: 'other' } })
     const other = await freshPage(browser)
     expect((await other.request.post('/api/members/login', { data: { email: 'other-member@example.com', password: 'other' } })).status()).toBe(200)
-    expect((await other.request.get(`/api/videos/${video!.id}`)).status()).toBe(404)
+    const visitor = await freshPage(browser)
+
+    // Pending: not watchable, even where embedded.
+    await visitor.goto(`/examples/video/${pageId}`)
+    await expect(visitor.getByRole('heading', { name: 'Member clip page' })).toBeVisible()
+    await expect(visitor.locator('iframe')).toHaveCount(0)
 
     // Members can't approve their own videos; admins can.
     await member.request.patch(`/api/videos/${video!.id}`, { data: { moderation: 'approved' } })
-    expect((await other.request.get(`/api/videos/${video!.id}`)).status()).toBe(404)
+    expect(await (await admin.request.get(`/api/videos/${video!.id}`)).json()).toMatchObject({ moderation: 'pending' })
     expect((await admin.request.patch(`/api/videos/${video!.id}`, { data: { moderation: 'approved' } })).status()).toBe(200)
-    expect((await other.request.get(`/api/videos/${video!.id}`)).status()).toBe(200)
-    // ...and can't edit or delete it.
-    expect((await other.request.patch(`/api/videos/${video!.id}`, { data: { title: 'Taken over' } })).status()).toBe(403)
+
+    // Approved: logged-out visitors watch it on the page, but still can't read the video document.
+    await visitor.goto(`/examples/video/${pageId}`)
+    await expect(visitor.locator('iframe')).toHaveCount(1, { timeout: 30_000 })
+    expect((await visitor.request.get(`/api/videos/${video!.id}`)).status()).toBe(403)
+    // Other members can't read, edit or delete it either.
+    expect((await other.request.get(`/api/videos/${video!.id}`)).status()).toBe(404)
+    expect((await other.request.patch(`/api/videos/${video!.id}`, { data: { title: 'Taken over' } })).status()).not.toBe(200)
     expect((await other.request.delete(`/api/videos/${video!.id}`)).status()).not.toBe(200)
+    await admin.request.delete(`/api/pages/${pageId}`)
 
     await member.reload()
     await expect(member.getByTestId('member-videos').locator('li', { hasText: 'Member clip' })).toContainText('Published')
 
-    await Promise.all([member.close(), admin.close(), other.close()])
+    await Promise.all([member.close(), admin.close(), other.close(), visitor.close()])
   })
 })

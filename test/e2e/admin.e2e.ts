@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { E2E_PROVIDER, expected } from './providers.js'
+import { login } from './auth.js'
 
 const fixtures = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures')
 const SMALL = path.join(fixtures, 'sample-2s.mp4')
@@ -16,17 +17,6 @@ const READY_TIMEOUT = real ? 480_000 : 30_000
 /** Bunny manages downloads and signing per library, names AI caption tracks `<lang>-auto` and has no DASH. */
 const bunny = provider === 'bunny'
 
-const login = async (page: Page) => {
-  await page.goto('/admin')
-  // Dev config auto-logs in; fall back to the form if disabled.
-  const email = page.locator('input[name="email"]')
-  if (await email.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await email.fill('dev@payloadcms.com')
-    await page.locator('input[name="password"]').fill('test')
-    await page.locator('button[type="submit"]').click()
-  }
-  await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
-}
 
 const FAKE_URL = `http://127.0.0.1:${process.env.E2E_FAKE_PORT}`
 const IMPORT_URL = real

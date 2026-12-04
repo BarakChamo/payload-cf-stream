@@ -1,6 +1,6 @@
 # API reference
 
-The REST endpoints, uploading from your own frontend, the server-side API and the video statuses. For rendering videos in React, see the [README](../README.md#rendering-on-your-site).
+The REST endpoints, uploading from your own frontend, the server-side API and the video statuses. For rendering videos in React, see the [README](./rendering.md).
 
 - [Statuses](#statuses)
 - [REST endpoints](#rest-endpoints)

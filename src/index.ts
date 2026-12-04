@@ -35,7 +35,7 @@ export { isVideoStatus, VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/statu
 export type { VideoStatus } from './core/status.js'
 export { videoOptionsFromEnv } from './env.js'
 export type { VideoOptionsFromEnvOverrides } from './env.js'
-export { videoField } from './fields.js'
+export { embeddedVideoIds, videoField } from './fields.js'
 export type { VideoFieldArgs } from './fields.js'
 export type { VideoPlayerOptions, VideoSource } from './frontend/source.js'
 export { blockPlayerOptions, getVideoSource, isVideoSourceExpired, videoDocId, videoIframeSrc } from './frontend/source.js'

@@ -2,7 +2,7 @@
 
 Providers encode videos asynchronously. A webhook tells your site the moment a video is ready (or fails), so documents update without anyone polling.
 
-Webhooks are optional. Without them, videos update while someone has them open in the admin, or on a schedule with [`syncPendingTask`](../README.md#keeping-status-in-sync).
+Webhooks are optional. Without them, videos update while someone has them open in the admin, or on a schedule with [`syncPendingTask`](../README.md#status-updates-and-webhooks).
 
 Each provider has its own endpoint, `POST /api/<collection>/webhook/<provider id>`. With the defaults, that's:
 

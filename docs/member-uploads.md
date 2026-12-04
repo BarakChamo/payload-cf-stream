@@ -97,7 +97,7 @@ export const UploadForm = () => (
 
 - **Styling:** style it with the `pvs-uploader*` class names and `data-phase` (`idle`, `uploading`, `processing`, `ready`, `error`).
 - **Custom UI:** render your own with `children={(state, { pause, resume, cancel, reset }) => …}`.
-- **Status updates:** while processing, it polls the video document. Make sure something updates it: [webhooks](../README.md#keeping-status-in-sync), or `syncPendingTask`. Without either, pass `sync`, which asks the provider on every poll; the user needs update access to their video.
+- **Status updates:** while processing, it polls the video document. Make sure something updates it: [webhooks](../README.md#status-updates-and-webhooks), or `syncPendingTask`. Without either, pass `sync`, which asks the provider on every poll; the user needs update access to their video.
 
 **Building your own upload UI:**
 - `useVideoStatus(id)` follows a video until it's ready.

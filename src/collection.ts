@@ -120,7 +120,9 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
     }
     try {
       const allowed = await service.checkExtraAccess(service.options.access.playback, req, doc)
-      return await service.getPlayback(doc, { localSigningOnly: true, sign: allowed })
+      const playback = await service.getPlayback(doc, { localSigningOnly: true, sign: allowed })
+      // `access.playback` decides who receives playback URLs, signed or not.
+      return allowed ? playback : { ...playback, expiresAt: undefined, signed: false, token: undefined, urls: null }
     } catch (err) {
       req.payload.logger.warn({ err, msg: `[${PKG}] could not build playback URLs for ${doc.assetId}` })
       return null
