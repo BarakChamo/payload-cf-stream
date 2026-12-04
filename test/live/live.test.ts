@@ -324,9 +324,9 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
     const pub = (await (await ctx.api('GET', `/${SLUG}/${upload.id}/playback`)).json()) as any
     expect((await fetch(pub.urls.hls)).status).toBe(200)
 
-    // Toggle signed URLs through Payload → pushed to Cloudflare
-    const patch = await ctx.api('PATCH', `/${SLUG}/${upload.id}`, { as: 'editor', body: { signedPlayback: true } })
-    expect(patch.status).toBe(200)
+    // Turn on the provider's signedPlayback (one setting for all its videos) and apply it to existing videos
+    ;(ctx.provider.options as { signedPlayback?: boolean }).signedPlayback = true
+    expect((await getVideo(ctx.payload).applySigning()).updated).toBeGreaterThanOrEqual(1)
     expect((await client.getVideo(upload.uid)).requireSignedURLs).toBe(true)
     expect([401, 403]).toContain(await pollStatus(pub.urls.hls, [401, 403]))
 
