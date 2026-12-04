@@ -53,7 +53,7 @@ export {
 } from './migrate/cfStream.js'
 export type { LegacyCfStreamDoc, MigrateFromCfStreamOptions, MigrateFromCfStreamResult } from './migrate/cfStream.js'
 export { DEFAULT_COLLECTION_SLUG, resolveOptions } from './options.js'
-export { videoPlugin } from './plugin.js'
+export { EMBEDDED_VIDEO_FIELDS, videoPlugin } from './plugin.js'
 export { assetToDocData, getVideo, matchesAllowedType, SKIP_SYNC_CONTEXT_KEY, VideoService } from './service.js'
 export type {
   AdoptExistingResult,

@@ -31,7 +31,7 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 | Method | Path | Description |
 | --- | --- | --- |
 | `POST` | `/upload` | `{ size, filename?, title?, id?, provider?, type? }` → `{ id, provider, assetId?, upload }`. Signing follows the provider's `signedPlayback` setting. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
-| `POST` | `/import` | `{ url, title?, provider? }`: the provider fetches the video from the URL |
+| `POST` | `/import` | `{ url, title?, provider? }` → `{ doc }`: the provider fetches the video from the URL |
 | `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured. See [Webhooks](./webhooks.md) |
 | `GET` | `/webhooks/status` | Per provider: whether webhooks are configured, the URL to register, setup steps, and the last delivery and rejection. Needs unrestricted `update` access |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
@@ -45,7 +45,9 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 | `DELETE` | `/:id/captions/:language` | Delete a caption track |
 | `GET`/`POST` | `/:id/downloads` | Read or create downloads (`{ type: 'default' \| 'audio' }`) |
 | `DELETE` | `/:id/downloads/:type` | Remove a download |
-| any | `/providers/:provider/…` | Extra endpoints a provider contributes, if any |
+| any | `/providers/:provider/…` | Extra endpoints a provider contributes, if any. They need `update` access to the videos collection unless the provider sets `access: 'read'` or `'public'` |
+
+Documents in responses (`/import`, `/:id/sync`) are read with the caller's access, so field-level `access.read` applies. A caller who can't read the document gets its `id` and `status` only.
 
 Provider API failures return `502` (or the provider's `404`/`429`) with `{ errors, provider, providerErrors }`.
 
@@ -159,5 +161,7 @@ Providers implement the `VideoProvider` interface exported from the package root
   - `capabilities.animatedPoster`: `clip` or `preview`;
   - `capabilities.storyboard`: `native`, or `generated` with `frameUrl()`;
   - `playback()` receives the editor's poster in `asset.poster`.
+
+Providers can add endpoints (`endpoints`), mounted under `/providers/:provider/…`. Each one's `access` says who may call it: `update` (the default) for callers who may update videos, `read` for those who may read them, or `public` for anyone, e.g. a callback from the provider, which then has to authenticate the request itself.
 
 A `capabilities` object tells the core which admin panels and endpoints to show. Cloudflare's implementation (`src/providers/cloudflare/provider.ts`) is the reference.

@@ -43,6 +43,15 @@ const page = await payload.findByID({ collection: 'pages', id, depth: 1, overrid
 
 The video documents themselves stay as private as your collection access says. Visitors can't list them, read them by id, or call the playback endpoint, unless your access allows it. `playback.embedded: false` turns embedding off, so playback then follows the videos collection's read access only.
 
+**Visitors get only what a player needs.** A video read only because it's embedded comes with `id`, `title`, `provider`, `assetId`, `playbackId`, `status`, `readyToStream`, `signedPlayback`, `progress`, `duration`, `width`, `height`, `thumbnailTime`, `poster`, `captions`, `error`, `playback`, `createdAt` and `updatedAt` (exported as `EMBEDDED_VIDEO_FIELDS`). Internal fields such as the owner, `meta`, `creator` and the provider's raw data are left out. Readers with access to the videos collection get the whole document. To give visitors fields you added with `collection.override`, list them in `playback.embeddedFields`:
+
+```ts
+videoPlugin({
+  playback: { embeddedFields: ['description', 'credits'] },
+  // …
+})
+```
+
 **Signed videos** play only with a token. Visitors get one when they can read the video and `access.playback` allows it. See [Signed (private) videos](#signed-private-videos).
 
 ## Signed (private) videos

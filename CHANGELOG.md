@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Security
+
+- **Embedded videos:** visitors who can read a video only because a page embeds it get the fields a player needs (`EMBEDDED_VIDEO_FIELDS`), not internal ones like the owner, `meta`, `creator` or the provider's raw data. `playback.embeddedFields` adds more.
+- **Endpoint responses** (`/import`, `/:id/sync`) are read with the caller's access, so field-level read access applies.
+- **Provider endpoints** (`/providers/:provider/…`) need `update` access to the videos collection by default. A provider's endpoint can set `access: 'read'` or `'public'`.
+
+### Admin UI
+
+- `allowedOrigins` and `meta` moved from the sidebar into an "Embedding and metadata" section in the main column.
+
+
 Fixes from a review against the Payload, Mux, Bunny and Cloudflare docs.
 
 ### Package
