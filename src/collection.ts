@@ -14,9 +14,10 @@ import type { ResolvedModeration, ResolvedOwnership, VideoDoc, VideoStatusChange
 import type { ProviderCapabilities } from './core/provider.js'
 
 import { clientProviderInfo, posterCapabilities } from './core/provider.js'
-import { VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
+import { VIDEO_STATUSES } from './core/status.js'
 import { buildEndpoints } from './endpoints/index.js'
 import { SKIP_SYNC_CONTEXT_KEY } from './service.js'
+import { i18nLabel as l, type LooseT, STATUS_KEYS, translate } from './translations/index.js'
 import { payloadMajorVersion } from './utils/version.js'
 
 const PKG = 'payload-video-streaming'
@@ -72,9 +73,11 @@ const ownerField = (ownership: ResolvedOwnership): Field => {
     name: ownership.field,
     type: 'relationship',
     access: { update: ({ req }) => !req.user || ownership.canAssign({ req }) },
-    admin: { description: 'Who uploaded the video', position: 'sidebar' },
+    admin: { description: l('payload-video-streaming:descOwner'), position: 'sidebar' },
     hooks: { beforeChange: [hook] },
     index: true,
+    // A renamed field keeps Payload's label from its name.
+    ...(ownership.field === 'owner' ? { label: l('payload-video-streaming:fieldOwner') } : {}),
     relationTo: ownership.relationTo,
   } as Field
 }
@@ -96,13 +99,14 @@ const moderationField = (moderation: ResolvedModeration): Field => {
     name: moderation.field,
     type: 'select',
     access: { update: ({ req }) => !req.user || moderation.canModerate({ req }) },
-    admin: { description: 'Review state of the video', position: 'sidebar' },
+    admin: { description: l('payload-video-streaming:descModeration'), position: 'sidebar' },
     hooks: { beforeChange: [hook] },
     index: true,
+    ...(moderation.field === 'moderation' ? { label: l('payload-video-streaming:fieldModeration') } : {}),
     options: [
-      { label: 'Pending review', value: 'pending' },
-      { label: 'Approved', value: 'approved' },
-      { label: 'Rejected', value: 'rejected' },
+      { label: l('payload-video-streaming:moderationPending'), value: 'pending' },
+      { label: l('payload-video-streaming:moderationApproved'), value: 'approved' },
+      { label: l('payload-video-streaming:moderationRejected'), value: 'rejected' },
     ],
   } as Field
 }
@@ -150,9 +154,9 @@ const posterSupport = (service: VideoService, doc: unknown) => {
 }
 
 const POSTER_MODES = [
-  { label: 'Frame', value: 'frame' },
-  { label: 'Animated clip', value: 'animated' },
-  { label: 'Image', value: 'image' },
+  { label: l('payload-video-streaming:posterModeFrame'), value: 'frame' },
+  { label: l('payload-video-streaming:posterModeAnimated'), value: 'animated' },
+  { label: l('payload-video-streaming:posterModeImage'), value: 'image' },
 ] as const
 
 /**
@@ -162,16 +166,17 @@ const POSTER_MODES = [
 const posterSection = (service: VideoService, enabled: boolean, clientProps: ReturnType<typeof adminClientProps>): Field => {
   const imageCollection = service.options.poster.imageCollection
   const mode = (data: unknown) => ((data as null | Partial<VideoDoc>)?.poster?.mode ?? 'frame') as string
-  const validateMode = (value: unknown, { data }: { data: unknown }) => {
+  const validateMode = (value: unknown, { data, req }: { data: unknown; req?: { t?: unknown } }) => {
+    const t = req?.t as LooseT | undefined
     if (value !== undefined && value !== null && !POSTER_MODES.some((m) => m.value === value)) {
-      return `Unknown poster mode "${String(value)}"`
+      return translate(t, 'payload-video-streaming:validatePosterMode', { mode: String(value) })
     }
     const support = posterSupport(service, data)
     if (value === 'animated' && !support.animatedPoster) {
-      return 'This video\'s provider has no animated posters'
+      return translate(t, 'payload-video-streaming:validatePosterAnimated')
     }
     if (value === 'image' && !imageCollection) {
-      return 'Set `poster.imageCollection` in the plugin options to use images as posters'
+      return translate(t, 'payload-video-streaming:validatePosterImage')
     }
     return true
   }
@@ -207,7 +212,7 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
             type: 'number',
             // Set by the picker's thumbnail grid.
             admin: { hidden: true },
-            label: 'Thumbnail',
+            label: l('payload-video-streaming:fieldThumbnail'),
             max: 5,
             min: 1,
           },
@@ -219,10 +224,10 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
                 type: 'number',
                 admin: {
                   condition: (data) => mode(data) === 'animated' && posterSupport(service, data).animatedPoster === 'clip',
-                  description: 'Seconds',
+                  description: l('payload-video-streaming:descSeconds'),
                   step: 0.1,
                 },
-                label: 'Clip start',
+                label: l('payload-video-streaming:fieldClipStart'),
                 min: 0,
               },
               {
@@ -230,11 +235,11 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
                 type: 'number',
                 admin: {
                   condition: (data) => mode(data) === 'animated' && posterSupport(service, data).animatedPoster === 'clip',
-                  description: 'Seconds (1 to 10)',
+                  description: l('payload-video-streaming:descClipLength'),
                   step: 0.5,
                 },
                 defaultValue: 3,
-                label: 'Clip length',
+                label: l('payload-video-streaming:fieldClipLength'),
                 max: 10,
                 min: 1,
               },
@@ -246,6 +251,7 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
                   name: 'image',
                   type: 'upload',
                   admin: { condition: (data: unknown) => mode(data) === 'image' },
+                  label: l('payload-video-streaming:fieldImage'),
                   relationTo: imageCollection,
                 },
               ] as Field[])
@@ -260,14 +266,14 @@ const posterSection = (service: VideoService, enabled: boolean, clientProps: Ret
         type: 'number',
         admin: {
           condition: (data) => mode(data) === 'frame' && posterSupport(service, data).posterFrame === 'time',
-          description: 'Poster frame position, in seconds.',
+          description: l('payload-video-streaming:descFrameTime'),
           step: 0.1,
         },
-        label: 'Frame time',
+        label: l('payload-video-streaming:fieldFrameTime'),
         min: 0,
       },
     ],
-    label: 'Poster',
+    label: l('payload-video-streaming:sectionPoster'),
   } as Field
 }
 
@@ -294,7 +300,7 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
   }
 
   const fields: Field[] = [
-    { name: 'title', type: 'text', index: true },
+    { name: 'title', type: 'text', index: true, label: l('payload-video-streaming:fieldTitle') },
     ...(enabled
       ? ([
           {
@@ -304,7 +310,7 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
               components: { Cell: `${PKG}/client#ThumbnailCell`, Field: false },
               disableListColumn: false,
             },
-            label: 'Preview',
+            label: l('payload-video-streaming:fieldPreview'),
           },
           {
             name: 'videoField',
@@ -319,18 +325,19 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
     {
       name: 'provider',
       type: 'text',
-      admin: { ...readOnly, description: 'Where the video is stored', position: 'sidebar' },
+      admin: { ...readOnly, description: l('payload-video-streaming:descProvider'), position: 'sidebar' },
       ...(service.providers.defaultId ? { defaultValue: service.providers.defaultId } : {}),
       index: true,
+      label: l('payload-video-streaming:fieldProvider'),
     },
     ...(service.options.ownership ? [ownerField(service.options.ownership)] : []),
     ...(service.options.moderation ? [moderationField(service.options.moderation)] : []),
     {
       name: 'assetId',
       type: 'text',
-      admin: { ...readOnly, description: "The provider's video id", position: 'sidebar' },
+      admin: { ...readOnly, description: l('payload-video-streaming:descAssetId'), position: 'sidebar' },
       index: true,
-      label: 'Asset ID',
+      label: l('payload-video-streaming:fieldAssetId'),
     },
     {
       name: 'assetKey',
@@ -344,13 +351,15 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       type: 'select',
       admin: { ...readOnly, position: 'sidebar' },
       index: true,
-      options: VIDEO_STATUSES.map((value) => ({ label: VIDEO_STATUS_LABELS[value], value })),
+      label: l('payload-video-streaming:fieldStatus'),
+      options: VIDEO_STATUSES.map((value) => ({ label: l(STATUS_KEYS[value]), value })),
     },
     {
       name: 'readyToStream',
       type: 'checkbox',
       admin: { ...readOnly, position: 'sidebar' },
       defaultValue: false,
+      label: l('payload-video-streaming:fieldReadyToStream'),
     },
     {
       name: 'signedPlayback',
@@ -359,11 +368,11 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       // (editable only for custom providers that sign per video).
       access: { update: ({ doc }) => perVideoSigning(doc) },
       admin: {
-        description: "Playback needs a signed token. Set for all of the provider's videos in its configuration (`signedPlayback`).",
+        description: l('payload-video-streaming:descSignedPlayback'),
         position: 'sidebar',
       },
       defaultValue: service.options.upload.signedPlayback,
-      label: 'Signed playback',
+      label: l('payload-video-streaming:fieldSignedPlayback'),
     },
     {
       type: 'collapsible',
@@ -375,35 +384,54 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
           admin: {
             ...readOnly,
             ...(enabled ? { components: { Cell: `${PKG}/client#DurationCell` } } : {}),
-            description: 'Seconds',
+            description: l('payload-video-streaming:descSeconds'),
           },
+          label: l('payload-video-streaming:fieldDuration'),
         },
         {
           type: 'row',
           fields: [
-            { name: 'width', type: 'number', admin: readOnly },
-            { name: 'height', type: 'number', admin: readOnly },
+            { name: 'width', type: 'number', admin: readOnly, label: l('payload-video-streaming:fieldWidth') },
+            { name: 'height', type: 'number', admin: readOnly, label: l('payload-video-streaming:fieldHeight') },
           ],
         },
-        { name: 'size', type: 'number', admin: { ...readOnly, description: 'Bytes' } },
-        { name: 'progress', type: 'number', admin: { ...readOnly, description: 'Encoding progress (%)' }, max: 100, min: 0 },
-        { name: 'playbackId', type: 'text', admin: readOnly, index: true },
-        { name: 'uploadId', type: 'text', admin: readOnly, index: true },
-        { name: 'creator', type: 'text', admin: readOnly },
-        { name: 'uploadedAt', type: 'date', admin: { ...readOnly, date: { pickerAppearance: 'dayAndTime' } } },
-        { name: 'readyAt', type: 'date', admin: { ...readOnly, date: { pickerAppearance: 'dayAndTime' } } },
-        { name: 'lastSyncedAt', type: 'date', admin: { ...readOnly, date: { pickerAppearance: 'dayAndTime' } } },
+        { name: 'size', type: 'number', admin: { ...readOnly, description: l('payload-video-streaming:descBytes') }, label: l('payload-video-streaming:fieldSize') },
+        {
+          name: 'progress',
+          type: 'number',
+          admin: { ...readOnly, description: l('payload-video-streaming:descProgress') },
+          label: l('payload-video-streaming:fieldProgress'),
+          max: 100,
+          min: 0,
+        },
+        { name: 'playbackId', type: 'text', admin: readOnly, index: true, label: l('payload-video-streaming:fieldPlaybackId') },
+        { name: 'uploadId', type: 'text', admin: readOnly, index: true, label: l('payload-video-streaming:fieldUploadId') },
+        { name: 'creator', type: 'text', admin: readOnly, label: l('payload-video-streaming:fieldCreator') },
+        {
+          name: 'uploadedAt',
+          type: 'date',
+          admin: { ...readOnly, date: { pickerAppearance: 'dayAndTime' } },
+          label: l('payload-video-streaming:fieldUploadedAt'),
+        },
+        { name: 'readyAt', type: 'date', admin: { ...readOnly, date: { pickerAppearance: 'dayAndTime' } }, label: l('payload-video-streaming:fieldReadyAt') },
+        {
+          name: 'lastSyncedAt',
+          type: 'date',
+          admin: { ...readOnly, date: { pickerAppearance: 'dayAndTime' } },
+          label: l('payload-video-streaming:fieldLastSyncedAt'),
+        },
         {
           name: 'error',
           type: 'group',
           admin: readOnly,
           fields: [
-            { name: 'code', type: 'text', admin: readOnly },
-            { name: 'message', type: 'text', admin: readOnly },
+            { name: 'code', type: 'text', admin: readOnly, label: l('payload-video-streaming:fieldCode') },
+            { name: 'message', type: 'text', admin: readOnly, label: l('payload-video-streaming:fieldMessage') },
           ],
+          label: l('payload-video-streaming:fieldError'),
         },
       ],
-      label: 'Details',
+      label: l('payload-video-streaming:sectionDetails'),
     },
     {
       // Longer settings live in the main column (the sidebar is for short, at-a-glance fields).
@@ -415,17 +443,19 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
           type: 'text',
           admin: {
             condition: (data) => perVideoOrigins(data),
-            description: 'Hostnames allowed to embed this video (empty = any). e.g. example.com, *.example.com',
+            description: l('payload-video-streaming:descAllowedOrigins'),
           },
           hasMany: true,
+          label: l('payload-video-streaming:fieldAllowedOrigins'),
         },
         {
           name: 'meta',
           type: 'json',
-          admin: { description: 'Custom metadata stored on the provider asset.' },
+          admin: { description: l('payload-video-streaming:descMeta') },
+          label: l('payload-video-streaming:fieldMeta'),
         },
       ],
-      label: 'Embedding and metadata',
+      label: l('payload-video-streaming:sectionEmbedding'),
     },
     {
       name: 'captions',
@@ -608,7 +638,7 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
     endpoints: enabled ? buildEndpoints(service) : [],
     fields: buildFields(service, enabled),
     hooks: enabled ? { afterChange: [afterChange], afterDelete: [afterDelete], beforeChange: [beforeChange] } : {},
-    labels: { plural: 'Videos', singular: 'Video' },
+    labels: { plural: l('payload-video-streaming:collectionPlural'), singular: l('payload-video-streaming:collectionSingular') },
     timestamps: true,
     versions: false,
   }

@@ -1,5 +1,7 @@
 import type { Access, CollectionAfterReadHook, CollectionConfig, Config, Plugin, TaskConfig, Where } from 'payload'
 
+import { deepMergeSimple } from 'payload/shared'
+
 import type { SyncPendingResult, VideoPluginOptions } from './types.js'
 
 import { videoBlock } from './blocks.js'
@@ -7,6 +9,7 @@ import { buildVideosCollection } from './collection.js'
 import { embeddedVideoIds } from './fields.js'
 import { resolveOptions } from './options.js'
 import { SERVICE_KEY, VideoService } from './service.js'
+import { translations } from './translations/index.js'
 
 /**
  * Video streaming for Payload CMS (v3 and v4).
@@ -21,7 +24,7 @@ export const videoPlugin =
     const enabled = !pluginOptions.disabled
     const service = new VideoService(options)
 
-    const config: Config = { ...incomingConfig }
+    const config: Config = { ...incomingConfig, i18n: withTranslations(incomingConfig.i18n) }
     const collections = [...(config.collections ?? [])]
     if (collections.some((c) => c.slug === options.collectionSlug)) {
       throw new Error(
@@ -83,6 +86,15 @@ export const videoPlugin =
 
     return config
   }
+
+/**
+ * Adds the plugin's admin strings to `i18n.translations`. The config's own translations are merged
+ * over them, so users can override strings or add languages.
+ */
+export const withTranslations = (i18n: Config['i18n']): NonNullable<Config['i18n']> => ({
+  ...i18n,
+  translations: deepMergeSimple(translations, (i18n?.translations ?? {}) as typeof translations) as NonNullable<Config['i18n']>['translations'],
+})
 
 /**
  * The fields visitors get on a video they can read only because it's embedded: what a player needs.

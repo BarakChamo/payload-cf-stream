@@ -9,7 +9,8 @@ import { Button, Pill } from '@payloadcms/ui'
 import React from 'react'
 
 import './styles.css'
-import { STATUS_TEXT, statusTone } from './format.js'
+import { statusText, statusTone } from './format.js'
+import { useT } from './useT.js'
 
 type ButtonProps = {
   'aria-label'?: string
@@ -45,13 +46,28 @@ export const StatusPill: React.FC<{ children?: React.ReactNode; status?: null | 
   status,
   testId,
   tone,
-}) => (
-  <span data-testid={testId} style={{ display: 'inline-flex' }}>
-    <Pill pillStyle={PILL_STYLE[tone ?? statusTone(status)]} size="small">
-      {children ?? STATUS_TEXT[status ?? ''] ?? status ?? 'Unknown'}
-    </Pill>
-  </span>
-)
+}) => {
+  const t = useT()
+  return (
+    <span data-testid={testId} style={{ display: 'inline-flex' }}>
+      <Pill pillStyle={PILL_STYLE[tone ?? statusTone(status)]} size="small">
+        {children ?? statusText(t, status)}
+      </Pill>
+    </span>
+  )
+}
+
+/** Renders `code` spans in text (setup text is written for the CLI and docs too). */
+export const withCode = (text: string): React.ReactNode =>
+  text.split(/(`[^`]+`)/).map((part, i) =>
+    part.startsWith('`') && part.endsWith('`') ? (
+      <code className="pvs-mono" key={i}>
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      part
+    ),
+  )
 
 /** An inline message: errors (announced to screen readers), warnings and information. */
 export const Notice: React.FC<{ children: React.ReactNode; testId?: string; tone?: 'danger' | 'info' | 'warning' }> = ({

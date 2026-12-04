@@ -75,7 +75,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `providers` | (required unless `disabled`) | The providers, e.g. `[cloudflareStream({ … })]`. Each needs a unique `id` |
 | `defaultProvider` | the first provider | Provider for new uploads when several are configured |
 | `collection.slug` | `videos` | Collection slug |
-| `collection.adminGroup` | (none) | Admin sidebar group |
+| `collection.adminGroup` | (none) | Admin sidebar group: a string, or labels per language (`{ en: 'Media', de: 'Medien' }`) |
 | `collection.access` | Payload defaults (logged-in users) | Access functions for the videos collection, e.g. `{ read: () => true }` for public sites. See [Who can see videos](./rendering.md#who-can-watch) |
 | `collection.override` | (none) | `(collection) => collection`: last chance to change the generated collection (access, fields, hooks…) |
 | `access.upload` | collection `create` (or `update` when replacing) | Extra check for creating uploads and imports |
@@ -108,6 +108,8 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `syncPendingTask.batchSize` / `.slug` | `50` / `videoSyncPending` | Documents per run / task slug |
 | `deleteFromProvider` | `true` | Delete the provider asset when its document is deleted |
 | `disabled` | `false` | Keeps the schema but turns off endpoints, hooks and UI. `providers` may be empty |
+
+The admin UI's text comes from Payload's `i18n.translations`, under the `payload-video-streaming` namespace. See [Translations](./i18n.md) to change strings or add languages.
 
 ## `cloudflareStream()`
 

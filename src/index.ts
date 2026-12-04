@@ -55,6 +55,8 @@ export type { LegacyCfStreamDoc, MigrateFromCfStreamOptions, MigrateFromCfStream
 export { DEFAULT_COLLECTION_SLUG, resolveOptions } from './options.js'
 export { EMBEDDED_VIDEO_FIELDS, videoPlugin } from './plugin.js'
 export { assetToDocData, getVideo, matchesAllowedType, SKIP_SYNC_CONTEXT_KEY, VideoService } from './service.js'
+export { TRANSLATIONS_NAMESPACE, translations } from './translations/index.js'
+export type { VideoTranslationKey, VideoTranslations } from './translations/index.js'
 export type {
   AdoptExistingResult,
   CreateUploadResult,

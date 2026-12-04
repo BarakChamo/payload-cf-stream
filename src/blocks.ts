@@ -3,6 +3,7 @@ import type { Block, Field } from 'payload'
 import { videoField } from './fields.js'
 import { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS } from './frontend/constants.js'
 import { DEFAULT_COLLECTION_SLUG } from './options.js'
+import { i18nLabel as l } from './translations/index.js'
 import { payloadMajorVersion } from './utils/version.js'
 
 export { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS }
@@ -39,11 +40,11 @@ export const videoBlock = ({
   defaults = {},
   fields: adjustFields,
   interfaceName = 'VideoBlock',
-  labels = { plural: 'Videos', singular: 'Video' },
+  labels = { plural: l('payload-video-streaming:blockPlural'), singular: l('payload-video-streaming:blockSingular') },
 }: VideoBlockArgs = {}): Block => {
   const fields: Field[] = [
-    videoField({ name: 'video', collectionSlug, label: 'Video', required: true }),
-    { name: 'caption', type: 'text', label: 'Caption' },
+    videoField({ name: 'video', collectionSlug, label: l('payload-video-streaming:fieldVideo'), required: true }),
+    { name: 'caption', type: 'text', label: l('payload-video-streaming:fieldCaption') },
     {
       type: 'collapsible',
       admin: { initCollapsed: true },
@@ -54,12 +55,13 @@ export const videoBlock = ({
             {
               name: 'autoplay',
               type: 'checkbox',
-              admin: { description: 'Browsers only autoplay muted videos.' },
+              admin: { description: l('payload-video-streaming:descAutoplay') },
               defaultValue: defaults.autoplay ?? false,
+              label: l('payload-video-streaming:fieldAutoplay'),
             },
-            { name: 'muted', type: 'checkbox', defaultValue: defaults.muted ?? false },
-            { name: 'loop', type: 'checkbox', defaultValue: defaults.loop ?? false },
-            { name: 'controls', type: 'checkbox', defaultValue: defaults.controls ?? true },
+            { name: 'muted', type: 'checkbox', defaultValue: defaults.muted ?? false, label: l('payload-video-streaming:fieldMuted') },
+            { name: 'loop', type: 'checkbox', defaultValue: defaults.loop ?? false, label: l('payload-video-streaming:fieldLoop') },
+            { name: 'controls', type: 'checkbox', defaultValue: defaults.controls ?? true, label: l('payload-video-streaming:fieldControls') },
           ],
         },
         {
@@ -68,17 +70,17 @@ export const videoBlock = ({
             {
               name: 'startTime',
               type: 'number',
-              admin: { description: 'Start playback at this many seconds.' },
-              label: 'Start time',
+              admin: { description: l('payload-video-streaming:descStartTime') },
+              label: l('payload-video-streaming:fieldStartTime'),
               min: 0,
             },
             {
               name: 'aspectRatio',
               type: 'select',
               defaultValue: defaults.aspectRatio ?? 'auto',
-              label: 'Aspect ratio',
+              label: l('payload-video-streaming:fieldAspectRatio'),
               options: [
-                { label: "Video's own", value: 'auto' },
+                { label: l('payload-video-streaming:aspectRatioAuto'), value: 'auto' },
                 { label: '16:9', value: 'landscape' },
                 { label: '9:16', value: 'portrait' },
                 { label: '4:3', value: 'standard' },
@@ -88,13 +90,13 @@ export const videoBlock = ({
             {
               name: 'defaultTextTrack',
               type: 'text',
-              admin: { description: 'Caption language to show by default, e.g. "en".' },
-              label: 'Default captions',
+              admin: { description: l('payload-video-streaming:descDefaultCaptions') },
+              label: l('payload-video-streaming:fieldDefaultCaptions'),
             },
           ],
         },
       ],
-      label: 'Player settings',
+      label: l('payload-video-streaming:sectionPlayerSettings'),
     },
   ]
   return {

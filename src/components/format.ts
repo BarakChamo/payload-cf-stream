@@ -1,10 +1,25 @@
 /** Formatting helpers and status labels shared by the admin components. */
-import { VIDEO_STATUS_LABELS } from '../core/status.js'
+import type { VideoT } from './useT.js'
+
+import { isVideoStatus } from '../core/status.js'
+import { STATUS_KEYS } from '../translations/index.js'
 
 export const statusTone = (status?: null | string): 'error' | 'muted' | 'success' | 'warning' =>
   status === 'ready' ? 'success' : status === 'error' ? 'error' : status ? 'warning' : 'muted'
 
-export const STATUS_TEXT: Record<string, string> = VIDEO_STATUS_LABELS
+/** A video status as text in the admin's language; unknown values as they are. */
+export const statusText = (t: VideoT, status?: null | string): string =>
+  isVideoStatus(status) ? t(STATUS_KEYS[status]) : (status ?? t('payload-video-streaming:statusUnknown'))
+
+const STATE_KEYS = {
+  error: 'payload-video-streaming:stateError',
+  processing: 'payload-video-streaming:stateProcessing',
+  ready: 'payload-video-streaming:stateReady',
+} as const
+
+/** A caption or download state (`ready`, `processing`, `error`) as text; unknown values as they are. */
+export const stateText = (t: VideoT, state: string): string =>
+  Object.hasOwn(STATE_KEYS, state) ?t(STATE_KEYS[state as keyof typeof STATE_KEYS]) : state
 
 export const formatBytes = (bytes?: null | number): string => {
   if (!bytes || bytes <= 0) {

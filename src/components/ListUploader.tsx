@@ -9,6 +9,7 @@ import { Notice, PvsButton } from './ui.js'
 import { Uploader } from './Uploader.js'
 import { WebhookStatusPanel } from './WebhookStatusPanel.js'
 import { usePluginApi } from './usePluginApi.js'
+import { useT } from './useT.js'
 
 export type ListUploaderProps = { collectionSlug: string; defaultProvider?: string; providers?: ClientProviderInfo[] }
 
@@ -18,6 +19,7 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
   const provider = providers.find((p) => p.id === defaultProvider) ?? providers[0]
   const canImport = providers.some((p) => p.capabilities.importFromUrl)
   const { adminRoute, api } = usePluginApi(collectionSlug)
+  const t = useT()
   const [mode, setMode] = useState<'bulk' | 'closed' | 'import' | 'upload'>('closed')
   const [bulk, setBulk] = useState<{ files: File[]; provider?: string }>({ files: [] })
   const [url, setUrl] = useState('')
@@ -27,19 +29,21 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
 
   const open = (id: number | string) => window.location.assign(`${adminRoute}/collections/${collectionSlug}/${id}`)
 
-  const providerName = providers.length > 1 ? 'your video provider' : (provider?.label ?? 'your video provider')
+  const providerName = (providers.length > 1 ? undefined : provider?.label) ?? t('payload-video-streaming:yourVideoProvider')
 
   return (
     <div className="pvs pvs-container pvs-card" data-testid="video-list-uploader" style={{ marginBottom: 'var(--pvs-space)' }}>
       <div className="pvs-row">
-        <span className="pvs-muted">Videos upload straight from your browser to {providerName}.</span>
+        <span className="pvs-muted" data-testid="video-list-intro">
+          {t('payload-video-streaming:listIntro', { provider: providerName })}
+        </span>
         <div className="pvs-actions">
           <PvsButton kind={mode === 'upload' || mode === 'bulk' ? 'secondary' : 'primary'} onClick={() => setMode(mode === 'upload' ? 'closed' : 'upload')} testId="video-open-upload">
-            Upload video
+            {t('payload-video-streaming:uploadVideo')}
           </PvsButton>
           {canImport && (
             <PvsButton onClick={() => setMode(mode === 'import' ? 'closed' : 'import')} testId="video-open-import">
-              Import from URL
+              {t('payload-video-streaming:importFromUrl')}
             </PvsButton>
           )}
         </div>
@@ -81,7 +85,7 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
           }}
         >
           <input
-            aria-label="Video URL"
+            aria-label={t('payload-video-streaming:importUrl')}
             className="pvs-input"
             data-testid="video-import-url"
             onChange={(e) => setUrl(e.target.value)}
@@ -92,15 +96,15 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
             value={url}
           />
           <input
-            aria-label="Title"
+            aria-label={t('payload-video-streaming:importTitle')}
             className="pvs-input"
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Title (optional)"
+            placeholder={t('payload-video-streaming:importTitlePlaceholder')}
             style={{ flex: '1 1 10rem' }}
             value={title}
           />
           <PvsButton disabled={busy} kind="primary" testId="video-import-submit" type="submit">
-            {busy ? 'Importing…' : 'Import'}
+            {busy ? t('payload-video-streaming:importing') : t('payload-video-streaming:importButton')}
           </PvsButton>
         </form>
       )}

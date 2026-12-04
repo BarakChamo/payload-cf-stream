@@ -161,8 +161,11 @@ export type VideoPluginOptions = {
      * `access.playback`.
      */
     access?: CollectionConfig['access']
-    /** Admin group label. Default: none. */
-    adminGroup?: string
+    /**
+     * Admin sidebar group. Default: none. A string, or labels per language (`{ en: 'Media', de: 'Medien' }`),
+     * as Payload's `admin.group` takes.
+     */
+    adminGroup?: Record<string, string> | string
     /** Last chance to modify the generated collection config. */
     override?: (collection: CollectionConfig) => CollectionConfig
     /** Default: `videos` */

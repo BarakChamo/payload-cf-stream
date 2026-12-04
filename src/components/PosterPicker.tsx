@@ -10,6 +10,7 @@ import { posterCapabilities } from '../core/provider.js'
 import { formatDuration } from './format.js'
 import { Notice, PvsButton } from './ui.js'
 import { usePluginApi } from './usePluginApi.js'
+import { useT } from './useT.js'
 
 export type PosterPickerClientProps = {
   collectionSlug: string
@@ -92,6 +93,7 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
   const { collectionSlug, defaultProvider, imageCollection, providers = [] } = { ...props.clientProps, ...props } as PosterPickerClientProps
   const { id } = useDocumentInfo()
   const { api } = usePluginApi(collectionSlug)
+  const t = useT()
   const providerId = useFormFields(([fields]) => fields.provider?.value as string | undefined) ?? defaultProvider
   const ready = useFormFields(([fields]) => fields.readyToStream?.value as boolean | undefined)
   const savedAt = useFormFields(([fields]) => fields.updatedAt?.value as string | undefined)
@@ -168,35 +170,40 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
     return null
   }
   if (!ready) {
-    return <p className="pvs pvs-muted">Poster options appear once the video is ready.</p>
+    return <p className="pvs pvs-muted">{t('payload-video-streaming:posterNotReady')}</p>
   }
 
   const activeMode: Mode = mode.value ?? 'frame'
   const modes: { label: string; value: Mode }[] = [
-    ...(caps.posterFrame ? [{ label: 'Frame', value: 'frame' as const }] : []),
-    ...(caps.animatedPoster ? [{ label: 'Animated clip', value: 'animated' as const }] : []),
-    ...(imageCollection ? [{ label: 'Image', value: 'image' as const }] : []),
+    ...(caps.posterFrame ? [{ label: t('payload-video-streaming:posterModeFrame'), value: 'frame' as const }] : []),
+    ...(caps.animatedPoster ? [{ label: t('payload-video-streaming:posterModeAnimated'), value: 'animated' as const }] : []),
+    ...(imageCollection ? [{ label: t('payload-video-streaming:posterModeImage'), value: 'image' as const }] : []),
   ]
   const urls = playback?.urls
   const scrubbable = Boolean(urls?.hls) && ((activeMode === 'frame' && caps.posterFrame === 'time') || (activeMode === 'animated' && caps.animatedPoster === 'clip'))
 
+  const providerName = provider?.label ?? t('payload-video-streaming:thisProvider')
   const hint =
     activeMode === 'frame' && caps.posterFrame === 'time'
-      ? `Scrub the video to a frame, then use it.${typeof time.value === 'number' ? ` Chosen: ${precise(time.value)}.` : ''}`
+      ? `${t('payload-video-streaming:posterHintFrame')}${typeof time.value === 'number' ? ` ${t('payload-video-streaming:posterChosen', { time: precise(time.value) })}` : ''}`
       : activeMode === 'frame' && caps.posterFrame === 'choices'
-        ? `${provider?.label ?? 'This provider'} doesn't move posters by time. Choose one of its thumbnails:`
+        ? t('payload-video-streaming:posterHintChoices', { provider: providerName })
         : activeMode === 'animated' && caps.animatedPoster === 'clip'
-          ? `A looping clip of up to 10 seconds. Scrub to where it starts.${typeof clipStart.value === 'number' ? ` Starts at ${precise(clipStart.value)}, ${clipDuration.value || 3} s long.` : ''}`
+          ? `${t('payload-video-streaming:posterHintClip')}${
+              typeof clipStart.value === 'number'
+                ? ` ${t('payload-video-streaming:posterClipChosen', { count: clipDuration.value || 3, time: precise(clipStart.value) })}`
+                : ''
+            }`
           : activeMode === 'animated' && caps.animatedPoster === 'preview'
-            ? `${provider?.label ?? 'This provider'} makes its own animated preview; its range can't be chosen.`
-            : 'Choose or upload the image below.'
+            ? t('payload-video-streaming:posterHintPreview', { provider: providerName })
+            : t('payload-video-streaming:posterHintImage')
 
   return (
     <div className="pvs pvs-container" data-testid="poster-picker">
       <div className="pvs-poster">
       <figure className="pvs-poster__current">
         {urls?.poster ? (
-          <img alt="Current poster" className="pvs-thumb" data-testid="poster-current" decoding="async" src={urls.poster} />
+          <img alt={t('payload-video-streaming:posterCurrent')} className="pvs-thumb" data-testid="poster-current" decoding="async" src={urls.poster} />
         ) : error ? (
           <Notice tone="danger">{error}</Notice>
         ) : (
@@ -204,11 +211,11 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
             <ShimmerEffect height="100%" width="100%" />
           </div>
         )}
-        <figcaption className="pvs-muted">Saved poster. Changes apply when you save.</figcaption>
+        <figcaption className="pvs-muted">{t('payload-video-streaming:posterSaved')}</figcaption>
       </figure>
 
       <div className="pvs-stack">
-        <div aria-label="Poster type" className="pvs-tabs" role="tablist">
+        <div aria-label={t('payload-video-streaming:posterType')} className="pvs-tabs" role="tablist">
           {modes.map((m) => (
             <button
               aria-selected={activeMode === m.value}
@@ -233,9 +240,13 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
             <ScrubVideo onTime={setCurrent} poster={urls.thumbnail} ref={videoRef} src={urls.hls} />
             <div className="pvs-actions">
               {[-1, -0.1, 0.1, 1].map((step) => (
-                <PvsButton aria-label={`${step > 0 ? 'Forward' : 'Back'} ${Math.abs(step)} seconds`} key={step} onClick={() => seek(Math.max(0, current + step))}>
+                <PvsButton
+                  aria-label={t(step > 0 ? 'payload-video-streaming:posterSeekForward' : 'payload-video-streaming:posterSeekBack', { count: Math.abs(step) })}
+                  key={step}
+                  onClick={() => seek(Math.max(0, current + step))}
+                >
                   {step > 0 ? '+' : '−'}
-                  {Math.abs(step)} s
+                  {t('payload-video-streaming:secondsShort', { count: Math.abs(step) })}
                 </PvsButton>
               ))}
               <span className="pvs-time" data-testid="poster-current-time">
@@ -246,9 +257,9 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
               {activeMode === 'frame' ? (
                 <>
                   <PvsButton kind="primary" onClick={() => time.setValue(Math.round(current * 10) / 10)} testId="poster-use-frame">
-                    Use this frame
+                    {t('payload-video-streaming:posterUseFrame')}
                   </PvsButton>
-                  {typeof time.value === 'number' && <PvsButton onClick={() => seek(time.value!)}>Show chosen frame</PvsButton>}
+                  {typeof time.value === 'number' && <PvsButton onClick={() => seek(time.value!)}>{t('payload-video-streaming:posterShowFrame')}</PvsButton>}
                 </>
               ) : (
                 <>
@@ -262,10 +273,10 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
                     }}
                     testId="poster-clip-start"
                   >
-                    Start clip here
+                    {t('payload-video-streaming:posterStartClip')}
                   </PvsButton>
                   <PvsButton onClick={previewClip} testId="poster-clip-preview">
-                    Preview clip
+                    {t('payload-video-streaming:posterPreviewClip')}
                   </PvsButton>
                 </>
               )}
@@ -277,7 +288,7 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
           <div className="pvs-choices">
             {choices.map((src, i) => (
               <button
-                aria-label={`Thumbnail ${i + 1}`}
+                aria-label={t('payload-video-streaming:posterThumbnail', { number: i + 1 })}
                 aria-pressed={choice.value === i + 1}
                 className="pvs-choice"
                 data-testid={`poster-choice-${i + 1}`}
@@ -292,7 +303,7 @@ export const PosterPicker: React.FC<{ clientProps?: PosterPickerClientProps } & 
         )}
 
         {activeMode === 'animated' && caps.animatedPoster === 'preview' && urls?.animated && (
-          <img alt="Animated preview" className="pvs-thumb" decoding="async" loading="lazy" src={urls.animated} style={{ maxWidth: '16rem' }} />
+          <img alt={t('payload-video-streaming:posterAnimatedPreview')} className="pvs-thumb" decoding="async" loading="lazy" src={urls.animated} style={{ maxWidth: '16rem' }} />
         )}
       </div>
       </div>

@@ -36,6 +36,9 @@ test.describe('Upload flows', () => {
   test('uploads several files at once from the list view', async ({ page }) => {
     await loginAdmin(page)
     await page.goto('/admin/collections/videos')
+    // The dev config overrides this string through `i18n.translations`; the rest stay the plugin's.
+    await expect(page.getByTestId('video-list-intro')).toHaveText(/^Uploads go straight from your browser to .+\.$/)
+    await expect(page.getByTestId('video-open-upload')).toHaveText('Upload video')
     await page.getByTestId('video-open-upload').click()
     await page.getByTestId('video-file-input').setInputFiles([SMALL, LARGE])
 

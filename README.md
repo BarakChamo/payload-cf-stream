@@ -268,6 +268,7 @@ await videos.getPlayback(doc, { expiresIn: 600 })
 | [Rendering videos](./docs/rendering.md) | Components, players, your own blocks, who can watch, signed videos, caching |
 | [Member uploads](./docs/member-uploads.md) | Ownership, moderation, upload rules, `VideoUploader` |
 | [Webhooks](./docs/webhooks.md) | Setup per provider, the CLI, local tunnels, troubleshooting |
+| [Translations](./docs/i18n.md) | The admin UI's strings: overriding them and adding languages |
 | [API reference](./docs/api.md) | Statuses, REST endpoints, server API, frontend exports, writing a provider |
 | Providers | [Cloudflare Stream](./docs/providers/cloudflare.md), [Mux](./docs/providers/mux.md), [Bunny Stream](./docs/providers/bunny.md) |
 | [Examples](./examples) | Type-checked configs, Next.js pages, players, upload UIs, server scripts and tests |
