@@ -125,8 +125,9 @@ export class BunnyStreamProvider implements VideoProvider {
   }
 
   /** True when the library uses token authentication, i.e. a token key is configured. */
+  /** Whether every video in the library is signed (`signedPlayback`, the library's token authentication). */
   get signsPlayback(): boolean {
-    return Boolean(this.options.embedTokenKey || this.options.cdnTokenKey)
+    return this.options.signedPlayback
   }
 
   private asset(video: BunnyVideo): NeutralAsset {
@@ -278,7 +279,8 @@ export class BunnyStreamProvider implements VideoProvider {
   }
 
   posterChoices(asset: StoredAsset): string[] {
-    const { cdnBaseUrl, cdnTokenKey, playback } = this.options
+    const { cdnBaseUrl, playback } = this.options
+    const cdnTokenKey = this.signsPlayback ? this.options.cdnTokenKey : undefined
     const sign = cdnTokenKey
       ? videoFileSigner(cdnBaseUrl, asset.assetId, { countries: playback.tokenCountries, expires: Math.floor(Date.now() / 1000) + 3600, key: cdnTokenKey })
       : (file: string) => cdnFileUrl(cdnBaseUrl, asset.assetId, file)
@@ -299,9 +301,12 @@ export class BunnyStreamProvider implements VideoProvider {
    * files a directory token (`cdnTokenKey`) that also covers HLS renditions and segments.
    */
   async playback(asset: StoredAsset, options: PlaybackOptions): Promise<PlaybackResult> {
-    const { cdnBaseUrl, cdnTokenKey, embedBaseUrl, embedTokenKey, libraryId, playback } = this.options
+    const { cdnBaseUrl, embedBaseUrl, libraryId, playback } = this.options
     const guid = asset.assetId
     const signed = this.signsPlayback
+    // Keys sign only when the library's videos are signed (`signedPlayback`).
+    const cdnTokenKey = signed ? this.options.cdnTokenKey : undefined
+    const embedTokenKey = signed ? this.options.embedTokenKey : undefined
     if (signed && !options.sign) {
       return { signed: false, urls: null }
     }

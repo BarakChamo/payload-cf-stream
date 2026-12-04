@@ -1,4 +1,5 @@
 import type { MuxVideoOptions } from './options.js'
+import { envFlag } from '../../utils/envFlag.js'
 
 type Env = Record<string, string | undefined>
 
@@ -21,6 +22,7 @@ const stripUndefined = <T extends object>(o: T): T =>
  * | --- | --- |
  * | `MUX_TOKEN_ID` | `tokenId` |
  * | `MUX_TOKEN_SECRET` | `tokenSecret` |
+ * | `MUX_SIGNED_PLAYBACK` | `signedPlayback` |
  * | `MUX_SIGNING_KEY_ID` + `MUX_SIGNING_KEY_PRIVATE` | `signingKey` |
  * | `MUX_WEBHOOK_SECRET` | `webhook.secret` |
  * | `MUX_API_BASE_URL` | `apiBaseUrl` |
@@ -50,6 +52,7 @@ export const muxOptionsFromEnv = (env: Env = process.env): MuxVideoOptions | nul
   return stripUndefined({
     apiBaseUrl: env.MUX_API_BASE_URL || undefined,
     playback: env.MUX_PLAYBACK_RESTRICTION_ID ? { playbackRestrictionId: env.MUX_PLAYBACK_RESTRICTION_ID } : undefined,
+    signedPlayback: envFlag(env.MUX_SIGNED_PLAYBACK),
     signingKey: keyId && privateKey ? { keyId, privateKey } : undefined,
     tokenId: env.MUX_TOKEN_ID,
     tokenSecret: env.MUX_TOKEN_SECRET || '',

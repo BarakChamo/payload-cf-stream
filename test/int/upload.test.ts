@@ -66,9 +66,18 @@ describe('POST /upload (direct creator uploads)', () => {
     expect(doc.title).toBe('Explicit title')
   })
 
-  it('honours signedPlayback', async () => {
-    const { body } = await uploadJson({ signedPlayback: true, size: 10 })
-    expect((await getDoc(ctx, body.id)).signedPlayback).toBe(true)
+  it("signs uploads by the provider's setting, not the request", async () => {
+    const options = (ctx.provider as unknown as { options: { signedPlayback?: boolean } }).options
+    const before = options.signedPlayback
+    try {
+      const ignored = await uploadJson({ signedPlayback: !before, size: 10 })
+      expect((await getDoc(ctx, ignored.body.id)).signedPlayback).toBe(Boolean(before))
+      options.signedPlayback = true
+      const signed = await uploadJson({ size: 10 })
+      expect((await getDoc(ctx, signed.body.id)).signedPlayback).toBe(true)
+    } finally {
+      options.signedPlayback = before
+    }
   })
 
   it('syncs the document to ready once the provider has processed the video', async () => {

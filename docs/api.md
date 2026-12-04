@@ -30,8 +30,8 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/upload` | `{ size, filename?, title?, id?, signedPlayback?, provider? }` → `{ id, provider, assetId?, upload }`. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
-| `POST` | `/import` | `{ url, title?, signedPlayback?, provider? }`: the provider fetches the video from the URL |
+| `POST` | `/upload` | `{ size, filename?, title?, id?, provider?, type? }` → `{ id, provider, assetId?, upload }`. Signing follows the provider's `signedPlayback` setting. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
+| `POST` | `/import` | `{ url, title?, provider? }`: the provider fetches the video from the URL |
 | `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured. See [Webhooks](./webhooks.md) |
 | `GET` | `/webhooks/status` | Per provider: whether webhooks are configured, the URL to register, setup steps, and the last delivery and rejection. Needs unrestricted `update` access |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
@@ -124,6 +124,7 @@ await videos.createUpload({ size, filename, provider: 'cloudflare' })   // a bro
 await videos.sync(id)                           // refresh from the provider
 await videos.syncPending({ limit: 50 })         // refresh everything still processing → { checked, missing, failed }
 await videos.adoptExisting({ creator })         // create documents for untracked assets → { created, skipped }
+await videos.applySigning()                     // after changing a provider's signedPlayback → { updated, failed }
 await videos.webhookStatus(req, 'https://example.com') // per provider: URL to register, setup, last delivery/rejection
 await videos.getPlayback(doc, { expiresIn: 600 })
 await videos.getPlayback(doc, { providerOptions: { accessRules: [{ type: 'ip.geoip.country', action: 'allow', country: ['US'] }] } })

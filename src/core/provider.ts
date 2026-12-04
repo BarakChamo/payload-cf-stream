@@ -289,7 +289,10 @@ export type ProviderCapabilities = {
   progress: boolean
   /** `uploadFile` is implemented. */
   serverUpload: boolean
-  /** `video`: per-video toggle. `library`: provider-wide, read-only per video. false: never signed. */
+  /**
+   * `library`: one setting for every video of the provider (its configuration, `signsPlayback`);
+   * read-only per video. `video`: a per-video toggle (for custom providers). false: never signed.
+   */
   signedPlayback: 'library' | 'video' | false
   /** The poster frame can be chosen (`thumbnailTime`). */
   thumbnailTime: boolean
@@ -364,6 +367,11 @@ export interface VideoProvider {
   readonly label: string
   /** Lists assets page by page (newest first). Present when `capabilities.adoptExisting`. */
   listAssets?(input: { creator?: string; cursor?: string }): Promise<{ assets: NeutralAsset[]; next?: string }>
+  /**
+   * With `capabilities.signedPlayback: 'library'`: whether every video of this provider is signed.
+   * New videos are created this way, and existing ones are brought in line when they sync.
+   */
+  readonly signsPlayback?: boolean
   /** Longest signed-token lifetime the provider accepts, in seconds. */
   readonly maxTokenTtlSeconds?: number
   /** Builds playback URLs, signed when the asset needs it. */

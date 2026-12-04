@@ -287,6 +287,86 @@ export class VideoService {
   }
 
   /**
+   * Whether a provider's videos are signed: its own setting (`signedPlayback`, the same for all of its
+   * videos), else the plugin's `upload.signedPlayback`. Providers with per-video signing (custom
+   * providers declaring `signedPlayback: 'video'`) take `requested` first.
+   */
+  signedFor(provider: VideoProvider, requested?: boolean): boolean {
+    if (provider.capabilities.signedPlayback === 'video') {
+      return requested ?? this.options.upload.signedPlayback
+    }
+    if (provider.capabilities.signedPlayback === false) {
+      return false
+    }
+    return provider.signsPlayback ?? this.options.upload.signedPlayback
+  }
+
+  /**
+   * Brings an asset's signing in line with its provider's setting (`signedFor`), for videos created
+   * before the setting changed. Providers that sign per library (Bunny) already match.
+   */
+  private async reconcileSigning(provider: VideoProvider, asset: NeutralAsset, ref: ProviderRef, req: PayloadRequest): Promise<NeutralAsset> {
+    if (provider.capabilities.signedPlayback !== 'library') {
+      return asset
+    }
+    const wanted = this.signedFor(provider)
+    if (Boolean(asset.signedPlayback) === wanted) {
+      return asset
+    }
+    try {
+      return (await provider.updateAsset({ ...ref, assetId: asset.assetId }, { signedPlayback: wanted }, { duration: asset.duration })) ?? asset
+    } catch (err) {
+      req.payload.logger.warn({ err, msg: `[${PKG}] could not ${wanted ? 'sign' : 'unsign'} ${provider.label} video ${asset.assetId}` })
+      return asset
+    }
+  }
+
+  /**
+   * Updates every video whose signing differs from its provider's setting (after you change
+   * `signedPlayback`), `limit` at a time. Videos also update on their own when they next sync.
+   */
+  async applySigning({ limit = 100, req: reqArg }: { limit?: number; req?: PayloadRequest } = {}): Promise<{ failed: number; updated: number }> {
+    const req = await this.resolveReq(reqArg)
+    let updated = 0
+    let failed = 0
+    for (const provider of this.providers.all) {
+      if (provider.capabilities.signedPlayback !== 'library') {
+        continue
+      }
+      const wanted = this.signedFor(provider)
+      const { docs } = await req.payload.find({
+        collection: this.collectionSlug as never,
+        depth: 0,
+        limit,
+        overrideAccess: true,
+        req,
+        where: {
+          and: [
+            { provider: { equals: provider.id } },
+            { assetId: { exists: true } },
+            wanted ? { or: [{ signedPlayback: { equals: false } }, { signedPlayback: { exists: false } }] } : { signedPlayback: { equals: true } },
+          ],
+        },
+      })
+      for (const doc of docs as unknown as VideoDoc[]) {
+        try {
+          const asset = await provider.updateAsset(refOf(doc), { signedPlayback: wanted }, { duration: doc.duration })
+          if (asset) {
+            await this.applyAsset(provider, asset, req, doc)
+          } else {
+            await this.updateDocSilently(doc.id, { signedPlayback: wanted }, req)
+          }
+          updated++
+        } catch (err) {
+          failed++
+          req.payload.logger.warn({ err, msg: `[${PKG}] could not update the signing of video ${doc.id}` })
+        }
+      }
+    }
+    return { failed, updated }
+  }
+
+  /**
    * Applies `upload.maxFileSize`, `upload.allowedTypes` and `upload.validate` to a browser upload
    * (`size`) or an import (`url`). Throws an HTTP error (413, 415 or 400) when one refuses it. The
    * endpoints call it; server code calling `createUpload()` or `importFromUrl()` directly is trusted.
@@ -346,7 +426,7 @@ export class VideoService {
     }
     const provider = this.provider(existingProvider || args.provider)
     const title = args.data?.title || docTitle(existing) || args.filename?.replace(/\.[^.]+$/, '') || 'Untitled video'
-    const signedPlayback = args.signedPlayback ?? existing?.signedPlayback ?? this.options.upload.signedPlayback
+    const signedPlayback = this.signedFor(provider, args.signedPlayback ?? existing?.signedPlayback ?? undefined)
     const allowedOrigins = args.data?.allowedOrigins ?? existing?.allowedOrigins ?? undefined
     const thumbnailTime = args.data?.thumbnailTime ?? existing?.thumbnailTime ?? this.options.upload.thumbnailTime
     const creator = this.creatorFor(req)
@@ -444,7 +524,7 @@ export class VideoService {
       args.data?.title ||
       decodeURIComponent(parsed.pathname.split('/').pop() || '').replace(/\.[^.]+$/, '') ||
       'Imported video'
-    const signedPlayback = args.signedPlayback ?? this.options.upload.signedPlayback
+    const signedPlayback = this.signedFor(provider, args.signedPlayback)
     const thumbnailTime = args.data?.thumbnailTime ?? this.options.upload.thumbnailTime
     const asset = await provider.importFromUrl!({
       allowedOrigins: args.data?.allowedOrigins ?? undefined,
@@ -478,7 +558,7 @@ export class VideoService {
       file: args.file,
       filename: args.filename,
       meta: args.data?.meta ?? undefined,
-      signedPlayback: args.signedPlayback ?? this.options.upload.signedPlayback,
+      signedPlayback: this.signedFor(provider, args.signedPlayback),
       thumbnailTime,
       title,
     })
@@ -493,7 +573,7 @@ export class VideoService {
     { deleteAssetOnFailure = true } = {},
   ): Promise<VideoDoc> {
     try {
-      const fromAsset = assetToDocData(provider.id, asset)
+      const fromAsset = assetToDocData(provider.id, await this.reconcileSigning(provider, asset, {}, req))
       return await this.createDocSilently(
         {
           ...data,
@@ -546,6 +626,8 @@ export class VideoService {
         req.payload.logger.warn({ err, msg: `[${PKG}] could not set the poster frame of ${asset.assetId}` })
       }
     }
+
+    asset = await this.reconcileSigning(provider, asset, refOf(target), req)
 
     const data = assetToDocData(provider.id, asset)
     if (data.thumbnailTime === null && typeof wanted === 'number' && asset.status !== 'ready') {

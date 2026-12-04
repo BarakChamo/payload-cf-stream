@@ -310,8 +310,8 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
 
       {caps?.signedPlayback === 'library' && (
         <Notice testId="video-library-signing">
-          Signed playback is {info.signedPlayback ? 'on' : 'off'}. It is a library-wide setting in {providerLabel} (token authentication), so it
-          can&apos;t be changed for a single video.
+          Signed playback is {info.signedPlayback ? 'on' : 'off'} for every {providerLabel} video. It&apos;s set in the provider&apos;s configuration
+          (<code>signedPlayback</code>), so it can&apos;t be changed for a single video.
         </Notice>
       )}
 

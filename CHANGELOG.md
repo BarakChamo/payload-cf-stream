@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed
+
+- **Signed playback is one setting per provider**, the same for all three: `cloudflareStream({ signedPlayback })`, `muxVideo({ signedPlayback })` and `bunnyStream({ signedPlayback })`.
+  - Environment variables: `CLOUDFLARE_STREAM_SIGNED_PLAYBACK`, `MUX_SIGNED_PLAYBACK` and `BUNNY_STREAM_SIGNED_PLAYBACK`.
+  - Every video a provider stores is signed, or none is. Before, Cloudflare and Mux videos could be signed one by one.
+  - The admin shows the video's `signedPlayback` read-only.
+  - `POST /upload`, `POST /import` and the server API no longer take a per-video `signedPlayback`.
+  - The plugin's `upload.signedPlayback` (`VIDEO_SIGNED_PLAYBACK`) stays as the default for providers that don't set their own.
+  - Mux: `signedPlayback: true` needs a `signingKey` (startup fails without one).
+  - Bunny: on by default when a token key is set, as before. It can now also be turned off explicitly.
+- **Existing videos follow the setting.** A video whose signing differs from its provider's setting is updated when it next syncs. `getVideo(payload).applySigning()` updates them all at once. On Mux, switching replaces the playback ID, so old URLs stop working.
+- **Public and signed videos side by side:** configure the provider twice, with different `id`s, one of them signed. The dev app does this (`cloudflare-private`, `mux-private`).
+
 ### Admin UI
 
 - **Uses the admin's design tokens on Payload 3 and 4.**

@@ -46,6 +46,13 @@ export type CloudflareStreamOptions = {
     /** Default thumbnail options. */
     thumbnail?: ThumbnailOptions
   }
+  /**
+   * Signed playback for every video this provider stores: their URLs only play with a token, which
+   * readers get when `access.playback` allows. Videos created under another setting are updated when
+   * they next sync (or all at once with `getVideo(payload).applySigning()`). Default false.
+   * Env: `CLOUDFLARE_STREAM_SIGNED_PLAYBACK`.
+   */
+  signedPlayback?: boolean
   /** Self-signing key for signed URLs. Without it, tokens are minted via Cloudflare's /token API. */
   signingKey?: CloudflareSigningKey
   /** Upload defaults. */
@@ -86,6 +93,7 @@ export type ResolvedCloudflareStreamOptions = {
   id: string
   label: string
   playback: { accessRules?: StreamAccessRule[]; iframe?: IframeOptions; thumbnail?: ThumbnailOptions }
+  signedPlayback?: boolean
   signingKey?: CloudflareSigningKey
   upload: {
     allowedOrigins: string[]
@@ -162,6 +170,7 @@ export const resolveCloudflareOptions = (options: CloudflareStreamOptions): Reso
     id: options.id ?? 'cloudflare',
     label: options.label ?? 'Cloudflare Stream',
     playback: { accessRules, iframe: options.playback?.iframe, thumbnail: options.playback?.thumbnail },
+    signedPlayback: options.signedPlayback,
     signingKey: options.signingKey,
     upload: {
       allowedOrigins: options.upload?.allowedOrigins ?? [],

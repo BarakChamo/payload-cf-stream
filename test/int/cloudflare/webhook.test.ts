@@ -1,4 +1,5 @@
 /** Cloudflare webhook specifics and what edits look like at the Stream API. */
+import { getVideo } from '../../../src/index.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createWebhookSignatureHeader } from '../../../src/providers/cloudflare/webhook.js'
@@ -61,7 +62,7 @@ describe('Cloudflare webhooks', () => {
 })
 
 describe('Cloudflare: pushing edits', () => {
-  it('sends requireSignedURLs, allowedOrigins, thumbnailTimestampPct and meta.name', async () => {
+  it('sends allowedOrigins, thumbnailTimestampPct and meta.name, but not signing (a provider setting)', async () => {
     const { assetId, doc } = await createVideoDoc(ctx, { duration: 5 })
     const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}`, {
       as: 'editor',
@@ -75,7 +76,8 @@ describe('Cloudflare: pushing edits', () => {
     })
     expect(res.status).toBe(200)
     const cf = ctx.fake.videos.get(assetId)!
-    expect(cf.requireSignedURLs).toBe(true)
+    expect(cf.requireSignedURLs).toBe(false)
+    expect((await getDoc(ctx, doc.id)).signedPlayback).toBe(false)
     expect(cf.allowedOrigins).toEqual(['example.com', '*.example.com'])
     expect(cf.thumbnailTimestampPct).toBe(0.25)
     expect(cf.meta).toEqual({ campaign: 'launch', name: 'Renamed' })
@@ -100,18 +102,44 @@ describe('Cloudflare: pushing edits', () => {
 
   it('does not push back updates that came from Cloudflare', async () => {
     const { assetId, doc } = await createVideoDoc(ctx)
-    ctx.fake.videos.get(assetId)!.requireSignedURLs = true
+    ctx.fake.videos.get(assetId)!.allowedOrigins = ['cdn.example.com']
     const before = ctx.fake.requests.length
     await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
     expect(ctx.fake.requests.slice(before).filter((r) => r.method !== 'GET')).toEqual([])
-    expect((await getDoc(ctx, doc.id)).signedPlayback).toBe(true)
+    expect((await getDoc(ctx, doc.id)).allowedOrigins).toEqual(['cdn.example.com'])
+  })
+
+  it("brings a video's signing back in line with the provider setting when it syncs", async () => {
+    const { assetId, doc } = await createVideoDoc(ctx)
+    ctx.fake.videos.get(assetId)!.requireSignedURLs = true // changed outside the plugin
+    await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
+    expect(ctx.fake.videos.get(assetId)!.requireSignedURLs).toBe(false)
+    expect((await getDoc(ctx, doc.id)).signedPlayback).toBe(false)
+  })
+
+  it('applySigning() updates every video once the provider setting changes', async () => {
+    const { assetId: a } = await createVideoDoc(ctx)
+    const { assetId: b } = await createVideoDoc(ctx)
+    const options = ctx.provider.options as { signedPlayback?: boolean }
+    options.signedPlayback = true
+    try {
+      const result = await getVideo(ctx.payload).applySigning()
+      expect(result.failed).toBe(0)
+      expect(result.updated).toBeGreaterThanOrEqual(2)
+      expect(ctx.fake.videos.get(a)!.requireSignedURLs).toBe(true)
+      expect(ctx.fake.videos.get(b)!.requireSignedURLs).toBe(true)
+      expect((await getVideo(ctx.payload).applySigning()).updated).toBe(0)
+    } finally {
+      options.signedPlayback = undefined
+      await getVideo(ctx.payload).applySigning()
+    }
   })
 
   it('fails the update when Cloudflare rejects the change', async () => {
     const { assetId, doc } = await createVideoDoc(ctx)
     ctx.fake.videos.delete(assetId)
-    const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { signedPlayback: true } })
+    const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { title: 'Never saved' } })
     expect(res.status).toBeGreaterThanOrEqual(400)
-    expect((await getDoc(ctx, doc.id)).signedPlayback).toBe(false)
+    expect((await getDoc(ctx, doc.id)).title).not.toBe('Never saved')
   })
 })

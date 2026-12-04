@@ -19,7 +19,8 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | Variable | Option |
 | --- | --- |
 | `VIDEO_DEFAULT_PROVIDER` | `defaultProvider` |
-| `VIDEO_SIGNED_PLAYBACK` (or `CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS`) | `upload.signedPlayback` |
+| `VIDEO_SIGNED_PLAYBACK` (or `CLOUDFLARE_STREAM_REQUIRE_SIGNED_URLS`) | `upload.signedPlayback` (the default for every provider) |
+| `CLOUDFLARE_STREAM_SIGNED_PLAYBACK`, `MUX_SIGNED_PLAYBACK`, `BUNNY_STREAM_SIGNED_PLAYBACK` | each provider's `signedPlayback` |
 | `VIDEO_TOKEN_TTL_SECONDS` (or `CLOUDFLARE_STREAM_TOKEN_TTL_SECONDS`) | `playback.expiresIn` |
 | `VIDEO_SYNC_CRON` (or `CLOUDFLARE_STREAM_SYNC_CRON`) | `syncPendingTask.cron` (e.g. `*/5 * * * *`) |
 
@@ -80,7 +81,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `access.upload` | collection `create` (or `update` when replacing) | Extra check for creating uploads and imports |
 | `access.playback` | collection `read` | Extra check before handing out signed playback tokens |
 | `access.manage` | collection `update` | Extra check for captions, downloads and sync |
-| `upload.signedPlayback` | `false` | Default for new videos |
+| `upload.signedPlayback` | `false` | Signed playback for providers that don't set their own `signedPlayback`. See [Signed videos](./rendering.md#signed-private-videos) |
 | `upload.thumbnailTime` | (none) | Default poster frame, in seconds |
 | `upload.creator` | uploading user's ID | `(req) => string` stored as the asset's `creator` |
 | `upload.maxFileSize` | (no limit) | Largest file in bytes that `POST /upload` accepts (`413` otherwise) |
@@ -117,6 +118,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `customerCode` | auto | `customer-<code>.cloudflarestream.com` |
 | `deliveryBaseUrl` | (none) | Base URL for playback URLs, e.g. a custom or regional hostname. Overrides `customerCode` |
 | `apiBaseUrl` | `https://api.cloudflare.com/client/v4` | Override for API gateways or proxies (or the fake server) |
+| `signedPlayback` | plugin's `upload.signedPlayback` (`false`) | Every video is signed (`requireSignedURLs`). Env `CLOUDFLARE_STREAM_SIGNED_PLAYBACK` |
 | `signingKey` | (none) | `{ keyId, pem \| jwk }` for local token signing. Without it, tokens come from Cloudflare's rate-limited `/token` API |
 | `webhook.secret` | (none) | Turns on `POST /api/videos/webhook/cloudflare` |
 | `webhook.toleranceSeconds` | `300` | Maximum signature age |
@@ -139,6 +141,7 @@ Cloudflare stores the poster position as a fraction of the duration. The plugin'
 | --- | --- | --- |
 | `tokenId` / `tokenSecret` | (required) | Access token with Mux Video read + write |
 | `id` / `label` | `mux` / `Mux` | Provider id stored on documents, and its admin label. Set `id` to configure two environments |
+| `signedPlayback` | plugin's `upload.signedPlayback` (`false`) | Every video is signed (playback policy `signed`). Needs `signingKey`. Env `MUX_SIGNED_PLAYBACK` |
 | `signingKey` | (none) | `{ keyId, privateKey }` (base64 PEM as Mux returns it) for signed playback. Tokens are signed per audience (video, poster, animated, storyboard) |
 | `webhook.secret` / `.toleranceSeconds` | (none) / `300` | Turns on `POST /api/videos/webhook/mux` |
 | `upload.chunkSize` | 16 MiB | Browser upload chunk size (rounded to a multiple of 256 KiB) |
@@ -157,6 +160,7 @@ Cloudflare stores the poster position as a fraction of the duration. The plugin'
 | --- | --- | --- |
 | `libraryId` / `apiKey` / `cdnHostname` | (required) | The video library, its API key and its CDN hostname (or a full base URL for a custom hostname) |
 | `id` / `label` | `bunny` / `Bunny Stream` | Provider id stored on documents, and its admin label. Set `id` to configure two libraries |
+| `signedPlayback` | on when a token key is set | Every video is signed; must match the library's token authentication. Env `BUNNY_STREAM_SIGNED_PLAYBACK` |
 | `embedTokenKey` | (none) | Set when the library uses embed view token authentication: iframe URLs are signed |
 | `cdnTokenKey` | (none) | Set when the pull zone uses CDN token authentication: HLS, images and MP4 URLs are signed (directory tokens, so segments inherit them) |
 | `webhook.secret` / `.toleranceSeconds` | (none) / `21600` | The library's Read-Only API key; turns on `POST /api/videos/webhook/bunny`. Events older than the tolerance are ignored |
@@ -166,7 +170,7 @@ Cloudflare stores the poster position as a fraction of the duration. The plugin'
 | `playback.tokenCountries` | (none) | Lock signed CDN URLs to these countries |
 | `apiBaseUrl`, `embedBaseUrl`, `fetch` | Bunny's hosts, global `fetch` | Overrides for proxies and tests |
 
-On Bunny, signed playback and MP4 downloads are library settings, so the admin shows them read-only, and the poster time can only be set when the video is created.
+Signed playback is one setting per provider (`signedPlayback`), so the admin shows it read-only on every provider. On Bunny, MP4 downloads are a library setting too, and the poster time can only be set when the video is created.
 
 ## Several providers
 

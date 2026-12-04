@@ -93,7 +93,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | Animated poster | Bunny's own | `preview.webp`, made by Bunny; its range can't be chosen |
 | Image poster | yes | Set as the video's thumbnail. Bunny downloads the image, so it must be at a public URL. Private or local URLs (e.g. in development) keep Bunny's previous thumbnail, and a warning is logged; the plugin's own URLs still use the image |
 | Seek previews | no | Bunny makes seek sprites for its own player, in an undocumented layout, so there's no storyboard track for other players |
-| Signed playback | optional, per library | Bunny's embed and CDN token authentication, off unless you turn it on. See below. The admin shows the library's state read-only |
+| Signed playback | optional, per library | Bunny's embed and CDN token authentication, off unless you turn it on; `signedPlayback` (`BUNNY_STREAM_SIGNED_PLAYBACK`) matches it, on by default when a token key is set. See below. The admin shows it read-only |
 | Allowed origins | per library | Use the library's allowed referrers in Bunny. The per-video field is hidden |
 | Captions upload | yes | WebVTT (or SRT), sent base64-encoded |
 | AI captions | yes | Bunny transcription, ISO 639-1 target languages. The track is named `<lang>-auto` |
@@ -107,7 +107,8 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 Bunny has no per-video "private" switch. Token authentication is turned on for a whole library (embed view tokens) and its pull zone (CDN tokens). So in this plugin:
 
 - **Whether URLs are signed follows your configuration**, not the document. With `embedTokenKey` the iframe URL gets `?token=&expires=` (hex SHA256 of key + video id + expiry). With `cdnTokenKey` every CDN URL gets an `HS256-…` token scoped to the video's directory (`token_path=/{guid}/`). HLS uses the path form (`/bcdn_token=…&expires=…&token_path=…/{guid}/playlist.m3u8`), so the player's requests for renditions and segments carry the token too.
-- **The document's `signedPlayback` field mirrors the library** whenever it syncs, and editors can't change it. The admin explains this next to the player.
+- **`signedPlayback` matches the library.** Like every provider, Bunny has one signing setting for all its videos: `bunnyStream({ signedPlayback })`, on by default when a token key is set. Turning it on without a key fails at startup.
+- **The document's `signedPlayback` field mirrors it**, and editors can't change it. The admin explains this next to the player.
 - **Readers without playback access get no URLs** when the library signs (`access.playback`), just as with per-video signing elsewhere.
 - **Tokens last as long as other providers' tokens**: `playback.expiresIn`, extended to cover the video's duration (`playback.coverDuration`).
 - **Turning token authentication on in Bunny without setting the keys** breaks playback for every video. Set the keys first, deploy, then switch it on in Bunny. To turn it off, do it the other way round.

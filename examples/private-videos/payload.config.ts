@@ -73,10 +73,11 @@ export default buildConfig({
             keyId: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID!,
             pem: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_PEM,
           },
+          // Every video this provider stores is signed (one setting per provider).
+          signedPlayback: true,
           upload: { allowedOrigins: ['www.example.com'] },
         }),
       ],
-      upload: { signedPlayback: true },
     }),
   ],
   secret: process.env.PAYLOAD_SECRET || '',

@@ -52,7 +52,7 @@ Fields of a video document:
 | Identity | `title`, `provider`, `assetId`, `playbackId`, `uploadId` (`provider` + `assetId` is unique) |
 | Processing | `status`, `progress`, `readyToStream`, `error { code, message }` |
 | Media | `duration`, `width`, `height`, `size` |
-| Playback | `signedPlayback`, `allowedOrigins`, `captions`, `downloads` |
+| Playback | `signedPlayback` (read-only: the provider's setting), `allowedOrigins`, `captions`, `downloads` |
 | Poster | `poster.mode` (`frame`, `animated`, `image`), `thumbnailTime` (frame, seconds), `poster.choice` (Bunny's generated thumbnail, 1–5), `poster.clipStart` / `poster.clipDuration` (animated), `poster.image` / `poster.imageUrl` (image). See [Posters](./rendering.md#posters) |
 | Member uploads | `owner` (with `ownership`), `moderation` (with `moderation`) |
 | Bookkeeping | `meta`, `creator`, `uploadedAt`, `readyAt`, `lastSyncedAt`, `replacedAssetId`, `providerData` (hidden raw payload) |

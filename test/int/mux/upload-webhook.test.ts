@@ -174,11 +174,17 @@ describe('server uploads and imports', () => {
     expect(ctx.fake.uploads.get(asset.upload_id!)).toMatchObject({ cors_origin: '*', received: 1234 })
   })
 
-  it('imports from a URL with the playback policy requested', async () => {
-    const res = await ctx.api('POST', `/${SLUG}/import`, { as: 'editor', body: { signedPlayback: true, url: 'https://example.com/a.mp4' } })
-    const { doc } = (await res.json()) as { doc: Record<string, any> }
-    expect(doc).toMatchObject({ signedPlayback: true, status: 'processing', title: 'a' })
-    expect(ctx.fake.assets.get(doc.assetId)!.playback_ids!.map((p) => p.policy)).toEqual(['signed'])
-    await waitFor(async () => (await getVideo(ctx.payload).sync(doc.id)).status === 'ready')
+  it("imports from a URL with the provider's playback policy (signedPlayback setting)", async () => {
+    const options = ctx.provider.options as { signedPlayback?: boolean }
+    options.signedPlayback = true
+    try {
+      const res = await ctx.api('POST', `/${SLUG}/import`, { as: 'editor', body: { url: 'https://example.com/a.mp4' } })
+      const { doc } = (await res.json()) as { doc: Record<string, any> }
+      expect(doc).toMatchObject({ signedPlayback: true, status: 'processing', title: 'a' })
+      expect(ctx.fake.assets.get(doc.assetId)!.playback_ids!.map((p) => p.policy)).toEqual(['signed'])
+      await waitFor(async () => (await getVideo(ctx.payload).sync(doc.id)).status === 'ready')
+    } finally {
+      options.signedPlayback = undefined
+    }
   })
 })
