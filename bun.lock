@@ -5,6 +5,7 @@
     "": {
       "name": "payload-cf-stream",
       "dependencies": {
+        "hls.js": "^1.7.4",
         "tus-js-client": "^4.3.1",
       },
       "devDependencies": {
@@ -30,7 +31,6 @@
         "ffmpeg-static": "^5.2.0",
         "graphql": "^16.8.1",
         "happy-dom": "^20.14.6",
-        "hls.js": "1.7.4",
         "mongodb-memory-server": "^11.4.0",
         "next": "16.4.6",
         "openapi-typescript": "7",

@@ -55,7 +55,7 @@ export const VideoRelationshipField: React.FC<
     <div data-testid="video-relationship-field">
       <RelationshipField {...props} />
       {!disabled && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, marginTop: -12 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, marginTop: 8 }}>
           {open ? (
             <div style={{ ...styles.card, marginBottom: 0 }}>
               <Uploader

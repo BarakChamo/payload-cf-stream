@@ -37,7 +37,8 @@ Read a video field with `depth >= 1`, and the video carries a virtual `playback`
         "hls": "https://customer-xxxx.cloudflarestream.com/ea95…/manifest/video.m3u8",
         "iframe": "https://customer-xxxx.cloudflarestream.com/ea95…/iframe",
         "thumbnail": "https://customer-xxxx.cloudflarestream.com/ea95…/thumbnails/thumbnail.jpg"
-        // dash and watch (Cloudflare), animated, downloadMp4 when available
+        // poster (the editor's choice), storyboard (seek previews), dash and watch (Cloudflare),
+        // animated, downloadMp4 when available
       }
     }
   }
@@ -51,7 +52,8 @@ Fields of a video document:
 | Identity | `title`, `provider`, `assetId`, `playbackId`, `uploadId` (`provider` + `assetId` is unique) |
 | Processing | `status`, `progress`, `readyToStream`, `error { code, message }` |
 | Media | `duration`, `width`, `height`, `size` |
-| Playback | `signedPlayback`, `allowedOrigins`, `thumbnailTime` (seconds), `captions`, `downloads` |
+| Playback | `signedPlayback`, `allowedOrigins`, `captions`, `downloads` |
+| Poster | `poster.mode` (`frame`, `animated`, `image`), `thumbnailTime` (frame, seconds), `poster.choice` (Bunny's generated thumbnail, 1–5), `poster.clipStart` / `poster.clipDuration` (animated), `poster.image` / `poster.imageUrl` (image). See [Posters](./rendering.md#posters) |
 | Member uploads | `owner` (with `ownership`), `moderation` (with `moderation`) |
 | Bookkeeping | `meta`, `creator`, `uploadedAt`, `readyAt`, `lastSyncedAt`, `replacedAssetId`, `providerData` (hidden raw payload) |
 

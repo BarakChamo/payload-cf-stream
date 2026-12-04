@@ -41,6 +41,12 @@ export const validateProvider = (provider: VideoProvider): void => {
   if (caps.captions && caps.captions.generate !== (typeof provider.captions?.generate === 'function')) {
     fail(`provider "${id}": \`capabilities.captions.generate\` must match \`captions.generate\``)
   }
+  if (caps.posterFrame === 'choices' && typeof provider.posterChoices !== 'function') {
+    fail(`provider "${id}" declares \`posterFrame: 'choices'\` but does not implement \`posterChoices()\``)
+  }
+  if (caps.storyboard === 'generated' && typeof provider.frameUrl !== 'function') {
+    fail(`provider "${id}" declares \`storyboard: 'generated'\` but does not implement \`frameUrl()\``)
+  }
   if (provider.webhook && !caps.webhooks) {
     fail(`provider "${id}" has a webhook handler but does not declare the webhooks capability`)
   }

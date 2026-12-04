@@ -151,6 +151,8 @@ describe('MuxVideoProvider against the fake', () => {
         downloadMp4: `${base}/stream/${playbackId}/highest.mp4`,
         hls: `${base}/stream/${playbackId}.m3u8`,
         iframe: `${base}/player/${playbackId}`,
+        poster: `${base}/image/${playbackId}/thumbnail.jpg`,
+        storyboard: `${base}/image/${playbackId}/storyboard.vtt`,
         thumbnail: `${base}/image/${playbackId}/thumbnail.jpg`,
         watch: `${base}/player/watch/${playbackId}`,
       },

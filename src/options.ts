@@ -149,6 +149,7 @@ export const resolveOptions = (
     defaultProvider: options.defaultProvider,
     deleteFromProvider: options.deleteFromProvider ?? true,
     hooks: options.hooks ?? {},
+    poster: { imageCollection: options.poster?.imageCollection || undefined },
     moderation,
     ownership,
     playback: {

@@ -54,6 +54,8 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
     importFromUrl: (url: string, title?: string, provider?: string) =>
       call<{ doc: VideoDoc }>('/import', { body: JSON.stringify({ provider, title, url }), method: 'POST' }),
     playback: (id: number | string) => call<VideoPlayback>(`/${id}/playback`),
+    /** Generated thumbnails editors can choose as the poster (providers with `posterFrame: 'choices'`). */
+    posterChoices: (id: number | string) => call<{ choices: string[] }>(`/${id}/poster-choices`),
     sync: (id: number | string) => call<{ doc: VideoDoc }>(`/${id}/sync`, { method: 'POST' }),
     webhookStatus: () => call<{ providers: WebhookStatus[] }>('/webhooks/status'),
     uploadCaption: (id: number | string, language: string, file: File) => {

@@ -73,6 +73,7 @@ describe('playback', () => {
       animated: `${fake.cdnBaseUrl}/${assetId}/preview.webp`,
       hls: `${fake.cdnBaseUrl}/${assetId}/playlist.m3u8`,
       iframe: `${fake.url}/embed/${fake.libraryId}/${assetId}?autoplay=false`,
+      poster: `${fake.cdnBaseUrl}/${assetId}/thumbnail.jpg`,
       thumbnail: `${fake.cdnBaseUrl}/${assetId}/thumbnail.jpg`,
     })
     for (const url of Object.values(result.urls!)) {

@@ -89,8 +89,10 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | HLS | yes | `https://{cdn}/{guid}/playlist.m3u8` |
 | DASH | no | `source.dash` is not set |
 | Iframe player | yes | `player.mediadelivery.net/embed/{libraryId}/{guid}`; `autoplay` is always sent |
-| Poster and animated preview | yes | `thumbnail.jpg`, `preview.webp` |
-| Poster position (`thumbnailTime`) | at upload only | Sent when the video is created. Bunny has no API to move it afterwards, so the field is hidden on Bunny videos |
+| Poster frame | one of 5 | Editors choose one of Bunny's generated thumbnails (`thumbnail_1.jpg` … `thumbnail_5.jpg`). Bunny copies it to a new, uniquely named file (`thumbnail_<hash>.jpg`, so CDN caches never serve a stale poster), and playback follows it. A frame time (`upload.thumbnailTime`) applies only when a video is created |
+| Animated poster | Bunny's own | `preview.webp`, made by Bunny; its range can't be chosen |
+| Image poster | yes | Set as the video's thumbnail. Bunny downloads the image, so it must be at a public URL. Private or local URLs (e.g. in development) keep Bunny's previous thumbnail, and a warning is logged; the plugin's own URLs still use the image |
+| Seek previews | no | Bunny makes seek sprites for its own player, in an undocumented layout, so there's no storyboard track for other players |
 | Signed playback | per library | See below. The admin shows the library's state read-only |
 | Allowed origins | per library | Use the library's allowed referrers in Bunny. The per-video field is hidden |
 | Captions upload | yes | WebVTT (or SRT), sent base64-encoded |
@@ -177,6 +179,7 @@ The live suite (`test/live/bunny.test.ts`, 7 tests) passed against a real librar
 - The embed player at `player.mediadelivery.net` and its player.js API.
 - `dateUploaded` comes without a time zone (`2026-12-03T14:14:59.718`) and is UTC.
 - The encoding queue and "Block direct URL file access" behaviour described under [Limits](#limits-and-behaviour-to-know).
+- Posters (2026-12-04, `test/live/posters.test.ts`): choosing a generated thumbnail (Bunny copies it to `thumbnail_<hash>.jpg` with the same image), setting a public image as the thumbnail, and `preview.webp`/`preview.gif`.
 - Webhooks (2026-12-04, `test/live/webhook-delivery-bunny.test.ts`): with the library's Webhook URL set, notifications signed with the **Read-Only API key** (`X-BunnyStream-Signature`, `v1`, `hmac-sha256`) verified, and moved a tus upload to `ready` alone.
 
 Still unverified (the test library has no token authentication configured):

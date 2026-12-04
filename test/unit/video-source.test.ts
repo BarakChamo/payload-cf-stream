@@ -56,6 +56,7 @@ describe('getVideoSource', () => {
       provider: 'cloudflare',
       ready: true,
       signed: false,
+      thumbnail: `${base}/uid1/thumbnails/thumbnail.jpg`,
       title: 'Intro',
       watch: `${base}/uid1/watch`,
       width: 1280,

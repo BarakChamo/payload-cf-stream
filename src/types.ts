@@ -40,6 +40,20 @@ export type VideoDoc = {
   playback?: null | VideoPlayback
   /** Playback id, for providers that separate it from the asset id (Mux). */
   playbackId?: null | string
+  /** The poster editors chose (see `VideoPosterMode`). The frame position is `thumbnailTime`. */
+  poster?: null | {
+    /** Providers with `posterFrame: 'choices'` (Bunny): which generated thumbnail, 1-based. */
+    choice?: null | number
+    /** Animated posters: clip length in seconds. */
+    clipDuration?: null | number
+    /** Animated posters: clip start in seconds. */
+    clipStart?: null | number
+    /** The image (an id, or the document when populated), with `poster.imageCollection`. */
+    image?: null | number | string | { id: number | string; url?: null | string }
+    /** The image's absolute URL, resolved when the video is saved. */
+    imageUrl?: null | string
+    mode?: null | VideoPosterMode
+  }
   /** Encoding progress 0–100, when the provider reports it. */
   progress?: null | number
   /** Id of the provider that stores the video, e.g. `cloudflare`. */
@@ -74,6 +88,9 @@ export type VideoAccessArgs = {
 export type VideoAccess = (args: VideoAccessArgs) => boolean | Promise<boolean>
 
 export type VideoModerationStatus = 'approved' | 'pending' | 'rejected'
+
+/** `frame`: a still frame. `animated`: a looping clip. `image`: an image from `poster.imageCollection`. */
+export type VideoPosterMode = 'animated' | 'frame' | 'image'
 
 /** Arguments of the lifecycle hooks (`hooks` option). */
 export type VideoStatusChangeArgs = {
@@ -204,6 +221,14 @@ export type VideoPluginOptions = {
    * and admin components. `providers` may be empty.
    */
   disabled?: boolean
+  /** Posters editors choose in the admin. */
+  poster?: {
+    /**
+     * An upload collection (e.g. `media`) editors can pick poster images from. Without it, posters
+     * are frames or animated clips of the video only.
+     */
+    imageCollection?: string
+  }
   /** Playback URL generation. */
   playback?: {
     /**
@@ -305,6 +330,7 @@ export type ResolvedVideoOptions = {
   hooks: NonNullable<VideoPluginOptions['hooks']>
   moderation?: ResolvedModeration
   ownership?: ResolvedOwnership
+  poster: { imageCollection?: string }
   playback: {
     coverDuration: { factor: number; marginSeconds: number } | false
     expiresIn: number

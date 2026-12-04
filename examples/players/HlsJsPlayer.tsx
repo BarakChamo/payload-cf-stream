@@ -12,6 +12,8 @@ import type { VideoPlayerProps } from 'payload-video-streaming/react'
 
 import { useEffect, useRef } from 'react'
 
+import { StoryboardSeekBar } from './StoryboardSeekBar.js'
+
 export const HlsJsPlayer = ({ className, options, source, title }: VideoPlayerProps) => {
   const ref = useRef<HTMLVideoElement>(null)
 
@@ -55,6 +57,7 @@ export const HlsJsPlayer = ({ className, options, source, title }: VideoPlayerPr
   }, [options.startTime, source.hls])
 
   return (
+    <div>
     <video
       aria-label={title}
       autoPlay={options.autoplay}
@@ -70,5 +73,8 @@ export const HlsJsPlayer = ({ className, options, source, title }: VideoPlayerPr
       ref={ref}
       style={{ aspectRatio: source.width && source.height ? `${source.width} / ${source.height}` : '16 / 9', background: '#000', width: '100%' }}
     />
+    {/* Seek previews, when the video has a storyboard and the player shows controls. */}
+    {source.storyboard && options.controls !== false ? <StoryboardSeekBar storyboard={source.storyboard} video={ref} /> : null}
+    </div>
   )
 }

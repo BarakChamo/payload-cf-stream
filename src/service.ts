@@ -3,6 +3,8 @@ import type { Payload, PayloadRequest, Where } from 'payload'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 import type {
+  StoredPoster,
+  AssetPatch,
   CaptionTrack,
   Downloads,
   DownloadType,
@@ -23,7 +25,9 @@ import type {
   VideoPlayback,
 } from './types.js'
 
+import { posterCapabilities } from './core/provider.js'
 import { ProviderRegistry } from './core/registry.js'
+import { buildStoryboardVtt } from './core/storyboard.js'
 import { SETTLED_STATUSES } from './core/status.js'
 import { createLocalRequest } from './utils/localReq.js'
 
@@ -40,6 +44,12 @@ type DocData = Partial<Omit<VideoDoc, 'id'>>
 const WEBHOOK_DEDUPE_SIZE = 1000
 
 const WEBHOOK_STATUS_KV_PREFIX = 'payload-video-streaming:webhook:'
+
+/** Height of generated storyboard thumbnails, in pixels. */
+const STORYBOARD_HEIGHT = 90
+
+const storyboardSignature = (secret: string, id: string, expires: number): string =>
+  createHmac('sha256', secret).update(`storyboard:${id}:${expires}`).digest('base64url')
 
 const httpError = (status: number, message: string): Error => Object.assign(new Error(message), { status })
 
@@ -120,11 +130,28 @@ const refOf = (doc: Pick<VideoDoc, 'assetId' | 'playbackId' | 'uploadId'>): Prov
   uploadId: doc.uploadId ?? null,
 })
 
+/** Default length of an animated poster, in seconds. */
+export const DEFAULT_CLIP_SECONDS = 3
+
+/** The poster a document asks for, in the form providers take. */
+export const storedPoster = (doc: Pick<VideoDoc, 'poster' | 'thumbnailTime'>): StoredPoster => {
+  const poster = doc.poster
+  if (poster?.mode === 'image' && poster.imageUrl) {
+    return { imageUrl: poster.imageUrl, mode: 'image' }
+  }
+  if (poster?.mode === 'animated') {
+    const start = poster.clipStart ?? doc.thumbnailTime ?? 0
+    return { clip: { duration: poster.clipDuration || DEFAULT_CLIP_SECONDS, start: Math.max(0, start) }, mode: 'animated' }
+  }
+  return { choice: poster?.choice ?? null, mode: 'frame', time: doc.thumbnailTime ?? null }
+}
+
 const storedAsset = (doc: VideoDoc): StoredAsset => ({
   assetId: doc.assetId!,
   downloads: doc.downloads ?? null,
   duration: doc.duration ?? null,
   playbackId: doc.playbackId ?? null,
+  poster: storedPoster(doc),
   providerData: doc.providerData ?? null,
   signedPlayback: Boolean(doc.signedPlayback),
 })
@@ -685,7 +712,7 @@ export class VideoService {
   }
 
   /** Pushes editable settings from a document to its provider. */
-  async pushSettings(doc: VideoDoc, previousDoc?: VideoDoc): Promise<NeutralAsset | null> {
+  async pushSettings(doc: VideoDoc, previousDoc?: VideoDoc, req?: PayloadRequest): Promise<NeutralAsset | null> {
     if (!doc.assetId) {
       return null
     }
@@ -707,10 +734,36 @@ export class VideoService {
       patch.meta = doc.meta ?? {}
       patch.title = doc.title ?? undefined
     }
-    if (!Object.keys(patch).length) {
-      return null
+    // Providers that store the poster themselves (Bunny): the chosen thumbnail, or the editor's image.
+    let posterPatch: AssetPatch['poster'] | undefined
+    if (posterCapabilities(caps).posterFrame === 'choices' && changed('poster')) {
+      const poster = doc.poster
+      if (poster?.mode === 'image' && poster.imageUrl) {
+        posterPatch = { imageUrl: poster.imageUrl }
+      } else if (poster?.mode !== 'image' && poster?.choice) {
+        posterPatch = { choice: poster.choice }
+      }
     }
-    return provider.updateAsset(refOf(doc), patch, { duration: doc.duration })
+    let asset: NeutralAsset | null = null
+    if (Object.keys(patch).length) {
+      asset = await provider.updateAsset(refOf(doc), patch, { duration: doc.duration })
+    }
+    if (posterPatch) {
+      try {
+        asset = (await provider.updateAsset(refOf(doc), { poster: posterPatch }, { duration: doc.duration })) ?? asset
+      } catch (err) {
+        if (!('imageUrl' in posterPatch)) {
+          throw err
+        }
+        // The provider fetches the image itself, which fails for private or local URLs. The plugin's own
+        // URLs still use the image, so don't block the save.
+        req?.payload.logger.warn({
+          err,
+          msg: `[${PKG}] ${provider.label} could not fetch the poster image ${posterPatch.imageUrl}; its own player keeps the previous thumbnail`,
+        })
+      }
+    }
+    return asset
   }
 
   /** Handles a provider webhook: verifies it and applies its events. */
@@ -833,6 +886,8 @@ export class VideoService {
       localSigningOnly?: boolean
       /** Provider-specific signing options, e.g. Cloudflare `accessRules`. */
       providerOptions?: Record<string, unknown>
+      /** The current request: needed for URLs the plugin serves itself (generated storyboards). */
+      req?: PayloadRequest
       sign?: boolean
     } = {},
   ): Promise<VideoPlayback> {
@@ -848,6 +903,11 @@ export class VideoService {
       providerOptions: opts.providerOptions,
       sign: opts.sign !== false,
     })
+    // Storyboards the plugin generates (from the provider's frame thumbnails) are served at a signed URL.
+    const payload = opts.req?.payload ?? this.payload
+    if (result.urls && payload && posterCapabilities(provider.capabilities).storyboard === 'generated' && doc.duration && doc.readyToStream) {
+      result.urls = { ...result.urls, storyboard: this.storyboardUrl(doc, payload, Math.min(opts.expiresIn ?? this.tokenLifetime(doc), maxTtl)) }
+    }
     return {
       assetId: doc.assetId,
       ...(doc.playbackId ? { playbackId: doc.playbackId } : {}),
@@ -857,6 +917,56 @@ export class VideoService {
       status: doc.status ?? null,
       ...result,
     }
+  }
+
+  /** A signed, expiring URL of the storyboard the plugin generates for a video. */
+  private storyboardUrl(doc: VideoDoc, payload: Payload, expiresIn: number): string {
+    const expires = Math.floor(Date.now() / 1000) + Math.max(expiresIn, 3600)
+    const id = String(doc.id)
+    const sig = storyboardSignature(payload.secret, id, expires)
+    const base = (payload.config.serverURL ?? '').replace(/\/+$/, '')
+    const api = payload.config.routes?.api ?? '/api'
+    return `${base}${api}/${this.collectionSlug}/storyboard/${encodeURIComponent(id)}.vtt?expires=${expires}&sig=${sig}`
+  }
+
+  /**
+   * The generated storyboard behind a signed URL, as WebVTT: one cue per interval pointing at the
+   * provider's frame at that time. Null when the signature or expiry is wrong, or there's no video.
+   */
+  async readStoryboard(args: { expires: string | undefined; id: string; sig: string | undefined }, req: PayloadRequest): Promise<null | string> {
+    const expires = Number(args.expires)
+    if (!args.id || !Number.isInteger(expires) || expires < Math.floor(Date.now() / 1000) || !args.sig) {
+      return null
+    }
+    const expected = Buffer.from(storyboardSignature(req.payload.secret, args.id, expires))
+    const given = Buffer.from(args.sig)
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return null
+    }
+    const doc = await this.findDoc(args.id, req).catch(() => null)
+    if (!doc?.assetId || !doc.duration || !doc.provider || !this.providers.has(doc.provider)) {
+      return null
+    }
+    const provider = this.providerFor(doc)
+    if (posterCapabilities(provider.capabilities).storyboard !== 'generated' || !provider.frameUrl) {
+      return null
+    }
+    const playback = await this.getPlayback(doc, { expiresIn: Math.max(0, expires - Math.floor(Date.now() / 1000)) || undefined })
+    if (!playback.urls) {
+      return null
+    }
+    const thumbnail = playback.urls.thumbnail
+    return buildStoryboardVtt(doc.duration, (seconds) => provider.frameUrl!(thumbnail, seconds, { height: STORYBOARD_HEIGHT }))
+  }
+
+  /** The thumbnails editors can choose as the poster, for providers that offer a choice (Bunny). */
+  posterChoices(doc: VideoDoc): string[] {
+    const provider = this.providerFor(doc)
+    this.providers.require(provider, 'choosing a generated poster', posterCapabilities(provider.capabilities).posterFrame === 'choices')
+    if (!doc.assetId) {
+      throw httpError(409, 'This video has not been uploaded yet')
+    }
+    return provider.posterChoices!(storedAsset(doc))
   }
 
   // ---------------------------------------------------------------------------
@@ -870,18 +980,22 @@ export class VideoService {
   }
 
   private async storeCaptions(doc: VideoDoc, captions: CaptionTrack[], req: PayloadRequest): Promise<CaptionTrack[]> {
-    await this.updateDocSilently(
-      doc.id,
-      {
-        captions: captions.map((c) => ({
-          generated: Boolean(c.generated),
-          label: c.label ?? null,
-          language: c.language,
-          status: c.status ?? 'ready',
-        })),
-      },
-      req,
-    )
+    const next = captions.map((c) => ({
+      generated: Boolean(c.generated),
+      label: c.label ?? null,
+      language: c.language,
+      status: c.status ?? 'ready',
+    }))
+    const current = (doc.captions ?? []).map((c) => ({
+      generated: Boolean(c.generated),
+      label: c.label ?? null,
+      language: c.language,
+      status: c.status ?? 'ready',
+    }))
+    // Only write on changes: a write makes documents open in the admin look stale.
+    if (JSON.stringify(next) !== JSON.stringify(current)) {
+      await this.updateDocSilently(doc.id, { captions: next }, req)
+    }
     return captions
   }
 
@@ -971,18 +1085,23 @@ export class VideoService {
   }
 
   private async storeDownloads(doc: VideoDoc, downloads: Downloads, req: PayloadRequest): Promise<Downloads> {
-    await this.updateDocSilently(
-      doc.id,
-      {
-        downloads: {
-          audio: downloads.audio?.status ?? null,
-          audioPercent: downloads.audio?.percent ?? null,
-          mp4: downloads.default?.status ?? null,
-          mp4Percent: downloads.default?.percent ?? null,
-        },
-      },
-      req,
-    )
+    const next = {
+      audio: downloads.audio?.status ?? null,
+      audioPercent: downloads.audio?.percent ?? null,
+      mp4: downloads.default?.status ?? null,
+      mp4Percent: downloads.default?.percent ?? null,
+    }
+    const stored = doc.downloads ?? {}
+    const current = {
+      audio: stored.audio ?? null,
+      audioPercent: stored.audioPercent ?? null,
+      mp4: stored.mp4 ?? null,
+      mp4Percent: stored.mp4Percent ?? null,
+    }
+    // Only write on changes: a write makes documents open in the admin look stale.
+    if (JSON.stringify(next) !== JSON.stringify(current)) {
+      await this.updateDocSilently(doc.id, { downloads: next }, req)
+    }
     return downloads
   }
 

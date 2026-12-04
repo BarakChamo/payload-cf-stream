@@ -13,7 +13,6 @@ Cloudflare Stream, Mux and Bunny Stream are supported (see the README's feature 
 - **Clipping:** Cloudflare `/stream/clip`, Mux clips from `mux://assets/{id}` with start/end times; Bunny has none.
 - **Viewing stats:** Cloudflare GraphQL analytics, Bunny statistics endpoints (`/library/{id}/statistics?videoGuid=`, `/videos/{id}/heatmap`), Mux Data API engagement per asset.
 - **Live video:** Cloudflare Stream Live, Mux live streams, Bunny live — to be planned for all three together.
-- **Storyboards (seek previews):** Mux `storyboard.vtt` (already built and signed in `src/providers/mux/urls.ts`, but dropped from the neutral playback URLs); Bunny has a thumbnail sprite directory on `/play` (format unverified); Cloudflare has none. Add an optional `storyboard` playback URL plus a capability flag.
 - **Chapters and AI metadata:** Mux chapters text tracks plus Robots jobs (`generate-chapters`, `summarize`); Bunny `chapters` on the video plus `POST /videos/{id}/smart` (title, description, chapters). Cloudflare has neither. Editors review generated text before it's published, like generated captions.
 - **Single-provider options:** Cloudflare direct-upload `expiry` and `scheduledDeletion`; Bunny `enabledResolutions` at upload and a custom thumbnail image (`POST /videos/{id}/thumbnail`).
 - **Provider verification:** run each provider's opt-in live suite with real accounts and confirm the behaviours listed as unverified in its guide.
@@ -25,9 +24,7 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | Feature | Area | Size | Notes |
 | --- | --- | --- | --- |
 | [Thumbnail features](https://github.com/BarakChamo/payload-video-streaming/issues/1) | Editor experience, frontend | M | Animated GIFs, thumbnail variants, poster wiring, frame-URL API ([#1](https://github.com/BarakChamo/payload-video-streaming/issues/1)) |
-| Storyboards | Frontend | S | Mux built already; Bunny partly |
 | Chapters and AI metadata | Content | M | Mux and Bunny |
-| [Thumbnail picker](#thumbnail-picker) | Editor experience | S | `thumbnailTime` is already synced; this adds the UI |
 | [Viewing stats](#viewing-stats) | Insight | M | Needs the Account Analytics token permission |
 | [Storage and lifecycle](#storage-and-lifecycle) | Insight | S | The storage-usage API call already exists in the client |
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
@@ -39,15 +36,6 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | [Multi-tenant provider selection](#multi-tenant-provider-selection) | Platform | M | Several accounts can be configured already; this picks one per tenant |
 
 ## Editor experience
-
-### Thumbnail picker
-
-Builds on the frame-URL and poster APIs from [#1](https://github.com/BarakChamo/payload-video-streaming/issues/1).
-
-
-Scrub through the video in the admin and click "Use this frame" to set the poster.
-- **Cloudflare:** `thumbnailTimestampPct` on the video is a fraction of the duration (0.0 to 1.0). Thumbnail URLs also accept a `time` parameter for previews.
-- **Plugin:** a scrubber with live thumbnail previews in the video field. Saving writes `thumbnailTime` (seconds) through the existing update sync, which converts it for Cloudflare.
 
 ### Admin translations
 
@@ -117,6 +105,9 @@ Several providers (including two Cloudflare accounts, with different `id`s) can 
 
 ## Done
 
+- **Posters and seek previews:** the poster picker (frames, animated clips, Bunny's thumbnails, images) and WebVTT storyboards for any player (Mux's own, generated for Cloudflare).
+  - This covers the picker and part of [#1](https://github.com/BarakChamo/payload-video-streaming/issues/1).
+  - Still open: frame URLs at arbitrary sizes in the API, and a Bunny storyboard if Bunny documents its sprite layout.
 - **Upload flows:** bulk upload from the list view ([#2](https://github.com/BarakChamo/payload-video-streaming/issues/2)), uploading from any video field, member uploads from the frontend (ownership, moderation, upload rules, `VideoUploader`), and lifecycle hooks.
 - **Video block and players** ([#5](https://github.com/BarakChamo/payload-video-streaming/issues/5)): `videoBlock()` for layout builders and Lexical, and `payload-video-streaming/react` with `Video`, `VideoBlock`, `videoJSXConverters` and bring-your-own-player support.
 - **Provider-neutral core** (`payload-video-streaming`): the `VideoProvider` interface, Cloudflare Stream as `cloudflareStream()`, per-provider webhooks, and a migration from `payload-cf-stream`.

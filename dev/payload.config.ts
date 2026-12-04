@@ -71,6 +71,8 @@ const memberUploads = {
       return totalDocs < MEMBER_QUOTA || `Members can upload up to ${MEMBER_QUOTA} videos. Delete one to upload another.`
     },
   },
+  // Editors can use images from the media collection as posters.
+  poster: { imageCollection: 'media' },
 } satisfies Partial<VideoPluginOptions>
 
 // Lets the E2E suite force resumable (tus) uploads with small files.
@@ -100,6 +102,13 @@ export default buildConfig({
   },
   collections: [
     { slug: 'users', auth: true, fields: [] },
+    {
+      // Images, e.g. video posters (`poster.imageCollection`).
+      slug: 'media',
+      access: { read: () => true },
+      fields: [{ name: 'alt', type: 'text' }],
+      upload: { staticDir: path.resolve(dirname, process.env.DEV_MEDIA_DIR || 'media') },
+    },
     {
       // Site members: they sign in on the frontend, not in the admin.
       slug: 'members',
