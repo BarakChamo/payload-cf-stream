@@ -247,7 +247,8 @@ export class CloudflareStreamProvider implements VideoProvider {
       scheduledDeletion: this.scheduledDeletion(),
       ...(upload.watermarkUID ? { watermark: { uid: upload.watermarkUID } } : {}),
     })
-    return { protocol: 'post', ref: { assetId: direct.uid }, url: direct.uploadURL }
+    // Cloudflare renames the video after the uploaded file, so the file carries the title.
+    return { fileName: input.title, protocol: 'post', ref: { assetId: direct.uid }, url: direct.uploadURL }
   }
 
   async importFromUrl(input: ImportInput): Promise<NeutralAsset> {

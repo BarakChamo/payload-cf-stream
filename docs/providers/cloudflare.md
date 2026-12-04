@@ -72,6 +72,16 @@ Or let `videoOptionsFromEnv()` read the [environment variables](../configuration
 - **AI captions need an audio track.** Videos without one fail with `10066 Missing Audio`.
 - **Regions and data localization:** see the [configuration reference](../configuration.md#regions-and-data-localization-cloudflare).
 
+## Live verification
+
+Behaviour the docs leave open, checked against a real account on 2026-12-04:
+
+- **tus `allowedorigins`** is sent as one comma-joined value (`example.com,*.example.org`), and Cloudflare stores it as the list `["example.com", "*.example.org"]`.
+- **tus `maxDurationSeconds`** is accepted in lowercase (`maxdurationseconds`, which the plugin sends) and camelCase.
+- **Fractional thumbnail times** (`?time=1.25s`, as generated storyboards request) return the frame at that time: 1 s, 1.25 s, 1.33 s, 1.5 s and 2 s each gave a different image.
+- **`meta` on a pending tus upload** can be set with an update before any bytes arrive.
+- **A server upload's file name replaces `meta.name`.** The plugin names the file after the video's title, so Cloudflare's dashboard shows the title.
+
 ## Testing without an account
 
 `startFakeCloudflareStream()` from `payload-video-streaming/testing` runs an in-memory emulator of the Stream API, uploads (including tus) and delivery. See [`examples/testing-with-the-fake`](../../examples/testing-with-the-fake/videos.test.ts).

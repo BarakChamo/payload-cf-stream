@@ -139,7 +139,8 @@ export type ServerUploadInput = {
 
 /**
  * How the browser sends the file. The admin uploader (and `useVideoUpload`) supports all three.
- * - `post`: one multipart POST of the file to `url` (field `fieldName`, default `file`)
+ * - `post`: one multipart POST of the file to `url` (field `fieldName`, default `file`), named
+ *   `fileName` when set (default: the file's own name)
  * - `tus`: resumable tus upload, either to an upload that already exists (`uploadUrl`) or created by
  *   the client at `endpoint` with `headers` and `metadata`
  * - `put-chunked`: sequential `PUT` requests with `Content-Range` headers to `url`
@@ -160,7 +161,7 @@ export type DirectUpload = (
       protocol: 'tus'
       uploadUrl?: string
     }
-  | { fieldName?: string; protocol: 'post'; url: string }
+  | { fieldName?: string; fileName?: string; protocol: 'post'; url: string }
 ) & {
   /** The asset (or pending upload) the file belongs to. */
   ref: ProviderRef

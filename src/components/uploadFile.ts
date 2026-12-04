@@ -124,7 +124,7 @@ export const uploadVideoFile = (
         xhr.onerror = () => reject(new Error('Network error during upload'))
         xhr.onabort = () => reject(cancelled())
         const form = new FormData()
-        form.append(upload.fieldName ?? 'file', file, file.name)
+        form.append(upload.fieldName ?? 'file', file, upload.fileName || file.name)
         xhr.open('POST', upload.url)
         xhr.send(form)
       })

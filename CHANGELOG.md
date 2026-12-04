@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Cloudflare:** browser uploads send the file named after the video's title (new optional `fileName` on `post` uploads), because Cloudflare renames videos after the uploaded file. The Cloudflare dashboard now shows the title, as it already did for server uploads.
+
+### Docs
+
+- The Cloudflare guide lists behaviour checked against a real account (tus `allowedorigins` and `maxDurationSeconds`, fractional thumbnail times, `meta` on pending uploads).
+- The roadmap is up to date with 0.4.0.
+
+### Testing
+
+- The DNS-over-HTTPS fallback test no longer depends on the network's resolver.
+
 ## 0.4.0 (2026-12-04)
 
 Fixes and follow-ups from a review against the Payload agent skill and the Mux, Bunny and Cloudflare docs.
