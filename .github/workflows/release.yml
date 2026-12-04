@@ -107,9 +107,8 @@ jobs:
 
       - name: Publish to npm
         if: needs.check.outputs.publish == 'true'
-        env:
-          # Only used if trusted publishing isn't configured; npm tries OIDC first.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # Trusted publishing only (OIDC, no token). It must be configured on npm for this package,
+        # which npm allows once the package exists, so the very first version is published by hand.
         run: |
           DIST_TAG=latest
           case "$VERSION" in
