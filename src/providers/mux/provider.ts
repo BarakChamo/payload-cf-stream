@@ -39,6 +39,7 @@ import {
 } from './mapping.js'
 import { resolveMuxOptions } from './options.js'
 import { signMuxToken } from './signing.js'
+import { createMuxStats, MUX_STATS_CAPABILITY } from './stats.js'
 import { MUX_GENERATED_CAPTION_LANGUAGES } from './types.js'
 import { buildMuxPlaybackUrls, muxFrameUrl, muxStaticRenditionUrl } from './urls.js'
 import { MUX_SIGNATURE_HEADER, muxEventRef, verifyMuxWebhookSignature } from './webhook.js'
@@ -58,6 +59,8 @@ export const MUX_CAPABILITIES: ProviderCapabilities = {
   posterFrame: 'time',
   animatedPoster: 'clip',
   storyboard: 'native',
+  // Mux Data: needs a token with Mux Data read access, and a Mux Data SDK in the player.
+  stats: MUX_STATS_CAPABILITY,
   uploadProtocols: ['put-chunked'],
   webhooks: true,
 }
@@ -124,6 +127,7 @@ export class MuxVideoProvider implements VideoProvider {
   readonly id: string
   readonly label: string
   readonly options: ResolvedMuxVideoOptions
+  readonly stats: NonNullable<VideoProvider['stats']>
   readonly webhook?: ProviderWebhook
   readonly webhookSetup: WebhookSetup = {
     secret: 'MUX_WEBHOOK_SECRET (`webhook.secret`)',
@@ -145,6 +149,8 @@ export class MuxVideoProvider implements VideoProvider {
       tokenId: this.options.tokenId,
       tokenSecret: this.options.tokenSecret,
     })
+
+    this.stats = createMuxStats(this.client)
 
     this.captions = {
       generate: (ref, language) => this.generateCaption(ref, language),
