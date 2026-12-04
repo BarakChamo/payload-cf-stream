@@ -57,7 +57,7 @@ describe('logged-out visitors and embedded videos', () => {
     const { doc } = await createVideoDoc(ctx)
     const post = await ctx.payload.create({ collection: 'posts', data: { title: 'p', video: doc.id } as never, overrideAccess: true })
 
-    const local = (await ctx.payload.findByID({ id: post.id, collection: 'posts', depth: 1, overrideAccess: false })) as { video: Embedded }
+    const local = (await ctx.payload.findByID({ id: post.id, collection: 'posts', depth: 1, overrideAccess: false })) as unknown as { video: Embedded }
     expect(urlsOf(local.video)).toMatchObject({ hls: expect.any(String) })
 
     const rest = (await (await ctx.api('GET', `/posts/${post.id}?depth=1`)).json()) as { video: Embedded }
@@ -97,7 +97,7 @@ describe('logged-out visitors and embedded videos', () => {
   it('do not get restricted videos: signed playback', async () => {
     const { doc } = await createVideoDoc(ctx, { signedPlayback: true })
     const post = await ctx.payload.create({ collection: 'posts', data: { title: 'signed', video: doc.id } as never, overrideAccess: true })
-    const read = (await ctx.payload.findByID({ id: post.id, collection: 'posts', depth: 1, overrideAccess: false })) as { video: Embedded }
+    const read = (await ctx.payload.findByID({ id: post.id, collection: 'posts', depth: 1, overrideAccess: false })) as unknown as { video: Embedded }
     expect(urlsOf(read.video)).toBe('not populated')
   })
 
@@ -106,7 +106,7 @@ describe('logged-out visitors and embedded videos', () => {
     const post = await ctx.payload.create({ collection: 'posts', data: { title: 'denied', video: doc.id } as never, overrideAccess: true })
     denyPlayback = true
     try {
-      const read = (await ctx.payload.findByID({ id: post.id, collection: 'posts', depth: 1, overrideAccess: false })) as { video: Embedded }
+      const read = (await ctx.payload.findByID({ id: post.id, collection: 'posts', depth: 1, overrideAccess: false })) as unknown as { video: Embedded }
       expect(urlsOf(read.video)).toBeNull()
     } finally {
       denyPlayback = false
