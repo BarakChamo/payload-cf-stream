@@ -1,7 +1,7 @@
 import type { VideoBlockArgs } from './blocks.js'
 import type { CollectionConfig, PayloadRequest, TaskConfig } from 'payload'
 
-import type { DirectUpload, PlaybackUrls, VideoProvider } from './core/provider.js'
+import type { DirectUpload, PlaybackUrls, VideoProvider, WebhookSetup } from './core/provider.js'
 import type { VideoStatus } from './core/status.js'
 
 /** The shape of a video document stored by the plugin. */
@@ -32,6 +32,10 @@ export type VideoDoc = {
   id: number | string
   lastSyncedAt?: null | string
   meta?: null | Record<string, unknown>
+  /** Review state, when `moderation` is on. */
+  moderation?: null | VideoModerationStatus
+  /** The user who uploaded the video, when `ownership` is on (an id, or the user when populated). */
+  owner?: null | number | string | { id: number | string }
   /** Virtual: playback URLs, populated on read. */
   playback?: null | VideoPlayback
   /** Playback id, for providers that separate it from the asset id (Mux). */
@@ -69,6 +73,52 @@ export type VideoAccessArgs = {
 /** Extra access check layered on top of the collection's own access control. */
 export type VideoAccess = (args: VideoAccessArgs) => boolean | Promise<boolean>
 
+export type VideoModerationStatus = 'approved' | 'pending' | 'rejected'
+
+/** Arguments of the lifecycle hooks (`hooks` option). */
+export type VideoStatusChangeArgs = {
+  doc: VideoDoc
+  /** The document before the change; undefined when it was just created. */
+  previousDoc?: VideoDoc
+  /** null when the document was just created. */
+  previousStatus: null | VideoStatus
+  req: PayloadRequest
+  status: VideoStatus
+}
+
+export type VideoLifecycleHook = (args: VideoStatusChangeArgs) => Promise<void> | void
+
+/** What `upload.validate` is asked about. Exactly one of `size` (browser upload) or `url` (import) is set. */
+export type VideoUploadCheck = {
+  /** The document being replaced, if any. */
+  doc?: VideoDoc
+  filename?: string
+  provider: string
+  req: PayloadRequest
+  size?: number
+  /** MIME type reported by the browser, when known. */
+  type?: string
+  url?: string
+}
+
+/** The settings of `ownership`, resolved. */
+export type ResolvedOwnership = {
+  /** Who may change a video's owner. Server code without a user always may. */
+  canAssign: (args: { req: PayloadRequest }) => boolean | Promise<boolean>
+  field: string
+  /** The auth collection owners belong to. */
+  relationTo: string
+}
+
+/** The settings of `moderation`, resolved. */
+export type ResolvedModeration = {
+  /** Who may approve or reject videos. Server code without a user always may. */
+  canModerate: (args: { req: PayloadRequest }) => boolean | Promise<boolean>
+  /** The status of a new video. */
+  defaultStatus: (args: { canModerate: boolean; req: PayloadRequest }) => Promise<VideoModerationStatus> | VideoModerationStatus
+  field: string
+}
+
 export type VideoPluginOptions = {
   /**
    * Extra access checks. Collection access (read/create/update/delete) is always enforced first;
@@ -103,6 +153,50 @@ export type VideoPluginOptions = {
   }
   /** Provider for new uploads when several are configured. Default: the first one. */
   defaultProvider?: string
+  /**
+   * Lifecycle hooks, called after a video's `status` changes, whatever changed it (a webhook, a sync,
+   * the sync-pending task or a new upload). They run after the change is saved, inside the same
+   * request, so keep them quick or queue a job. Errors are logged and never undo the change.
+   */
+  hooks?: {
+    /** Every status change, including the first status of a new video (`previousStatus: null`). */
+    afterStatusChange?: VideoLifecycleHook
+    /** The video failed to upload or process (`status: 'error'`, details in `doc.error`). */
+    onError?: VideoLifecycleHook
+    /** The video can be played (`status: 'ready'`). */
+    onReady?: VideoLifecycleHook
+  }
+  /**
+   * Review new videos before they're shown: adds a `moderation` field (`pending`, `approved`,
+   * `rejected`). It only records the decision: pair it with read access such as
+   * `approvedOrOwner()` to hide unapproved videos. `true` uses the defaults below.
+   */
+  moderation?:
+    | boolean
+    | {
+        /** Who may approve or reject. Default: users of the admin user collection (`admin.user`). */
+        canModerate?: ResolvedModeration['canModerate']
+        /** Status of new videos. Default: `approved` when the uploader may moderate, otherwise `pending`. */
+        defaultStatus?: ResolvedModeration['defaultStatus']
+        /** Field name. Default `moderation`. */
+        field?: string
+      }
+  /**
+   * Record who uploaded each video: adds an `owner` relationship, set from the logged-in user when a
+   * video is created and protected from changes by other users. It doesn't restrict anything by
+   * itself: use it in access control, e.g. `ownerOr(isAdmin)` from this package. `true` uses the
+   * defaults below.
+   */
+  ownership?:
+    | boolean
+    | {
+        /** Who may change a video's owner. Default: nobody (server code without a user always may). */
+        canAssign?: ResolvedOwnership['canAssign']
+        /** Field name. Default `owner`. */
+        field?: string
+        /** The auth collection of the uploaders. Default: the admin user collection (`admin.user`). */
+        relationTo?: string
+      }
   /** Delete the provider's asset when its document is deleted. Default: true. */
   deleteFromProvider?: boolean
   /**
@@ -161,12 +255,30 @@ export type VideoPluginOptions = {
       }
   /** Defaults for new videos, for every provider. */
   upload?: {
+    /**
+     * File types browsers may upload through `POST /upload`: MIME types (`video/mp4`), wildcards
+     * (`video/*`) or extensions (`.mp4`). Checked against the file name and the type the browser
+     * reports. Default: any type (the provider rejects files it can't process).
+     */
+    allowedTypes?: string[]
     /** `creator` value stored on the video. Default: the uploading user's id. */
     creator?: (req: PayloadRequest) => string | undefined
+    /**
+     * Longest video, in seconds, for providers that enforce it at upload (Cloudflare). A request can
+     * lower it but not raise it.
+     */
+    maxDurationSeconds?: number
+    /** Largest file, in bytes, that browsers may upload through `POST /upload`. Default: no limit. */
+    maxFileSize?: number
     /** New videos require signed playback URLs. Default false. */
     signedPlayback?: boolean
     /** Default poster frame position, in seconds. */
     thumbnailTime?: number
+    /**
+     * Your own check before every `POST /upload` and `POST /import`, e.g. a per-user quota. Return
+     * `true` to allow it, or a message to refuse it (sent to the browser with status 400).
+     */
+    validate?: (args: VideoUploadCheck) => Promise<string | true> | string | true
   }
   /**
    * Register the video block in `config.blocks`, so blocks fields and Lexical can reference it by
@@ -182,6 +294,9 @@ export type ResolvedVideoOptions = {
   collectionSlug: string
   defaultProvider?: string
   deleteFromProvider: boolean
+  hooks: NonNullable<VideoPluginOptions['hooks']>
+  moderation?: ResolvedModeration
+  ownership?: ResolvedOwnership
   playback: {
     coverDuration: { factor: number; marginSeconds: number } | false
     expiresIn: number
@@ -199,9 +314,13 @@ export type ResolvedVideoOptions = {
     slug: string
   }
   upload: {
+    allowedTypes?: string[]
     creator?: (req: PayloadRequest) => string | undefined
+    maxDurationSeconds?: number
+    maxFileSize?: number
     signedPlayback: boolean
     thumbnailTime?: number
+    validate?: NonNullable<VideoPluginOptions['upload']>['validate']
   }
 }
 
@@ -251,3 +370,25 @@ export type CreateUploadResult = {
   /** Where and how the browser sends the file. */
   upload: DirectUpload
 }
+
+/** The latest webhook delivery and rejection a server saw for a provider. */
+export type WebhookHealth = {
+  /** The last accepted delivery; `matched` is false when it was about a video this site doesn't track. */
+  lastDelivery?: { at: string; matched: boolean }
+  /** The last refused delivery (bad signature, stale or malformed). */
+  lastRejection?: { at: string; reason: string; status: number }
+}
+
+/** Result of `webhookStatus()` / `GET /webhooks`, one entry per provider. */
+export type WebhookStatus = {
+  /** A webhook secret is set, so deliveries are verified and applied. */
+  configured: boolean
+  label: string
+  provider: string
+  /** How to register the URL and where the secret comes from. */
+  setup?: WebhookSetup
+  /** The provider can send webhooks. */
+  supported: boolean
+  /** The endpoint to register with the provider (absolute when `serverURL` is set). */
+  url: string
+} & WebhookHealth

@@ -1,0 +1,146 @@
+import { type Browser, expect, type Page, test } from '@playwright/test'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/**
+ * Upload flows beyond a single admin upload: several files at once from the list view, uploading from
+ * a `videoField` in another collection, and site members uploading from the frontend
+ * (examples/frontend/member-upload) with ownership, moderation and upload rules.
+ */
+const fixtures = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures')
+const SMALL = path.join(fixtures, 'sample-2s.mp4')
+const LARGE = path.join(fixtures, 'sample-4s-large.mp4')
+const VTT = path.join(fixtures, 'sample.en.vtt')
+const real = process.env.E2E_REAL_PROVIDER === '1'
+const READY_TIMEOUT = real ? 480_000 : 30_000
+
+const loginAdmin = async (page: Page) => {
+  await page.goto('/admin')
+  const email = page.locator('input[name="email"]')
+  if (await email.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await email.fill('dev@payloadcms.com')
+    await page.locator('input[name="password"]').fill('test')
+    await page.locator('button[type="submit"]').click()
+  }
+  await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
+}
+
+type Doc = { id: number | string; moderation?: string; owner?: unknown; status?: string; title?: string }
+
+const findVideos = async (page: Page, title: string): Promise<Doc[]> =>
+  ((await (await page.request.get(`/api/videos?where[title][equals]=${encodeURIComponent(title)}&depth=0`)).json()) as { docs: Doc[] }).docs
+
+/** A page in its own browser context, so its session doesn't mix with the admin's. */
+const freshPage = async (browser: Browser) => (await browser.newContext()).newPage()
+
+test.describe('Upload flows', () => {
+  test.afterAll(async ({ browser }) => {
+    const page = await freshPage(browser)
+    await loginAdmin(page)
+    await page.request.delete('/api/videos?where[id][exists]=true&limit=100')
+    await page.request.delete('/api/posts?where[id][exists]=true&limit=100')
+    await page.close()
+  })
+
+  test('uploads several files at once from the list view', async ({ page }) => {
+    await loginAdmin(page)
+    await page.goto('/admin/collections/videos')
+    await page.getByTestId('video-open-upload').click()
+    await page.getByTestId('video-file-input').setInputFiles([SMALL, LARGE])
+
+    const items = page.getByTestId('video-bulk-item')
+    await expect(items).toHaveCount(2)
+    await expect(items.filter({ hasText: 'sample-2s.mp4' })).toHaveAttribute('data-status', 'done', { timeout: 120_000 })
+    await expect(items.filter({ hasText: 'sample-4s-large.mp4' })).toHaveAttribute('data-status', 'done', { timeout: 120_000 })
+    await expect(page.getByTestId('video-bulk-summary')).toHaveText('2 of 2 uploaded')
+
+    // Each file became its own video, titled after the file, and links to it.
+    for (const title of ['sample-2s', 'sample-4s-large']) {
+      expect(await findVideos(page, title)).toHaveLength(1)
+    }
+    await items.filter({ hasText: 'sample-2s.mp4' }).getByRole('link').click()
+    await expect(page).toHaveURL(/\/collections\/videos\/[^/]+$/)
+    await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
+  })
+
+  test('shows webhook setup on the videos list', async ({ page }) => {
+    test.skip(real, 'The real account may have a webhook configured')
+    await loginAdmin(page)
+    await page.goto('/admin/collections/videos')
+    const panel = page.getByTestId('video-webhook-status')
+    await expect(panel).toBeVisible({ timeout: 60_000 })
+    // The dev app sets no webhook secret: the panel says so and explains the setup.
+    const line = panel.locator('details').first()
+    await expect(line).toHaveAttribute('data-tone', 'muted')
+    await expect(line).toContainText('webhook: off')
+    await line.locator('summary').click()
+    await expect(line.getByTestId('video-webhook-url')).toHaveText(/\/api\/videos\/webhook\/(cloudflare|mux|bunny)$/)
+    await expect(line.locator('ol li').first()).toBeVisible()
+  })
+
+  test('uploads a new video from a videoField and selects it', async ({ page }) => {
+    await loginAdmin(page)
+    await page.goto('/admin/collections/posts/create')
+    await page.locator('input[name="title"]').fill('Post with an uploaded video')
+    await page.getByTestId('video-relationship-upload').click()
+    await page.getByTestId('video-relationship-field').getByTestId('video-file-input').setInputFiles(SMALL)
+    await expect(page.getByTestId('video-relationship-field').getByRole('status')).toContainText('Uploaded', { timeout: 120_000 })
+    // The picker shows the new video.
+    await expect(page.getByTestId('video-relationship-field')).toContainText('sample-2s')
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page).toHaveURL(/\/collections\/posts\/(?!create$)[^/]+$/, { timeout: 30_000 })
+    const postId = page.url().split('/').pop()!
+    const post = (await (await page.request.get(`/api/posts/${postId}?depth=1`)).json()) as { video?: Doc }
+    expect(post.video).toMatchObject({ title: 'sample-2s' })
+  })
+
+  test('members upload from the frontend: ownership, review, and upload rules', async ({ browser }) => {
+    const member = await freshPage(browser)
+    await member.goto('/examples/member-upload')
+    await member.getByLabel('Email').fill('member@example.com')
+    await member.getByLabel('Password').fill('member')
+    await member.getByRole('button', { name: 'Sign in' }).click()
+    await expect(member.getByText('Signed in as member@example.com')).toBeVisible({ timeout: 30_000 })
+
+    // Upload rules are checked before anything is uploaded.
+    await member.getByLabel('Video file').setInputFiles(VTT)
+    await member.getByRole('button', { name: 'Upload' }).click()
+    await expect(member.locator('.pvs-uploader-error')).toContainText("isn't allowed")
+
+    await member.getByLabel('Video file').setInputFiles(SMALL)
+    await member.getByLabel('Title').fill('Member clip')
+    await member.getByRole('button', { name: 'Upload' }).click()
+    await expect(member.locator('form.pvs-uploader')).toHaveAttribute('data-phase', 'ready', { timeout: READY_TIMEOUT })
+    await expect(member.getByText('Your video is ready.')).toBeVisible()
+
+    const mine = member.getByTestId('member-videos').locator('li', { hasText: 'Member clip' })
+    await expect(mine).toHaveAttribute('data-moderation', 'pending', { timeout: 30_000 })
+    await expect(mine).toContainText('Waiting for review')
+
+    // Other members don't see it until an admin approves it. (Not checked anonymously: the dev app's
+    // admin autoLogin signs in every request that has no session as the dev admin.)
+    const admin = await freshPage(browser)
+    await loginAdmin(admin)
+    const [video] = await findVideos(admin, 'Member clip')
+    expect(video).toMatchObject({ moderation: 'pending', status: 'ready' })
+    await admin.request.post('/api/members', { data: { email: 'other-member@example.com', name: 'Other', password: 'other' } })
+    const other = await freshPage(browser)
+    expect((await other.request.post('/api/members/login', { data: { email: 'other-member@example.com', password: 'other' } })).status()).toBe(200)
+    expect((await other.request.get(`/api/videos/${video!.id}`)).status()).toBe(404)
+
+    // Members can't approve their own videos; admins can.
+    await member.request.patch(`/api/videos/${video!.id}`, { data: { moderation: 'approved' } })
+    expect((await other.request.get(`/api/videos/${video!.id}`)).status()).toBe(404)
+    expect((await admin.request.patch(`/api/videos/${video!.id}`, { data: { moderation: 'approved' } })).status()).toBe(200)
+    expect((await other.request.get(`/api/videos/${video!.id}`)).status()).toBe(200)
+    // ...and can't edit or delete it.
+    expect((await other.request.patch(`/api/videos/${video!.id}`, { data: { title: 'Taken over' } })).status()).toBe(403)
+    expect((await other.request.delete(`/api/videos/${video!.id}`)).status()).not.toBe(200)
+
+    await member.reload()
+    await expect(member.getByTestId('member-videos').locator('li', { hasText: 'Member clip' })).toContainText('Published')
+
+    await Promise.all([member.close(), admin.close(), other.close()])
+  })
+})

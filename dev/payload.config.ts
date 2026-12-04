@@ -2,10 +2,18 @@ import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { BlocksFeature, lexicalEditor } from '@payloadcms/richtext-lexical'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildConfig } from 'payload'
-import { videoBlockReferences, videoField, videoOptionsFromEnv, videoPlugin } from 'payload-video-streaming'
+import { type Access, buildConfig } from 'payload'
+import {
+  approvedOrOwner,
+  ownerOr,
+  videoBlockReferences,
+  videoField,
+  videoOptionsFromEnv,
+  videoPlugin,
+  type VideoPluginOptions,
+} from 'payload-video-streaming'
 
-import { devUser } from './helpers/credentials.js'
+import { devMember, devUser } from './helpers/credentials.js'
 import { loadDevEnv } from './helpers/env.js'
 import { devProvider, fakeProvider } from './helpers/fake.js'
 
@@ -23,10 +31,46 @@ process.env.ROOT_DIR ||= dirname
  */
 const provider = devProvider()
 
-// The frontend example routes are public, so this app lets anyone read videos. That's this app's
-// choice: the plugin leaves access to you (default: logged-in users only). Private videos stay
-// protected by signed playback (`signedPlayback`) and `access.playback`.
-const publicVideos = { access: { read: () => true } }
+// This app's access choices (the plugin leaves access to you; default: logged-in users only):
+// - Admin users (`users`) manage every video. Site members (`members`) upload their own from the
+//   frontend (examples/frontend/member-upload), and see and edit only those.
+// - Everyone, visitors included, sees approved videos: the frontend example routes are public. Member
+//   uploads wait for an admin's approval. Private videos stay protected by `signedPlayback`.
+const isAdmin: Access = ({ req }) => req.user?.collection === 'users'
+const MEMBER_QUOTA = 5
+const memberUploads = {
+  collection: {
+    access: {
+      create: ({ req }) => Boolean(req.user),
+      delete: ownerOr(isAdmin, { collection: 'members' }),
+      read: approvedOrOwner({ or: isAdmin, ownerCollection: 'members' }),
+      update: ownerOr(isAdmin, { collection: 'members' }),
+    },
+  },
+  hooks: {
+    onError: ({ doc, req }) => req.payload.logger.warn(`Video ${doc.id} failed: ${doc.error?.message ?? 'unknown error'}`),
+    onReady: ({ doc, req }) => req.payload.logger.info(`Video ${doc.id} ("${doc.title}") is ready`),
+  },
+  moderation: true,
+  ownership: { relationTo: 'members' },
+  upload: {
+    allowedTypes: ['video/*', '.mkv', '.mov', '.mp4', '.webm'],
+    maxFileSize: 2 * 1024 ** 3,
+    // Members may keep a few videos; admins have no limit.
+    validate: async ({ req }) => {
+      if (req.user?.collection !== 'members') {
+        return true
+      }
+      const { totalDocs } = await req.payload.count({
+        collection: 'videos',
+        overrideAccess: true,
+        req,
+        where: { owner: { equals: req.user.id } },
+      })
+      return totalDocs < MEMBER_QUOTA || `Members can upload up to ${MEMBER_QUOTA} videos. Delete one to upload another.`
+    },
+  },
+} satisfies Partial<VideoPluginOptions>
 
 // Lets the E2E suite force resumable (tus) uploads with small files.
 const directUploadMaxBytes = process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES
@@ -41,7 +85,7 @@ const providerOverrides = provider === 'cloudflare' ? cloudflareOverrides : prov
 const fromEnv =
   process.env.VIDEO_FAKE === '1'
     ? null
-    : videoOptionsFromEnv({ cloudflare: cloudflareOverrides, collection: publicVideos, mux: muxOverrides, videoBlock: true })
+    : videoOptionsFromEnv({ ...memberUploads, cloudflare: cloudflareOverrides, mux: muxOverrides, videoBlock: true })
 // With several accounts in .env, VIDEO_PROVIDER picks where new uploads go (the E2E suite relies on it).
 if (fromEnv && process.env.VIDEO_PROVIDER && fromEnv.providers.some((p) => p.id === process.env.VIDEO_PROVIDER)) {
   fromEnv.defaultProvider = process.env.VIDEO_PROVIDER
@@ -55,6 +99,13 @@ export default buildConfig({
   },
   collections: [
     { slug: 'users', auth: true, fields: [] },
+    {
+      // Site members: they sign in on the frontend, not in the admin.
+      slug: 'members',
+      access: { admin: () => false, create: isAdmin, delete: isAdmin, read: ({ req }) => Boolean(req.user), update: isAdmin },
+      auth: true,
+      fields: [{ name: 'name', type: 'text' }],
+    },
     {
       slug: 'posts',
       admin: { useAsTitle: 'title' },
@@ -91,12 +142,16 @@ export default buildConfig({
     if (!totalDocs) {
       await payload.create({ collection: 'users', data: devUser, overrideAccess: true })
     }
+    const members = await payload.count({ collection: 'members', overrideAccess: true, where: { email: { equals: devMember.email } } })
+    if (!members.totalDocs) {
+      await payload.create({ collection: 'members', data: { ...devMember, name: 'Dev Member' }, overrideAccess: true })
+    }
   },
   plugins: [
     videoPlugin(
       fromEnv?.providers.length
         ? fromEnv
-        : { collection: publicVideos, providers: [await fakeProvider(provider, providerOverrides)], videoBlock: true },
+        : { ...memberUploads, providers: [await fakeProvider(provider, providerOverrides)], videoBlock: true },
     ),
   ],
   secret: process.env.PAYLOAD_SECRET || 'dev-secret-change-me',

@@ -114,6 +114,8 @@ Signing happens on your server only. The frontend receives ready-to-use URLs and
 
 ## Webhooks
 
+Set the library's Webhook URL (Stream → your library → API) to `https://your-site.com/api/videos/webhook/bunny`, and the library's Read-Only API key as `BUNNY_STREAM_WEBHOOK_SECRET`. `npx payload-video-streaming webhooks --url https://your-site.com` prints the steps, and `--check` tests the deployed endpoint (see [Webhooks](../webhooks.md)).
+
 Bunny sends `{ VideoLibraryId, VideoGuid, Status, EventId, Timestamp }` with an `X-BunnyStream-Signature` header: the lowercase hex HMAC-SHA256 of the raw body, keyed with the library's **Read-Only API key**. Bunny sends no timestamp header, so the plugin:
 
 - verifies the signature (and the `v1` / `hmac-sha256` headers),
@@ -175,12 +177,13 @@ The live suite (`test/live/bunny.test.ts`, 7 tests) passed against a real librar
 - The embed player at `player.mediadelivery.net` and its player.js API.
 - `dateUploaded` comes without a time zone (`2026-12-03T14:14:59.718`) and is UTC.
 - The encoding queue and "Block direct URL file access" behaviour described under [Limits](#limits-and-behaviour-to-know).
+- Webhooks (2026-12-04, `test/live/webhook-delivery-bunny.test.ts`): with the library's Webhook URL set, notifications signed with the **Read-Only API key** (`X-BunnyStream-Signature`, `v1`, `hmac-sha256`) verified, and moved a tus upload to `ready` alone.
 
-Still unverified (the test library has no webhook or token authentication configured):
+Still unverified (the test library has no token authentication configured):
 
 | Item | What the plugin assumes | How the fake models it |
 |---|---|---|
-| Webhook signing key | The Read-Only API key (Bunny's docs). A `resetWebhookSigningSecret` endpoint suggests it may become a separate secret, so it's a separate option | Signs with whatever `webhookOptions(secret)` set, by default its read-only key |
+| Webhook signing key after a reset | Verified: the Read-Only API key signs webhooks. A `resetWebhookSigningSecret` endpoint suggests a separate secret may replace it; `webhook.secret` takes either | Signs with whatever `webhookOptions(secret)` set, by default its read-only key |
 | CDN token for Stream pull zones | Bunny's advanced (`HS256-`) token with `token_path`, checked against vectors from Bunny's reference implementation | Verifies tokens with the same algorithm |
 | Embed view token | Hex SHA256 of key + video id + expiry, as `?token=&expires=` | Verifies it the same way |
 | Replacing a file with a second `PUT` | Not relied on: replace uploads a new video | Rejects a second `PUT` with 400 |

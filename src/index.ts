@@ -1,3 +1,4 @@
+export { anyOf, approvedOrOwner, isApprovedVideo, isVideoOwner, ownerOr } from './access.js'
 export { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS, videoBlock, videoBlockReferences } from './blocks.js'
 export type { VideoBlockArgs } from './blocks.js'
 export { isProviderError, ProviderError, UnsupportedFeatureError } from './core/errors.js'
@@ -27,6 +28,7 @@ export type {
   VideoProvider,
   WebhookEvent,
   WebhookResult,
+  WebhookSetup,
 } from './core/provider.js'
 export { ProviderRegistry, validateProvider } from './core/registry.js'
 export { isVideoStatus, VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
@@ -48,7 +50,7 @@ export {
 export type { LegacyCfStreamDoc, MigrateFromCfStreamOptions, MigrateFromCfStreamResult } from './migrate/cfStream.js'
 export { DEFAULT_COLLECTION_SLUG, resolveOptions } from './options.js'
 export { videoPlugin } from './plugin.js'
-export { assetToDocData, getVideo, SKIP_SYNC_CONTEXT_KEY, VideoService } from './service.js'
+export { assetToDocData, getVideo, matchesAllowedType, SKIP_SYNC_CONTEXT_KEY, VideoService } from './service.js'
 export type {
   AdoptExistingResult,
   CreateUploadResult,
@@ -57,6 +59,12 @@ export type {
   VideoAccess,
   VideoAccessArgs,
   VideoDoc,
+  VideoLifecycleHook,
+  VideoModerationStatus,
   VideoPlayback,
   VideoPluginOptions,
+  VideoStatusChangeArgs,
+  VideoUploadCheck,
+  WebhookHealth,
+  WebhookStatus,
 } from './types.js'

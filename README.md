@@ -6,7 +6,8 @@ Video streaming for **Payload CMS 3 and 4**: upload from the admin straight to *
 
 - **One `videos` collection for every provider:** status, duration and size stay in sync, and several providers can be configured at once.
 - **Uploads go straight from the browser to the provider.** Video bytes never pass through your server, and large files resume after interruptions.
-- **An admin UI for videos:** drag-and-drop upload with progress, live processing status, preview player, replace, import from URL, captions (upload or AI) and downloads.
+- **An admin UI for videos:** drag-and-drop upload (one or many files) with progress, live processing status, preview player, replace, import from URL, captions (upload or AI) and downloads. Editors can also upload straight from any video field.
+- **Member uploads:** let your site's users upload their own videos, with ownership, review before publishing, size, type and quota limits, a drop-in upload form, and hooks for when a video is ready.
 - **Video blocks and React components** for layout builders and Lexical rich text, with no player lock-in.
 - **Private videos:** signed playback tokens, with an access hook that decides who gets them.
 - **Webhooks optional:** status can come from webhooks, admin polling or a scheduled sync job.
@@ -17,11 +18,14 @@ Video streaming for **Payload CMS 3 and 4**: upload from the admin straight to *
 - [Provider setup](#provider-setup)
 - [What each provider supports](#what-each-provider-supports)
 - [Using videos](#using-videos)
+- [Uploading](#uploading)
 - [Keeping status in sync](#keeping-status-in-sync)
 - [Examples](#examples)
 - [Local development](#local-development)
 - Documentation:
   - [Configuration reference](./docs/configuration.md)
+  - [Member uploads](./docs/member-uploads.md)
+  - [Webhooks](./docs/webhooks.md)
   - [API reference](./docs/api.md)
   - [Cloudflare Stream](#cloudflare-stream), [Mux](./docs/providers/mux.md) and [Bunny Stream](./docs/providers/bunny.md) guides
 
@@ -99,19 +103,17 @@ The videos collection uses Payload's default access, so only logged-in users can
      https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream/keys
    ```
    Store `result.id` and `result.pem` (usable as returned) as `CLOUDFLARE_STREAM_SIGNING_KEY_ID` and `CLOUDFLARE_STREAM_SIGNING_KEY_PEM`.
-6. *Optional:* a **webhook**. Each account has **one** webhook URL. Register yours, and set the returned `result.secret` as `CLOUDFLARE_STREAM_WEBHOOK_SECRET`:
+6. *Optional:* a **webhook**. Each account has **one** webhook URL. Register yours, and set the printed secret as `CLOUDFLARE_STREAM_WEBHOOK_SECRET`:
    ```bash
-   curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     -d '{"notificationUrl":"https://your-site.com/api/videos/webhook/cloudflare"}' \
-     https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream/webhook
+   npx payload-video-streaming webhooks --url https://your-site.com --register cloudflare
    ```
-   Cloudflare can't call localhost, so in development the admin polls for status instead.
+   Cloudflare can't call localhost, so in development the admin polls for status instead (or see [Webhooks → Local development](./docs/webhooks.md#local-development)).
 
 ### Mux
 
 1. Create an **access token** for your environment with **Mux Video: Read and Write**. Add **System: Write** if you want [`setup-mux.ts`](./examples/server-scripts/setup-mux.ts) to create a signing key for you.
 2. *Optional, for signed playback:* a **signing key** (Settings → Signing keys). Keep its id and base64 private key. Mux has no API that issues tokens, so without a key, signed videos have no playback URLs.
-3. *Optional:* a **webhook** pointing at `https://your-site.com/api/videos/webhook/mux`. Keep its signing secret.
+3. *Optional:* a **webhook** (Settings → Webhooks) pointing at `https://your-site.com/api/videos/webhook/mux`. Set its signing secret as `MUX_WEBHOOK_SECRET`. See [Webhooks](./docs/webhooks.md).
 
 ```ts
 import { muxVideo } from 'payload-video-streaming/mux'
@@ -125,7 +127,7 @@ More on uploads, signed playback, captions and limits: [docs/providers/mux.md](.
 
 1. Create a **video library** (Stream → Add video library). Its **API** page shows the **library ID**, **API key** and **CDN hostname** (`vz-….b-cdn.net`).
 2. *Optional, for private videos:* turn on **embed view token authentication** and/or **CDN token authentication**, and pass their keys as `embedTokenKey` / `cdnTokenKey`. On Bunny this applies to the whole library.
-3. *Optional:* set the library's **webhook URL** to `https://your-site.com/api/videos/webhook/bunny`, and pass the library's **Read-Only API key** as `webhook.secret`.
+3. *Optional:* set the library's **webhook URL** (Stream → your library → API) to `https://your-site.com/api/videos/webhook/bunny`, and pass the library's **Read-Only API key** as `webhook.secret` (`BUNNY_STREAM_WEBHOOK_SECRET`). See [Webhooks](./docs/webhooks.md).
 
 ```ts
 import { bunnyStream } from 'payload-video-streaming/bunny'
@@ -304,6 +306,28 @@ How private videos differ by provider:
 - **Mux:** switching a video between public and signed replaces its playback ID, so old public URLs stop working.
 - **Downloads of signed videos:** the token must allow them. That happens automatically once an MP4 download is ready, or pass `?downloadable=true`.
 
+## Uploading
+
+Every upload goes straight from the browser to the provider. In the admin:
+- **Videos list:** drop one file to upload it and open it, or several to upload them as separate videos, 3 at a time, each with progress, pause, cancel and retry.
+- **Any `videoField()`** (and the video block) has "Upload new video" next to the picker. The new video is selected when its upload finishes. Turn it off with `videoField({ name, upload: false })`.
+- **Import from URL:** the provider fetches the file.
+
+**On your site,** let members upload their own videos with `ownership`, `moderation`, upload limits and the `VideoUploader` form. See [Member uploads](./docs/member-uploads.md).
+
+**When a video is ready** (or fails), `hooks.onReady`, `hooks.onError` and `hooks.afterStatusChange` run, whatever changed its status:
+
+```ts
+videoPlugin({
+  providers,
+  hooks: {
+    onReady: async ({ doc, req }) => req.payload.logger.info(`${doc.title} is ready`),
+  },
+})
+```
+
+**Building your own upload UI:** see [Uploading from your own frontend](./docs/api.md#uploading-from-your-own-frontend).
+
 ## Keeping status in sync
 
 Providers encode videos asynchronously, so each document needs to hear when its video becomes `ready` (or fails). Use whichever mechanisms fit your deployment. **Uploads and playback work without any of them.**
@@ -311,7 +335,7 @@ Providers encode videos asynchronously, so each document needs to hear when its 
 | Mechanism | When it runs | Setup |
 | --- | --- | --- |
 | Admin polling | While an editor has the video open | None |
-| Webhook | The moment the provider finishes | Register `/api/videos/webhook/<provider id>` with the provider and pass its secret (see [Provider setup](#provider-setup)) |
+| Webhook | The moment the provider finishes | `npx payload-video-streaming webhooks --url https://your-site.com` prints each provider's URL and steps (see [Webhooks](./docs/webhooks.md)) |
 | Sync-pending job | On your cron | `syncPendingTask: { cron: '*/5 * * * *' }` (or `VIDEO_SYNC_CRON`) |
 | `POST /api/videos/sync-pending` | Whenever you call it | Any external cron, authenticated as a user with `update` access (e.g. an API key). `?limit=` up to 500 |
 | `getVideo(payload).syncPending()` | From your own code | None |
@@ -335,7 +359,7 @@ Statuses are the same on every provider: `waiting`, `queued`, `processing` (with
 [`examples/`](./examples) has copy-pasteable, type-checked setups:
 - **Configs:** a basic config, and configs for [Mux](./examples/mux/payload.config.ts) and [Bunny Stream](./examples/bunny/payload.config.ts).
 - **Content:** private members-only videos, and video blocks in layouts and rich text.
-- **Frontend:** Next.js pages, including [Bunny's player controlled from the page](./examples/frontend/bunny-player/page.tsx), and bring-your-own players.
+- **Frontend:** Next.js pages, including [members uploading their own videos](./examples/frontend/member-upload/page.tsx), [Bunny's player controlled from the page](./examples/frontend/bunny-player/page.tsx), and bring-your-own players.
 - **Uploads and sync:** webhook-free sync, and custom upload UIs (React and framework-free).
 - **Server and tests:** server scripts, and testing your app against the built-in fake provider.
 

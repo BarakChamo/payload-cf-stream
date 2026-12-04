@@ -3,20 +3,20 @@
  *
  * Opt-in (it replaces the account's single webhook for the duration of the test and restores it after):
  *   VIDEO_LIVE_WEBHOOK_TUNNEL=true npm run test:live -- test/live/webhook-delivery.test.ts
- * Requires `cloudflared` on PATH (a temporary trycloudflare.com quick tunnel is opened and closed).
+ * opens a temporary trycloudflare.com quick tunnel (needs `cloudflared` on PATH). To reuse a public URL
+ * you already have (quick tunnels are rate limited), set VIDEO_LIVE_WEBHOOK_PUBLIC_URL and
+ * VIDEO_LIVE_WEBHOOK_PORT instead, as for the Mux and Bunny delivery tests.
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import path from 'node:path'
-import { handleEndpoints } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { StreamWebhook } from '../../src/providers/cloudflare/types.js'
 
 import { StreamClient } from '../../src/providers/cloudflare/client.js'
 import { setupCloudflarePayload, SLUG } from '../helpers/payload.js'
+import { servePayload, type ServedPayload, waitForStatus } from '../helpers/serve.js'
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_STREAM_API_TOKEN
@@ -28,11 +28,12 @@ const hasCloudflared = (() => {
     return false
   }
 })()
-const enabled = Boolean(accountId && apiToken && process.env.VIDEO_LIVE_WEBHOOK_TUNNEL === 'true' && hasCloudflared)
+const PUBLIC_URL = process.env.VIDEO_LIVE_WEBHOOK_PUBLIC_URL?.replace(/\/+$/, '')
+const PORT = Number(process.env.VIDEO_LIVE_WEBHOOK_PORT)
+const existingUrl = Boolean(PUBLIC_URL && Number.isInteger(PORT) && PORT > 0)
+const enabled = Boolean(accountId && apiToken && (existingUrl || (process.env.VIDEO_LIVE_WEBHOOK_TUNNEL === 'true' && hasCloudflared)))
 const CREATOR = 'payload-video-streaming-test'
 const SMALL = readFileSync(path.resolve(import.meta.dirname, '../fixtures/sample-2s.mp4'))
-
-type Delivery = { status: number; uid?: string }
 
 /** Quick-tunnel provisioning is rate limited (429) – retry with backoff. */
 const startTunnel = async (port: number, attempts = 5): Promise<{ proc: ChildProcess; url: string }> => {
@@ -74,12 +75,12 @@ const startTunnelOnce = (port: number): Promise<{ proc: ChildProcess; url: strin
 
 describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payload)', () => {
   let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
-  let server: Server
+  let served: ServedPayload | undefined
+  let publicUrl: string
   let tunnel: { proc: ChildProcess; url: string } | undefined
   let client: StreamClient
   let previous: null | StreamWebhook = null
   let registered = false
-  const deliveries: Delivery[] = []
   const created = new Set<string>()
 
   beforeAll(async () => {
@@ -97,59 +98,19 @@ describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payl
       },
     })
 
-    // Plain Node server → Payload's REST pipeline.
-    server = createServer(async (req, res) => {
-      const chunks: Buffer[] = []
-      for await (const chunk of req) {
-        chunks.push(chunk as Buffer)
-      }
-      const body = Buffer.concat(chunks)
-      const headers = new Headers()
-      for (const [key, value] of Object.entries(req.headers)) {
-        if (typeof value === 'string') {
-          headers.set(key, value)
-        }
-      }
-      const request = new Request(`http://localhost:3000${req.url}`, {
-        body: ['GET', 'HEAD'].includes(req.method!) ? undefined : body,
-        headers,
-        method: req.method,
-      })
-      const response = await handleEndpoints({ config: ctx.payload.config, request })
-      if (req.url?.endsWith('/webhook/cloudflare')) {
-        let uid: string | undefined
-        try {
-          uid = (JSON.parse(body.toString()) as { uid?: string }).uid
-        } catch {
-          /* ignore */
-        }
-        deliveries.push({ status: response.status, uid })
-      }
-      res.writeHead(response.status, Object.fromEntries(response.headers))
-      res.end(Buffer.from(await response.arrayBuffer()))
-    })
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-    const port = (server.address() as AddressInfo).port
-
-    tunnel = await startTunnel(port)
-    // Wait until the quick tunnel's hostname resolves and routes to us.
-    const deadline = Date.now() + 90_000
-    for (;;) {
-      const status = await fetch(`${tunnel.url}/api/${SLUG}/webhook/cloudflare`, { method: 'POST' })
-        .then((r) => r.status)
-        .catch(() => 0)
-      if (status === 401) {
-        break // our endpoint answered (no signature)
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`tunnel never became reachable (last status ${status})`)
-      }
-      await new Promise((r) => setTimeout(r, 2000))
+    served = await servePayload(ctx.payload.config, existingUrl ? PORT : 0)
+    if (existingUrl) {
+      publicUrl = PUBLIC_URL!
+    } else {
+      tunnel = await startTunnel(served.port)
+      publicUrl = tunnel.url
     }
-    deliveries.length = 0
+    // Wait until the public URL routes to us: an unsigned POST reaches the plugin and is refused.
+    await waitForStatus(`${publicUrl}/api/${SLUG}/webhook/cloudflare`, [401])
+    served.deliveries.length = 0
 
     previous = await client.getWebhook()
-    const hook = await client.setWebhook(`${tunnel.url}/api/${SLUG}/webhook/cloudflare`)
+    const hook = await client.setWebhook(`${publicUrl}/api/${SLUG}/webhook/cloudflare`)
     registered = true
     expect(hook.secret).toBeTruthy()
     ctx.provider.options.webhook.secret = hook.secret!
@@ -167,7 +128,7 @@ describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payl
       await client.deleteVideo(uid).catch(() => undefined)
     }
     tunnel?.proc.kill()
-    await new Promise<void>((r) => (server ? server.close(() => r()) : r()))
+    await served?.close()
     await ctx?.cleanup()
   })
 
@@ -200,7 +161,8 @@ describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payl
       await new Promise((r) => setTimeout(r, 3000))
     }
 
-    expect(deliveries.some((d) => d.uid === upload.uid && d.status === 200)).toBe(true)
+    const deliveries = served!.deliveries.filter((d) => d.path.endsWith('/webhook/cloudflare'))
+    expect(deliveries.some((d) => d.body.includes(upload.uid) && d.status === 200)).toBe(true)
     expect(deliveries.every((d) => d.status === 200)).toBe(true)
     expect(doc).toMatchObject({ assetId: upload.uid, readyToStream: true, status: 'ready' })
     expect(doc!.duration).toBeGreaterThan(1)

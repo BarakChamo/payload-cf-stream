@@ -4,8 +4,10 @@ import React, { useState } from 'react'
 
 import type { ClientProviderInfo } from '../core/provider.js'
 
+import { BulkUploader } from './BulkUploader.js'
 import { styles } from './styles.js'
 import { Uploader } from './Uploader.js'
+import { WebhookStatusPanel } from './WebhookStatusPanel.js'
 import { usePluginApi } from './usePluginApi.js'
 
 export type ListUploaderProps = { collectionSlug: string; defaultProvider?: string; providers?: ClientProviderInfo[] }
@@ -16,7 +18,8 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
   const provider = providers.find((p) => p.id === defaultProvider) ?? providers[0]
   const canImport = providers.some((p) => p.capabilities.importFromUrl)
   const { adminRoute, api } = usePluginApi(collectionSlug)
-  const [mode, setMode] = useState<'closed' | 'import' | 'upload'>('closed')
+  const [mode, setMode] = useState<'bulk' | 'closed' | 'import' | 'upload'>('closed')
+  const [bulk, setBulk] = useState<{ files: File[]; provider?: string }>({ files: [] })
   const [url, setUrl] = useState('')
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,7 +54,28 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
           )}
         </div>
       </div>
-      {mode === 'upload' && <Uploader api={api} onComplete={(result) => open(result.id)} provider={provider?.id} providers={providers} />}
+      <WebhookStatusPanel api={api} />
+      {mode === 'upload' && (
+        <Uploader
+          api={api}
+          onComplete={(result) => open(result.id)}
+          onFiles={(files, chosen) => {
+            setBulk({ files, provider: chosen })
+            setMode('bulk')
+          }}
+          provider={provider?.id}
+          providers={providers}
+        />
+      )}
+      {mode === 'bulk' && (
+        <BulkUploader
+          api={api}
+          docHref={(id) => `${adminRoute}/collections/${collectionSlug}/${id}`}
+          initialFiles={bulk.files}
+          onClose={() => window.location.reload()}
+          provider={bulk.provider}
+        />
+      )}
       {mode === 'import' && (
         <form
           onSubmit={(e) => {

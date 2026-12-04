@@ -123,6 +123,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
         signedPlayback: boolean
         size: number
         title: string
+        type: string
       }>(req)
       const size = Number(body.size)
       if (!Number.isFinite(size) || size <= 0) {
@@ -131,13 +132,14 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
       if (body.provider !== undefined && (typeof body.provider !== 'string' || !service.providers.has(body.provider))) {
         throw new HttpError(400, `Unknown provider "${String(body.provider)}"`)
       }
+      let replacing: undefined | VideoDoc
       if (body.id !== undefined && body.id !== null && body.id !== '') {
         const id = String(body.id)
         if (!(await hasCollectionAccess({ id, collectionSlug: slug, operation: 'update', req }))) {
           throw new HttpError(403, 'You are not allowed to perform this action.')
         }
-        const doc = await loadDoc(service, req, id)
-        if (!(await service.checkExtraAccess(service.options.access.upload, req, doc))) {
+        replacing = await loadDoc(service, req, id)
+        if (!(await service.checkExtraAccess(service.options.access.upload, req, replacing))) {
           throw new HttpError(403, 'You are not allowed to perform this action.')
         }
       } else {
@@ -148,6 +150,14 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
           throw new HttpError(403, 'You are not allowed to perform this action.')
         }
       }
+      await service.checkUploadRules({
+        doc: replacing,
+        filename: optionalString(body.filename),
+        provider: optionalString(body.provider),
+        req,
+        size,
+        type: optionalString(body.type),
+      })
       const result = await service.createUpload({
         id: body.id === '' || body.id === null ? undefined : body.id,
         data: body.title ? { title: String(body.title) } : undefined,
@@ -189,6 +199,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
       if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
         throw new HttpError(400, '`url` must use http or https')
       }
+      await service.checkUploadRules({ provider: optionalString(body.provider), req, url: body.url })
       const doc = await service.importFromUrl({
         data: body.title ? { title: String(body.title) } : undefined,
         provider: optionalString(body.provider),
@@ -228,6 +239,19 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     }),
     method: 'post',
     path: '/webhook/:provider',
+  }
+
+  /** Webhook setup and health per provider, for the admin and monitoring. Unrestricted `update` access only. */
+  const webhookStatus: Endpoint = {
+    handler: handle(async (req) => {
+      const access = await resolveCollectionAccess({ collectionSlug: slug, operation: 'update', req })
+      if (access !== true) {
+        throw new HttpError(403, 'You are not allowed to perform this action.')
+      }
+      return jsonResponse({ providers: await service.webhookStatus(req) }, { headers: { 'Cache-Control': 'private, no-store' } })
+    }),
+    method: 'get',
+    path: '/webhooks/status',
   }
 
   /** Caption files published for providers that fetch them by URL (Mux). Authenticated by its signature. */
@@ -425,6 +449,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     importFromUrl,
     syncPending,
     webhook,
+    webhookStatus,
     captionSource,
     ...providerEndpoints,
     playback,

@@ -129,7 +129,17 @@ describe('endpoint guards', () => {
   it.skipIf(!CAPABILITIES.webhooks)('disables the webhook endpoint without a secret', async () => {
     const res = await ctx.api('POST', `/${SLUG}/webhook/${ctx.providerId}`, { body: { uid: 'x' } })
     expect(res.status).toBe(404)
-    expect(((await res.json()) as any).errors[0].message).toMatch(/not configured/)
+    const message = ((await res.json()) as any).errors[0].message as string
+    expect(message).toMatch(/not configured/)
+    // Says how to turn it on, e.g. "Set MUX_WEBHOOK_SECRET (`webhook.secret`)".
+    expect(message).toMatch(/Set \w+_SECRET/)
+  })
+
+  it.skipIf(!CAPABILITIES.webhooks)('reports webhooks as off in the status endpoint', async () => {
+    const res = await ctx.api('GET', `/${SLUG}/webhooks/status`, { as: 'admin' })
+    expect(res.status).toBe(200)
+    const { providers } = (await res.json()) as { providers: { configured: boolean; provider: string }[] }
+    expect(providers.find((p) => p.provider === ctx.providerId)).toMatchObject({ configured: false })
   })
 
   it('enforces access.upload for imports and replacements', async () => {

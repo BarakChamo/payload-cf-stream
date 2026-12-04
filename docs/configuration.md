@@ -83,6 +83,14 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `upload.signedPlayback` | `false` | Default for new videos |
 | `upload.thumbnailTime` | (none) | Default poster frame, in seconds |
 | `upload.creator` | uploading user's ID | `(req) => string` stored as the asset's `creator` |
+| `upload.maxFileSize` | (no limit) | Largest file in bytes that `POST /upload` accepts (`413` otherwise) |
+| `upload.allowedTypes` | (any) | MIME types (`video/mp4`), wildcards (`video/*`) or extensions (`.mkv`) that `POST /upload` accepts (`415` otherwise) |
+| `upload.maxDurationSeconds` | (provider default) | Longest video for providers that enforce it at upload (Cloudflare). Requests can lower it, not raise it |
+| `upload.validate` | (none) | `({ req, provider, size?, type?, filename?, url?, doc? }) => true \| string`: your own check before every `POST /upload` and `POST /import`, e.g. a quota. A string refuses the upload with that message (`400`) |
+| `ownership` | `false` | `true` (or `{ field, relationTo, canAssign }`) adds an `owner` relationship set from the uploading user. Only `canAssign` users (default: nobody) and server code without a user change it. See [Member uploads](./member-uploads.md) |
+| `moderation` | `false` | `true` (or `{ field, canModerate, defaultStatus }`) adds a `moderation` field (`pending`, `approved`, `rejected`). New videos are `approved` when the uploader can moderate (default: admin users), otherwise `pending`. Only moderators change it |
+| `hooks.afterStatusChange` | (none) | `({ doc, previousDoc, previousStatus, status, req }) => void`, after every status change: webhook, sync, sync-pending or a new upload |
+| `hooks.onReady` / `hooks.onError` | (none) | The same, only when a video becomes `ready` / `error`. Hook errors are logged, never thrown |
 | `playback.expiresIn` | `3600` | Signed token lifetime in seconds (at most the providers' maximum; Cloudflare's is 86400) |
 | `playback.coverDuration` | `{ factor: 2, marginSeconds: 600 }` | Extends tokens to `duration × factor + marginSeconds` so they outlast the video (still capped). `false` always uses `expiresIn` |
 | `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |

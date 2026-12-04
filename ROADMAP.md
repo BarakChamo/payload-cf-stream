@@ -11,8 +11,11 @@ Cloudflare Stream, Mux and Bunny Stream are supported (see the README's feature 
 - **Watermarks:** Cloudflare watermark profiles, Mux `overlay_settings` per asset, Bunny library-wide watermark settings.
 - **Extra audio tracks:** Cloudflare audio tracks API, Mux audio `tracks`, Bunny library-level multi-audio.
 - **Clipping:** Cloudflare `/stream/clip`, Mux clips from `mux://assets/{id}` with start/end times; Bunny has none.
-- **Viewing stats:** Cloudflare GraphQL analytics, Bunny statistics endpoints, Mux Data (client-side).
+- **Viewing stats:** Cloudflare GraphQL analytics, Bunny statistics endpoints (`/library/{id}/statistics?videoGuid=`, `/videos/{id}/heatmap`), Mux Data API engagement per asset.
 - **Live video:** Cloudflare Stream Live, Mux live streams, Bunny live — to be planned for all three together.
+- **Storyboards (seek previews):** Mux `storyboard.vtt` (already built and signed in `src/providers/mux/urls.ts`, but dropped from the neutral playback URLs); Bunny has a thumbnail sprite directory on `/play` (format unverified); Cloudflare has none. Add an optional `storyboard` playback URL plus a capability flag.
+- **Chapters and AI metadata:** Mux chapters text tracks plus Robots jobs (`generate-chapters`, `summarize`); Bunny `chapters` on the video plus `POST /videos/{id}/smart` (title, description, chapters). Cloudflare has neither. Editors review generated text before it's published, like generated captions.
+- **Single-provider options:** Cloudflare direct-upload `expiry` and `scheduledDeletion`; Bunny `enabledResolutions` at upload and a custom thumbnail image (`POST /videos/{id}/thumbnail`).
 - **Provider verification:** run each provider's opt-in live suite with real accounts and confirm the behaviours listed as unverified in its guide.
 
 The Cloudflare details below were checked against the [Stream docs](https://developers.cloudflare.com/stream/) and [API reference](https://developers.cloudflare.com/api/resources/stream/) in December 2026. Re-check them when work starts, because the API changes.
@@ -22,8 +25,9 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | Feature | Area | Size | Notes |
 | --- | --- | --- | --- |
 | [Thumbnail features](https://github.com/BarakChamo/payload-video-streaming/issues/1) | Editor experience, frontend | M | Animated GIFs, thumbnail variants, poster wiring, frame-URL API ([#1](https://github.com/BarakChamo/payload-video-streaming/issues/1)) |
+| Storyboards | Frontend | S | Mux built already; Bunny partly |
+| Chapters and AI metadata | Content | M | Mux and Bunny |
 | [Thumbnail picker](#thumbnail-picker) | Editor experience | S | `thumbnailTime` is already synced; this adds the UI |
-| [Bulk upload](#bulk-upload) | Editor experience | S–M | Several files at once from the list view ([#2](https://github.com/BarakChamo/payload-video-streaming/issues/2)) |
 | [Viewing stats](#viewing-stats) | Insight | M | Needs the Account Analytics token permission |
 | [Storage and lifecycle](#storage-and-lifecycle) | Insight | S | The storage-usage API call already exists in the client |
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
@@ -44,11 +48,6 @@ Builds on the frame-URL and poster APIs from [#1](https://github.com/BarakChamo/
 Scrub through the video in the admin and click "Use this frame" to set the poster.
 - **Cloudflare:** `thumbnailTimestampPct` on the video is a fraction of the duration (0.0 to 1.0). Thumbnail URLs also accept a `time` parameter for previews.
 - **Plugin:** a scrubber with live thumbnail previews in the video field. Saving writes `thumbnailTime` (seconds) through the existing update sync, which converts it for Cloudflare.
-
-### Bulk upload
-
-Drop several files on the videos list and upload them in parallel. Each file gets its own progress row, retry and cancel, plus a title taken from its file name.
-- **Plugin:** builds on the existing upload hook. It limits how many uploads run at once, so the browser and the provider's rate limits aren't overwhelmed.
 
 ### Admin translations
 
@@ -118,6 +117,7 @@ Several providers (including two Cloudflare accounts, with different `id`s) can 
 
 ## Done
 
+- **Upload flows:** bulk upload from the list view ([#2](https://github.com/BarakChamo/payload-video-streaming/issues/2)), uploading from any video field, member uploads from the frontend (ownership, moderation, upload rules, `VideoUploader`), and lifecycle hooks.
 - **Video block and players** ([#5](https://github.com/BarakChamo/payload-video-streaming/issues/5)): `videoBlock()` for layout builders and Lexical, and `payload-video-streaming/react` with `Video`, `VideoBlock`, `videoJSXConverters` and bring-your-own-player support.
 - **Provider-neutral core** (`payload-video-streaming`): the `VideoProvider` interface, Cloudflare Stream as `cloudflareStream()`, per-provider webhooks, and a migration from `payload-cf-stream`.
 - **Mux** (`muxVideo()`) and **Bunny Stream** (`bunnyStream()`) providers, with fakes, the full test matrix and setup guides ([plan](./docs/plans/multi-provider.md)).

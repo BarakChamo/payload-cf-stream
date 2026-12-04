@@ -13,6 +13,8 @@ import type {
 } from './core/provider.js'
 import type {
   AdoptExistingResult,
+  WebhookHealth,
+  WebhookStatus,
   CreateUploadResult,
   ResolvedVideoOptions,
   SyncPendingResult,
@@ -37,7 +39,38 @@ type DocData = Partial<Omit<VideoDoc, 'id'>>
 /** How many webhook delivery ids are remembered (per provider) to drop duplicate deliveries. */
 const WEBHOOK_DEDUPE_SIZE = 1000
 
+const WEBHOOK_STATUS_KV_PREFIX = 'payload-video-streaming:webhook:'
+
 const httpError = (status: number, message: string): Error => Object.assign(new Error(message), { status })
+
+const formatSize = (bytes: number): string => {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${Number.isInteger(value) ? value : value.toFixed(1)} ${units[unit]}`
+}
+
+const shorterOf = (a?: number, b?: number): number | undefined =>
+  a === undefined ? b : b === undefined ? a : Math.min(a, b)
+
+/** Whether a file matches one of `allowedTypes` (MIME types, `type/*` wildcards or `.ext` extensions). */
+export const matchesAllowedType = (allowed: string[], file: { filename?: string; type?: string }): boolean => {
+  const type = file.type?.toLowerCase().split(';')[0]?.trim()
+  const name = file.filename?.toLowerCase()
+  return allowed.some((rule) => {
+    if (rule.startsWith('.')) {
+      return Boolean(name?.endsWith(rule))
+    }
+    if (rule.endsWith('/*')) {
+      return Boolean(type?.startsWith(rule.slice(0, -1)))
+    }
+    return type === rule
+  })
+}
 
 /** KV key prefix and lifetime of caption files published for providers that fetch them by URL. */
 const CAPTION_SOURCE_KV_PREFIX = `${PKG}:caption-source:`
@@ -227,6 +260,36 @@ export class VideoService {
   }
 
   /**
+   * Applies `upload.maxFileSize`, `upload.allowedTypes` and `upload.validate` to a browser upload
+   * (`size`) or an import (`url`). Throws an HTTP error (413, 415 or 400) when one refuses it. The
+   * endpoints call it; server code calling `createUpload()` or `importFromUrl()` directly is trusted.
+   */
+  async checkUploadRules(input: {
+    doc?: VideoDoc
+    filename?: string
+    provider?: string
+    req: PayloadRequest
+    size?: number
+    type?: string
+    url?: string
+  }): Promise<void> {
+    const { allowedTypes, maxFileSize, validate } = this.options.upload
+    if (input.size !== undefined && maxFileSize !== undefined && input.size > maxFileSize) {
+      throw httpError(413, `Videos can be at most ${formatSize(maxFileSize)}`)
+    }
+    if (input.size !== undefined && allowedTypes?.length && !matchesAllowedType(allowedTypes, input)) {
+      throw httpError(415, `This file type isn't allowed. Allowed: ${allowedTypes.join(', ')}`)
+    }
+    if (validate) {
+      const provider = input.doc?.provider || input.provider || this.providers.defaultId || ''
+      const result = await validate({ ...input, provider })
+      if (result !== true) {
+        throw httpError(400, typeof result === 'string' && result ? result : 'This upload was refused')
+      }
+    }
+  }
+
+  /**
    * Creates an upload for a browser (or any client) and a document to track it. Pass `id` to replace the
    * video of an existing document (it keeps its provider). The result says how to send the file.
    */
@@ -266,7 +329,7 @@ export class VideoService {
       creator,
       docId: existing?.id,
       filename: args.filename,
-      maxDurationSeconds: args.maxDurationSeconds,
+      maxDurationSeconds: shorterOf(args.maxDurationSeconds, this.options.upload.maxDurationSeconds),
       meta: args.data?.meta ?? existing?.meta ?? undefined,
       origin: args.origin,
       signedPlayback,
@@ -657,16 +720,23 @@ export class VideoService {
     req: PayloadRequest,
   ): Promise<{ matched: boolean }> {
     if (!this.providers.has(providerId)) {
-      throw httpError(404, `Unknown video provider "${providerId}"`)
+      throw httpError(404, `Unknown video provider "${providerId}". Configured: ${this.providers.all.map((p) => p.id).join(', ')}`)
     }
     const provider = this.provider(providerId)
     this.providers.require(provider, 'webhooks', provider.capabilities.webhooks)
     if (!provider.webhook) {
-      throw httpError(404, 'Webhook endpoint is not configured')
+      const how = provider.webhookSetup ? ` Set ${provider.webhookSetup.secret} to turn it on.` : ''
+      req.payload.logger.warn(`[${PKG}] received a ${provider.label} webhook, but no webhook secret is configured.${how}`)
+      throw httpError(404, `Webhooks are not configured for ${provider.label}.${how}`)
     }
     const result = await provider.webhook.handle(input)
     if (!result.ok) {
-      req.payload.logger.warn(`[${PKG}] rejected ${provider.id} webhook: ${result.reason}`)
+      const hint =
+        result.status === 401 && provider.webhookSetup
+          ? ` Check that ${provider.webhookSetup.secret} is ${provider.webhookSetup.secretLocation}.`
+          : ''
+      req.payload.logger.warn(`[${PKG}] rejected ${provider.id} webhook: ${result.reason}.${hint}`)
+      await this.recordWebhook(provider.id, { lastRejection: { at: new Date().toISOString(), reason: result.reason, status: result.status } }, req)
       throw httpError(result.status, result.status === 401 ? 'Invalid webhook signature' : result.reason)
     }
     let matched = false
@@ -692,7 +762,47 @@ export class VideoService {
         await this.applyAsset(provider, asset, req, doc, event.ref)
       }
     }
+    await this.recordWebhook(provider.id, { lastDelivery: { at: new Date().toISOString(), matched } }, req)
     return { matched }
+  }
+
+  /** Remembers the latest delivery and rejection per provider (Payload's KV store), for `webhookStatus()`. */
+  private async recordWebhook(providerId: string, change: Partial<WebhookHealth>, req: PayloadRequest): Promise<void> {
+    try {
+      const key = WEBHOOK_STATUS_KV_PREFIX + providerId
+      const previous = (await req.payload.kv.get<WebhookHealth>(key)) ?? {}
+      await req.payload.kv.set(key, { ...previous, ...change })
+    } catch (err) {
+      req.payload.logger.debug({ err, msg: `[${PKG}] could not record webhook status` })
+    }
+  }
+
+  /**
+   * For each provider: whether it supports and has configured webhooks, the URL to register, how to set
+   * it up, and the latest delivery and rejection this server saw.
+   * @param baseUrl the site's public origin, e.g. `https://example.com`. Default: `serverURL` from the config.
+   */
+  async webhookStatus(reqArg?: PayloadRequest, baseUrl?: string): Promise<WebhookStatus[]> {
+    const req = await this.resolveReq(reqArg)
+    const origin = (baseUrl ?? req.payload.config.serverURL ?? '').replace(/\/+$/, '')
+    const apiRoute = req.payload.config.routes?.api ?? '/api'
+    return Promise.all(
+      this.providers.all.map(async (provider): Promise<WebhookStatus> => {
+        const url = `${origin}${apiRoute}/${this.collectionSlug}/webhook/${provider.id}`
+        const health = await req.payload.kv.get<WebhookHealth>(WEBHOOK_STATUS_KV_PREFIX + provider.id).catch(() => null)
+        return {
+          configured: Boolean(provider.webhook),
+          label: provider.label,
+          provider: provider.id,
+          setup: provider.webhookSetup
+            ? { ...provider.webhookSetup, steps: provider.webhookSetup.steps.map((step) => step.replaceAll('{url}', url)) }
+            : undefined,
+          supported: provider.capabilities.webhooks,
+          url,
+          ...(health ?? {}),
+        }
+      }),
+    )
   }
 
   // ---------------------------------------------------------------------------

@@ -204,6 +204,21 @@ export type WebhookResult =
   | { events: WebhookEvent[]; ok: true }
   | { ok: false; reason: string; status: 400 | 401 }
 
+/**
+ * How to set up a provider's webhook, for the `webhooks` CLI command, the admin's webhook status and
+ * error messages. Steps may contain `{url}`, replaced with the endpoint URL to register.
+ */
+export type WebhookSetup = {
+  /** The URL can be registered through the provider's API (`npx payload-video-streaming webhooks --register`). */
+  apiRegistration?: boolean
+  /** Where the secret is configured, e.g. "MUX_WEBHOOK_SECRET (`webhook.secret`)". */
+  secret: string
+  /** Where the correct secret value is found, e.g. "the webhook's signing secret in the Mux dashboard". */
+  secretLocation: string
+  /** How to register the URL, one step per entry. */
+  steps: string[]
+}
+
 /** Present only when webhooks are configured (e.g. a signing secret was given). */
 export type ProviderWebhook = {
   /** Verifies a notification and turns it into events. `rawBody` is the exact request body. */
@@ -316,6 +331,8 @@ export interface VideoProvider {
   uploadFile?(input: ServerUploadInput): Promise<NeutralAsset>
   /** Webhook handling. Present when webhooks are supported *and* configured. */
   readonly webhook?: ProviderWebhook
+  /** How to set up this provider's webhook (shown by the CLI, the admin and error messages). */
+  readonly webhookSetup?: WebhookSetup
 }
 
 /** What the admin components need to know about a provider. */

@@ -48,17 +48,19 @@ Run on 2026-12-03 with all three providers (Cloudflare Stream, Mux, Bunny Stream
 | Integration, `TEST_PROVIDER=cloudflare`, on SQLite / MongoDB / Postgres | ✅ 168/168 each | ✅ 168/168 each |
 | Integration, `TEST_PROVIDER=mux`, on SQLite / MongoDB / Postgres | ✅ 168/168 each | ✅ 168/168 each |
 | Integration, `TEST_PROVIDER=bunny`, on SQLite / MongoDB / Postgres | ✅ 164/168 each (4 skipped: Cloudflare-only downloads and per-video unsigned playback) | ✅ 164/168 each |
-| E2E admin UI and frontend pages, `VIDEO_PROVIDER=cloudflare` | ✅ 17 passed, 4 skipped (1 + the 3 real-account playback tests) | ✅ 17 passed, 1 skipped |
-| E2E, `VIDEO_PROVIDER=mux` | ✅ 17 passed, 4 skipped | ✅ 17 passed, 1 skipped |
-| E2E, `VIDEO_PROVIDER=bunny` | ✅ 16 passed, 5 skipped (per-video signed playback, Bunny signs per library; the 3 real-account playback tests) | ✅ 16 passed, 2 skipped |
+| E2E admin UI, upload flows and frontend pages, `VIDEO_PROVIDER=cloudflare` | ✅ 21 passed, 4 skipped (1 + the 3 real-account playback tests) | not re-run after the upload flows (last: ✅ 17 passed, 1 skipped) |
+| E2E, `VIDEO_PROVIDER=mux` | ✅ 21 passed, 4 skipped | not re-run after the upload flows (last: ✅ 17 passed, 1 skipped) |
+| E2E, `VIDEO_PROVIDER=bunny` | ✅ 20 passed, 5 skipped (per-video signed playback, Bunny signs per library; the 3 real-account playback tests) | not re-run after the upload flows (last: ✅ 16 passed, 2 skipped) |
 | E2E admin UI and real playback against **real Bunny Stream** (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=bunny`) | ✅ 11 passed, 10 skipped (fake-only controls) on 2026-12-04 | n/a |
 | E2E against **real Mux** (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=mux`, test assets) | ✅ 10 passed, 11 skipped (fake-only controls, Bunny-only player) on 2026-12-04 | n/a |
 | E2E admin UI against **real Cloudflare** (`E2E_REAL_PROVIDER=1`) | not re-run since the rename (last: ✅ 8/8 as `payload-cf-stream`) | not re-run |
 | Live Cloudflare API (`npm run test:live`) | compiles; not re-run since the rename (last: ✅ 12/12) | n/a |
 | Live Mux API (`test/live/mux.test.ts`, with `VIDEO_LIVE_VTT_URL` set) | ✅ 6/6 on 2026-12-03 (test assets; cleanup left 0 assets) | n/a |
 | Live Bunny API (`test/live/bunny.test.ts`, with `VIDEO_LIVE_DNS_OVER_HTTPS=true` on the test machine's network) | ✅ 7/7 on 2026-12-04 (Premium encoding on; cleanup left 0 videos) | n/a |
-| Live webhook delivery (`VIDEO_LIVE_WEBHOOK_TUNNEL=true`, cloudflared quick tunnel) | compiles; not re-run since the rename (last: ✅ 1/1) | n/a |
-| Build (`tsc` declarations + SWC), `npm run check:dist` and `npm pack --dry-run` | ✅ 252 files, 1.62 MB unpacked (budget 2.0 MB); no `cloudflare` or `@mux/ts` reference in `dist/` | n/a |
+| Real webhook delivery, **Cloudflare** (`test/live/webhook-delivery.test.ts`) | ✅ 1/1 on 2026-12-04 (account webhook restored to none afterwards) | n/a |
+| Real webhook delivery, **Mux** (`test/live/webhook-delivery-mux.test.ts`, dashboard-registered URL) | ✅ 1/1 on 2026-12-04 (ready about 10 s after upload, from the webhook alone) | n/a |
+| Real webhook delivery, **Bunny** (`test/live/webhook-delivery-bunny.test.ts`, dashboard-registered URL, signed with the Read-Only API key) | ✅ 1/1 on 2026-12-04 (ready about 2 min after upload, from the webhook alone) | n/a |
+| Build (`tsc` declarations + SWC), `npm run check:dist` and `npm pack --dry-run` | ✅ 276 files, 1.82 MB unpacked (budget 2.0 MB); no `cloudflare` or `@mux/ts` reference in `dist/` | n/a |
 
 No database ran in a container. Coverage was last measured before the multi-provider work (91% of statements, 85% of branches of the server code); the admin React components are covered by the E2E suite instead.
 
@@ -140,7 +142,8 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 - Captions: VTT upload, list, read, delete, and **real AI caption generation** (request accepted, processing completes).
 - Downloads.
 - Webhook read.
-- **Real webhook delivery** (`test/live/webhook-delivery.test.ts`, opt-in): Payload is served on a local port, a `cloudflared` quick tunnel exposes it, and the account webhook is registered to the tunnel. A video is then uploaded, and the test asserts that Cloudflare's signed webhook alone moves the document to `ready` (no sync or API polling). The previous webhook is restored afterwards.
+- **Real webhook delivery** (`test/live/webhook-delivery.test.ts`, opt-in): Payload is served on a local port, exposed by a `cloudflared` quick tunnel (or an existing public URL: `VIDEO_LIVE_WEBHOOK_PUBLIC_URL` + `VIDEO_LIVE_WEBHOOK_PORT`), and the account webhook is registered to it. A video is then uploaded, and the test asserts that Cloudflare's signed webhook alone moves the document to `ready` (no sync or API polling). The previous webhook is restored afterwards.
+- **Mux and Bunny webhook delivery** (`test/live/webhook-delivery-mux.test.ts`, `webhook-delivery-bunny.test.ts`): the same, for webhooks registered by hand in the dashboards. Set `VIDEO_LIVE_WEBHOOK_PUBLIC_URL` and `VIDEO_LIVE_WEBHOOK_PORT`, register `<url>/api/videos/webhook/mux` and `…/bunny`, and set `MUX_WEBHOOK_SECRET` (Bunny uses `BUNNY_STREAM_WEBHOOK_SECRET`, the Read-Only API key). `npx payload-video-streaming webhooks --url <url>` prints the steps.
 - 404 handling.
 - `adoptExisting()` + `syncPending()` against the real list API: an untracked video is adopted and settled to `ready` without webhooks.
 - The full plugin flow through Payload: upload, sync, public playback, toggling `signedPlayback` (pushed to Cloudflare), signed playback, and deleting the document, which removes the video from Cloudflare.

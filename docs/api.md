@@ -5,6 +5,7 @@ The REST endpoints, uploading from your own frontend, the server-side API and th
 - [Statuses](#statuses)
 - [REST endpoints](#rest-endpoints)
 - [Uploading from your own frontend](#uploading-from-your-own-frontend)
+- [Access helpers](#access-helpers)
 - [Server API](#server-api)
 - [Frontend exports](#frontend-exports)
 - [Writing a provider](#writing-a-provider)
@@ -31,7 +32,8 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 | --- | --- | --- |
 | `POST` | `/upload` | `{ size, filename?, title?, id?, signedPlayback?, provider? }` → `{ id, provider, assetId?, upload }`. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
 | `POST` | `/import` | `{ url, title?, signedPlayback?, provider? }`: the provider fetches the video from the URL |
-| `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured |
+| `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured. See [Webhooks](./webhooks.md) |
+| `GET` | `/webhooks/status` | Per provider: whether webhooks are configured, the URL to register, setup steps, and the last delivery and rejection. Needs unrestricted `update` access |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
 | `POST` | `/:id/sync` | Re-fetch status from the provider |
 | `POST` | `/sync-pending` | Refresh every document that's still processing (needs collection `update` access). Query: `limit` |
@@ -55,19 +57,42 @@ Provider API failures return `502` (or the provider's `404`/`429`) with `{ error
 | `tus` | `uploadUrl?` or `endpoint?`, `headers?`, `metadata?`, `chunkSize?` | Resumable tus upload. Cloudflare, larger files (an existing upload at `uploadUrl`); Bunny, every upload (`endpoint` plus the signed `headers` and `metadata`) |
 | `put-chunked` | `url`, `chunkSize`, `headers?` | Sequential PUTs with `Content-Range` headers (`ChunkedUpload` does this). Mux |
 
-In React, `useVideoUpload(api)` handles all three, with pause, resume and cancel:
+Pass the file's MIME `type` too when `upload.allowedTypes` is set. Upload rules answer `413` (too large), `415` (file type) or `400` (`upload.validate`).
+
+`payload-video-streaming/react` has everything for this, with no admin or Payload imports:
+
+| Export | What it does |
+| --- | --- |
+| `VideoUploader` | A ready-made, unstyled upload form that follows the video until it's ready (see [Member uploads](./member-uploads.md)) |
+| `useVideoStatus(id, { sync? })` | Polls a video until it's `ready` or `error` |
+| `useVideoUpload(api)` | One upload as React state, with pause, resume and cancel |
+| `useUploadQueue(api, { concurrency })` | Several files at once, each its own video, with per-file pause, cancel and retry |
+| `uploadVideoFile(api, file, options, callbacks)` | The engine underneath, without React: returns `{ done, pause, resume, cancel }` |
+| `createPluginApi(apiRoute, collectionSlug)` | The REST client they take (uses the browser's session cookie) |
 
 ```tsx
-import { createPluginApi, useVideoUpload } from 'payload-video-streaming/client'
+import { createPluginApi, useVideoUpload } from 'payload-video-streaming/react'
 
 const api = createPluginApi('/api', 'videos')
 const { start, pause, resume, cancel, state } = useVideoUpload(api)
 await start(file, { title: 'My video' })
 ```
 
-[`examples/custom-upload/vanilla-upload.ts`](../examples/custom-upload/vanilla-upload.ts) does the same without React. A webhook, the sync-pending job or `POST /:id/sync` then moves the document to `ready`.
+[`examples/custom-upload/vanilla-upload.ts`](../examples/custom-upload/vanilla-upload.ts) handles the protocols by hand, without the package's client code. A webhook, the sync-pending job or `POST /:id/sync` then moves the document to `ready`.
 
-The admin components are exported too: `Uploader`, `ListUploader`, `VideoField`, `CaptionsManager`, `DownloadsPanel`, `ThumbnailCell`, `VideoBlockLabel`, `ChunkedUpload` and the `VideoApiError` class.
+The admin components are exported from `payload-video-streaming/client`: `Uploader`, `BulkUploader`, `ListUploader`, `VideoField`, `VideoRelationshipField` (the `videoField()` input), `CaptionsManager`, `DownloadsPanel`, `ThumbnailCell`, `VideoBlockLabel`, `ChunkedUpload` and the `VideoApiError` class.
+
+## Access helpers
+
+These are exported from the package root, for the videos collection's `collection.access`. None is applied by default.
+
+| Helper | Allows |
+| --- | --- |
+| `isVideoOwner({ field?, collection? })` | The signed-in user's own videos (needs `ownership`) |
+| `isApprovedVideo({ field? })` | Approved videos (needs `moderation`) |
+| `ownerOr(access, ownerOptions?)` | What `access` allows, plus the user's own videos |
+| `approvedOrOwner({ or?, ownerCollection?, ownerField?, moderationField? })` | Approved videos for everyone, plus each user's own; `or` lets some users (e.g. moderators) see everything |
+| `anyOf(...access)` | Combines access functions: `true` if one returns `true`, otherwise the `or` of their query constraints |
 
 ## Server API
 
@@ -82,6 +107,7 @@ await videos.createUpload({ size, filename, provider: 'cloudflare' })   // a bro
 await videos.sync(id)                           // refresh from the provider
 await videos.syncPending({ limit: 50 })         // refresh everything still processing → { checked, missing, failed }
 await videos.adoptExisting({ creator })         // create documents for untracked assets → { created, skipped }
+await videos.webhookStatus(req, 'https://example.com') // per provider: URL to register, setup, last delivery/rejection
 await videos.getPlayback(doc, { expiresIn: 600 })
 await videos.getPlayback(doc, { providerOptions: { accessRules: [{ type: 'ip.geoip.country', action: 'allow', country: ['US'] }] } })
 videos.provider()                               // the default provider; videos.provider('cloudflare') by id
@@ -98,6 +124,7 @@ The Cloudflare provider has its own helpers: `videos.provider<CloudflareStreamPr
 - **Components:** `Video`, `VideoBlock`, `ClientVideo`, `VideoIframe`, `VideoFrame`, `VideoPlaceholder`.
 - **Rich text:** `videoJSXConverters`.
 - **Sources:** `useVideoSource`, `getVideoSource`, `isVideoSourceExpired`.
+- **Uploads:** `VideoUploader`, `useVideoStatus`, `useVideoUpload`, `useUploadQueue`, `uploadVideoFile`, `createPluginApi` (see [above](#uploading-from-your-own-frontend)).
 - **Helpers:** `videoIframeSrc`, `videoAspectRatio`, `videoDocId`, `blockPlayerOptions`.
 - **Types:** `VideoSource`, `VideoPlayerOptions`, `VideoPlayerProps`, `VideoPlayerComponent`.
 
@@ -105,4 +132,4 @@ Each provider's iframe takes player options in its own format. The mapping is a 
 
 ## Writing a provider
 
-Providers implement the `VideoProvider` interface exported from the package root: uploads, asset reads and updates, playback URLs, and optional captions, downloads and webhooks, with a `capabilities` object that the core reads to gate the admin and endpoints. Cloudflare's implementation (`src/providers/cloudflare/provider.ts`) is the reference.
+Providers implement the `VideoProvider` interface exported from the package root: uploads, asset reads and updates, playback URLs, and optional captions, downloads and webhooks (with `webhookSetup`, which the CLI, the admin and error messages use to explain setup), with a `capabilities` object that the core reads to gate the admin and endpoints. Cloudflare's implementation (`src/providers/cloudflare/provider.ts`) is the reference.

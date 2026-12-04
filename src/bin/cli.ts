@@ -6,7 +6,15 @@ import { CLI_USAGE } from './args.js'
 
 const [command, ...rest] = process.argv.slice(2)
 
-if (command === 'migrate-cf-stream') {
+if (command === 'webhooks') {
+  // Read the app's .env like Payload's own CLI does (variables already set win).
+  const { existsSync } = await import('node:fs')
+  if (existsSync('.env') && typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile('.env')
+  }
+  const { runWebhooks } = await import('./webhooks.js')
+  process.exitCode = await runWebhooks(rest)
+} else if (command === 'migrate-cf-stream') {
   const { runMigrateCfStream } = await import('./migrate.js')
   process.exitCode = await runMigrateCfStream(rest)
 } else if (command === 'fake') {

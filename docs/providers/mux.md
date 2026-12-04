@@ -163,6 +163,7 @@ The integration was built from Mux's documentation and OpenAPI spec (read on 202
 - Signed playback: switching swaps the playback id, the old public URLs stop working, and tokens are checked per audience (a thumbnail token is rejected for HLS).
 - Static renditions are created and removed; caption tracks are added from a URL and deleted.
 - Import by URL, sync to `ready` and delete, end to end through Payload.
+- Webhooks (2026-12-04, `test/live/webhook-delivery-mux.test.ts`): a webhook registered in the dashboard, verified with its signing secret (`Mux-Signature`), moved a direct upload to `ready` through `video.upload.asset_created` and `video.asset.ready` alone, about 10 seconds after the upload.
 
 Still unverified (the suite doesn't reach them):
 

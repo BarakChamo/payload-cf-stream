@@ -15,6 +15,11 @@ export type UploaderProps = {
   id?: number | string
   label?: string
   onComplete: (result: CreateUploadResult) => void
+  /**
+   * Accept several files at once: called (with the chosen provider) when more than one file is picked
+   * or dropped, e.g. to hand them to `BulkUploader`. A single file still uploads here.
+   */
+  onFiles?: (files: File[], provider?: string) => void
   /** Configured providers. With more than one (and no `id`), editors choose where to upload. */
   providers?: ClientProviderInfo[]
   /** Preselected provider id. */
@@ -22,11 +27,20 @@ export type UploaderProps = {
 }
 
 /** Drag & drop / file picker that uploads straight to the provider with progress, pause/resume and cancel. */
-export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a video', onComplete, provider, providers = [] }) => {
+export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a video', onComplete, onFiles, provider, providers = [] }) => {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [chosen, setChosen] = useState(provider ?? providers[0]?.id)
   const { cancel, pause, reset, resume, start, state } = useVideoUpload(api)
+
+  const handleFiles = (files: FileList | null | undefined) => {
+    const list = Array.from(files ?? [])
+    if (onFiles && list.length > 1) {
+      onFiles(list, id === undefined ? chosen : undefined)
+      return
+    }
+    void handleFile(list[0])
+  }
 
   const handleFile = async (file: File | undefined) => {
     if (!file) {
@@ -109,7 +123,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
         onDrop={(e) => {
           e.preventDefault()
           setDragging(false)
-          void handleFile(e.dataTransfer.files[0])
+          handleFiles(e.dataTransfer.files)
         }}
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current?.click()}
         role="button"
@@ -117,13 +131,18 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
         tabIndex={0}
       >
         <strong>{label}</strong>
-        <span style={styles.muted}>Drag & drop a video file here, or click to browse. Large files upload resumably.</span>
+        <span style={styles.muted}>
+          {onFiles
+            ? 'Drag & drop video files here, or click to browse. Several files upload as separate videos.'
+            : 'Drag & drop a video file here, or click to browse. Large files upload resumably.'}
+        </span>
         <input
           accept="video/*,audio/*,.mkv,.mov,.mp4,.webm,.avi,.flv,.mpg,.mpeg,.mxf,.ts,.lxf,.gxf,.3gp,.ogg"
           data-testid="video-file-input"
           hidden
+          multiple={Boolean(onFiles)}
           onChange={(e) => {
-            void handleFile(e.target.files?.[0])
+            handleFiles(e.target.files)
             e.target.value = ''
           }}
           ref={inputRef}
