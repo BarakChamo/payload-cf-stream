@@ -21,6 +21,9 @@ export const fakeProvider = async (provider: FakeProviderId, overrides: object =
   // Behind portless the fake has a named URL (see scripts/dev.ts); otherwise it's on a local port.
   const url = process.env.VIDEO_FAKE_PUBLIC_URL || `http://127.0.0.1:${Number(process.env.VIDEO_FAKE_PORT || 4870)}`
   const entry: FakeProviderEntry = FAKE_PROVIDERS[provider]
-  const extra = entry.devOptions ? await entry.devOptions(url).catch(() => ({})) : {}
-  return entry.provider({ ...entry.optionsForUrl(url), ...extra }, overrides)
+  const extra = entry.devOptions ? await entry.devOptions(url).catch(() => null) : {}
+  // Without the fake (and so without a Mux signing key), a signed instance can't be configured; nothing
+  // plays then anyway, so it goes unsigned.
+  const { signedPlayback, ...rest } = overrides as { signedPlayback?: boolean }
+  return entry.provider({ ...entry.optionsForUrl(url), ...extra }, extra === null ? rest : { ...rest, signedPlayback })
 }
