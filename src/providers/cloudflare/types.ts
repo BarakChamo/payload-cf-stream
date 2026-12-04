@@ -55,6 +55,8 @@ export type StreamVideo = {
   uid: string
   uploaded?: null | string
   uploadExpiry?: null | string
+  /** The watermark profile applied while encoding, if any. */
+  watermark?: null | { uid: string }
 }
 
 export type StreamApiMessage = { code: number; message: string }

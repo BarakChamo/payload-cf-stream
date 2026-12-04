@@ -407,6 +407,10 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
     if (body.scheduledDeletion !== undefined) {
       video.scheduledDeletion = body.scheduledDeletion as null | string
     }
+    const watermark = body.watermark as undefined | { uid?: unknown }
+    if (watermark && typeof watermark.uid === 'string') {
+      video.watermark = { uid: watermark.uid }
+    }
     video.modified = new Date().toISOString()
   }
 
@@ -500,6 +504,11 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
         return json(res, 400, failure(10005, 'Expected multipart upload with a "file" field'), CORS)
       }
       video.size = body.length
+      // Like Cloudflare, the uploaded file's name replaces `meta.name`.
+      const filename = /name="file"; filename="([^"]*)"/.exec(body.toString('latin1'))?.[1]
+      if (filename) {
+        video.meta = { ...video.meta, name: Buffer.from(filename, 'latin1').toString('utf8') }
+      }
       this.onUploaded(video)
       res.writeHead(200, CORS)
       res.end()
@@ -642,7 +651,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
       ? JSON.parse(rawBody.toString('utf8'))
       : {}) as Record<string, unknown>
 
-    // POST /stream?direct_user=true  (tus creation)  |  POST /stream (multipart server upload)
+    // POST /stream?direct_user=true  (tus creation). Basic server uploads go through /direct_upload.
     if (segments.length === 0 && method === 'POST') {
       if (req.headers['tus-resumable']) {
         const length = Number(req.headers['upload-length'])
@@ -656,6 +665,10 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
           meta: typeof meta.name === 'string' ? { name: meta.name } : {},
           requireSignedURLs: meta.requiresignedurls === true,
           ...(typeof meta.allowedorigins === 'string' ? { allowedOrigins: meta.allowedorigins.split(',') } : {}),
+          ...(typeof meta.expiry === 'string' ? { uploadExpiry: meta.expiry } : {}),
+          ...(typeof meta.scheduleddeletion === 'string' ? { scheduledDeletion: meta.scheduleddeletion } : {}),
+          ...(typeof meta.thumbnailtimestamppct === 'string' ? { thumbnailTimestampPct: Number(meta.thumbnailtimestamppct) } : {}),
+          ...(typeof meta.watermark === 'string' ? { watermark: { uid: meta.watermark } } : {}),
         })
         video.uploadLength = length
         res.writeHead(201, {
@@ -666,14 +679,6 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
         })
         res.end()
         return
-      }
-      if (contentType.includes('multipart/form-data')) {
-        const video = this.newVideo('queued', {
-          creator: (req.headers['upload-creator'] as string | undefined) ?? null,
-          size: rawBody.length,
-        })
-        this.onUploaded(video)
-        return json(res, 200, envelope(this.publicVideo(video)))
       }
       return json(res, 400, failure(10005, 'Unsupported upload'))
     }

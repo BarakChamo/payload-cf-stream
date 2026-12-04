@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Cloudflare: server uploads up to 200 MB are created with their settings.** `uploadFile()` now creates a one-time direct upload with every setting (`requireSignedURLs`, `allowedOrigins`, `meta`, `creator`, `maxDurationSeconds`, `expiry`, `scheduledDeletion`, watermark) and then POSTs the file to it. Before, the file was uploaded first and the settings applied by a second request, so a signed video was briefly public (and stayed public if that request failed), and `maxDurationSeconds` and the watermark were never applied. If the file upload fails, the pending video is deleted.
+- **Cloudflare: custom `meta` on tus uploads.** Browser and server tus uploads (files above `directUploadMaxBytes` / 200 MB) only stored `meta.name`; other `meta` keys are now set right after the upload is created.
+- **Cloudflare: `StreamClient.uploadFile()`** takes `expiry` and `watermark` options, and without `maxDurationSeconds` reserves Cloudflare's maximum (`UPLOAD_MAX_DURATION_SECONDS`, 10 hours) until the file arrives.
+
 ## 0.3.0 (2026-12-04)
 
 ### Changed

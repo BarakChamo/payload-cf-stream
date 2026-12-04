@@ -2,6 +2,8 @@
 import * as tus from 'tus-js-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { getVideo } from '../../../src/index.js'
+import { createLocalRequest } from '../../../src/utils/localReq.js'
 import { setupCloudflarePayload, SLUG, waitFor } from '../../helpers/payload.js'
 
 let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
@@ -46,6 +48,64 @@ describe('Cloudflare direct uploads', () => {
       expect(video.meta).toEqual({ name: 'big' })
     } finally {
       options.signedPlayback = undefined
+    }
+  })
+
+  it('sets custom meta on tus uploads right after creating them', async () => {
+    const before = ctx.fake.requests.length
+    const result = await getVideo(ctx.payload).createUpload({
+      data: { meta: { campaign: 'spring', 'x-ref': 42 } } as never,
+      filename: 'meta.mov',
+      req: await createLocalRequest(ctx.payload),
+      size: 6 * 1024 * 1024,
+    })
+    expect(result.upload.protocol).toBe('tus')
+    const video = ctx.fake.videos.get(result.assetId!)!
+    expect(video.status?.state).toBe('pendingupload')
+    expect(video.meta).toEqual({ campaign: 'spring', name: 'meta', 'x-ref': 42 })
+    const writes = ctx.fake.requests.slice(before).filter((r) => r.method === 'POST').map((r) => r.path)
+    expect(writes).toEqual([
+      expect.stringMatching(/\/stream\?direct_user=true$/),
+      expect.stringMatching(new RegExp(`/stream/${result.assetId}$`)),
+    ])
+  })
+
+  it('makes no update call for tus uploads that only have a name', async () => {
+    const before = ctx.fake.requests.length
+    const { body } = await uploadJson({ filename: 'plain.mov', size: 6 * 1024 * 1024 })
+    expect(ctx.fake.requests.slice(before).filter((r) => r.path.endsWith(`/stream/${body.assetId}`))).toEqual([])
+  })
+
+  it('server uploads send every setting when the upload is created, with no update afterwards', async () => {
+    const options = ctx.provider.options as { signedPlayback?: boolean; upload: { watermarkUID?: string } }
+    options.signedPlayback = true
+    options.upload.watermarkUID = 'wm-profile'
+    try {
+      const before = ctx.fake.requests.length
+      const doc = await getVideo(ctx.payload).uploadFile({
+        data: { meta: { campaign: 'spring' }, title: 'Server clip' } as never,
+        file: new Uint8Array([1, 2, 3, 4]),
+        filename: 'server.mp4',
+        req: await createLocalRequest(ctx.payload),
+      })
+      const video = ctx.fake.videos.get(doc.assetId!)!
+      expect(video).toMatchObject({
+        maxDurationSeconds: 600,
+        meta: { campaign: 'spring', name: 'Server clip' },
+        requireSignedURLs: true,
+        size: expect.any(Number),
+        watermark: { uid: 'wm-profile' },
+      })
+      expect(video.uploadExpiry).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+      expect(doc.signedPlayback).toBe(true)
+      const calls = ctx.fake.requests.slice(before).filter((r) => r.path.includes(doc.assetId!) || r.path.endsWith('/direct_upload'))
+      expect(calls.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual([
+        expect.stringMatching(/\/stream\/direct_upload$/),
+        `/upload/${doc.assetId}`,
+      ])
+    } finally {
+      options.signedPlayback = undefined
+      options.upload.watermarkUID = undefined
     }
   })
 

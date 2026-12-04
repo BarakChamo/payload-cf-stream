@@ -18,7 +18,7 @@ import type {
 import type { CloudflareStreamOptions, ResolvedCloudflareStreamOptions } from './options.js'
 import type { StreamAccessRule, StreamVideo, StreamVideoSettings } from './types.js'
 
-import { CloudflareStreamError, StreamClient } from './client.js'
+import { CloudflareStreamError, hasCustomMeta, StreamClient } from './client.js'
 import { captionToNeutral, downloadsToNeutral, secondsToPct, videoToAsset } from './mapping.js'
 import { MAX_TOKEN_TTL_SECONDS, resolveCloudflareOptions } from './options.js'
 import { signStreamToken } from './signing.js'
@@ -220,6 +220,14 @@ export class CloudflareStreamProvider implements VideoProvider {
         uploadLength: input.size,
         watermarkUID: upload.watermarkUID,
       })
+      // tus metadata carries only the name; other meta is set on the (still empty) video right away.
+      const meta = { ...input.meta, name: input.title }
+      if (hasCustomMeta(meta)) {
+        await this.client.updateVideo(tus.uid, { meta }).catch(async (err: unknown) => {
+          await this.client.deleteVideo(tus.uid).catch(() => undefined)
+          throw err
+        })
+      }
       return { chunkSize: upload.tusChunkSize, protocol: 'tus', ref: { assetId: tus.uid }, uploadUrl: tus.location }
     }
     const direct = await this.client.createDirectUpload({
@@ -249,15 +257,19 @@ export class CloudflareStreamProvider implements VideoProvider {
   }
 
   async uploadFile(input: ServerUploadInput): Promise<NeutralAsset> {
+    const { upload } = this.options
+    // Every setting is sent when the upload is created (see StreamClient.uploadFile).
     const video = await this.client.uploadFile(input.file, {
       allowedOrigins: this.allowedOrigins(input.allowedOrigins),
-      chunkSize: this.options.upload.tusChunkSize,
+      chunkSize: upload.tusChunkSize,
       creator: input.creator,
+      expiry: isoSeconds(new Date(Date.now() + upload.expiryMinutes * 60_000)),
       filename: input.filename,
-      maxDurationSeconds: this.options.upload.maxDurationSeconds,
+      maxDurationSeconds: upload.maxDurationSeconds,
       meta: { ...input.meta, name: input.title },
       requireSignedURLs: input.signedPlayback,
       scheduledDeletion: this.scheduledDeletion(),
+      ...(upload.watermarkUID ? { watermark: { uid: upload.watermarkUID } } : {}),
     })
     return this.asset(video)
   }

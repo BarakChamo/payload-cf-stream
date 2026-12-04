@@ -131,6 +131,57 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
     expect(video.meta?.name).toBe('payload-video-streaming live: tus')
   })
 
+  it('custom meta can be set on a tus upload before any bytes arrive', async () => {
+    const { uid } = await client.createTusUpload({
+      creator: CREATOR,
+      maxDurationSeconds: 60,
+      name: 'payload-video-streaming live: tus meta',
+      uploadLength: 1024,
+    })
+    created.add(uid)
+    const meta = { campaign: 'spring', name: 'payload-video-streaming live: tus meta' }
+    const updated = await client.updateVideo(uid, { meta })
+    expect(updated.meta).toMatchObject(meta)
+    const video = await client.getVideo(uid)
+    expect(video.status?.state).toBe('pendingupload')
+    expect(video.meta).toMatchObject(meta)
+    await client.deleteVideo(uid)
+    created.delete(uid)
+  })
+
+  it('server upload (≤200MB) is created with its settings: one direct upload, no update afterwards', async () => {
+    const requests: string[] = []
+    const recording = new StreamClient({
+      accountId: accountId!,
+      apiToken: apiToken!,
+      fetch: (input, init) => {
+        requests.push(`${init?.method ?? 'GET'} ${new URL(String(input)).pathname.replace(/^.*\/stream/, '/stream')}`)
+        return fetch(input, init)
+      },
+    })
+    const video = await recording.uploadFile(SMALL, {
+      creator: CREATOR,
+      filename: 'sample-2s.mp4',
+      maxDurationSeconds: 60,
+      meta: { campaign: 'spring', name: 'payload-video-streaming live: server upload' },
+      requireSignedURLs: true,
+      thumbnailTimestampPct: 0.25,
+    })
+    created.add(video.uid)
+    expect(video).toMatchObject({
+      creator: CREATOR,
+      maxDurationSeconds: 60,
+      meta: { campaign: 'spring', name: 'payload-video-streaming live: server upload' },
+      requireSignedURLs: true,
+      thumbnailTimestampPct: 0.25,
+    })
+    expect(requests.filter((r) => r.startsWith('POST /stream'))).toEqual(['POST /stream/direct_upload'])
+    // The file part is named after the video (no extension): Cloudflare still processes it.
+    expect((await waitReady(video.uid)).meta?.name).toBe('payload-video-streaming live: server upload')
+    await client.deleteVideo(video.uid)
+    created.delete(video.uid)
+  })
+
   it('server-side upload from URL (copy)', async () => {
     const video = await client.uploadFromUrl({
       creator: CREATOR,
