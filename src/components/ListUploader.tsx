@@ -7,6 +7,7 @@ import type { ClientProviderInfo } from '../core/provider.js'
 import { BulkUploader } from './BulkUploader.js'
 import { styles } from './styles.js'
 import { Uploader } from './Uploader.js'
+import { WebhookStatusPanel } from './WebhookStatusPanel.js'
 import { usePluginApi } from './usePluginApi.js'
 
 export type ListUploaderProps = { collectionSlug: string; defaultProvider?: string; providers?: ClientProviderInfo[] }
@@ -53,6 +54,7 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
           )}
         </div>
       </div>
+      <WebhookStatusPanel api={api} />
       {mode === 'upload' && (
         <Uploader
           api={api}

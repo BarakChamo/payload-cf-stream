@@ -25,6 +25,7 @@ Video streaming for **Payload CMS 3 and 4**: upload from the admin straight to *
 - Documentation:
   - [Configuration reference](./docs/configuration.md)
   - [Member uploads](./docs/member-uploads.md)
+  - [Webhooks](./docs/webhooks.md)
   - [API reference](./docs/api.md)
   - [Cloudflare Stream](#cloudflare-stream), [Mux](./docs/providers/mux.md) and [Bunny Stream](./docs/providers/bunny.md) guides
 
@@ -102,19 +103,17 @@ The videos collection uses Payload's default access, so only logged-in users can
      https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream/keys
    ```
    Store `result.id` and `result.pem` (usable as returned) as `CLOUDFLARE_STREAM_SIGNING_KEY_ID` and `CLOUDFLARE_STREAM_SIGNING_KEY_PEM`.
-6. *Optional:* a **webhook**. Each account has **one** webhook URL. Register yours, and set the returned `result.secret` as `CLOUDFLARE_STREAM_WEBHOOK_SECRET`:
+6. *Optional:* a **webhook**. Each account has **one** webhook URL. Register yours, and set the printed secret as `CLOUDFLARE_STREAM_WEBHOOK_SECRET`:
    ```bash
-   curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     -d '{"notificationUrl":"https://your-site.com/api/videos/webhook/cloudflare"}' \
-     https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream/webhook
+   npx payload-video-streaming webhooks --url https://your-site.com --register cloudflare
    ```
-   Cloudflare can't call localhost, so in development the admin polls for status instead.
+   Cloudflare can't call localhost, so in development the admin polls for status instead (or see [Webhooks → Local development](./docs/webhooks.md#local-development)).
 
 ### Mux
 
 1. Create an **access token** for your environment with **Mux Video: Read and Write**. Add **System: Write** if you want [`setup-mux.ts`](./examples/server-scripts/setup-mux.ts) to create a signing key for you.
 2. *Optional, for signed playback:* a **signing key** (Settings → Signing keys). Keep its id and base64 private key. Mux has no API that issues tokens, so without a key, signed videos have no playback URLs.
-3. *Optional:* a **webhook** pointing at `https://your-site.com/api/videos/webhook/mux`. Keep its signing secret.
+3. *Optional:* a **webhook** (Settings → Webhooks) pointing at `https://your-site.com/api/videos/webhook/mux`. Set its signing secret as `MUX_WEBHOOK_SECRET`. See [Webhooks](./docs/webhooks.md).
 
 ```ts
 import { muxVideo } from 'payload-video-streaming/mux'
@@ -128,7 +127,7 @@ More on uploads, signed playback, captions and limits: [docs/providers/mux.md](.
 
 1. Create a **video library** (Stream → Add video library). Its **API** page shows the **library ID**, **API key** and **CDN hostname** (`vz-….b-cdn.net`).
 2. *Optional, for private videos:* turn on **embed view token authentication** and/or **CDN token authentication**, and pass their keys as `embedTokenKey` / `cdnTokenKey`. On Bunny this applies to the whole library.
-3. *Optional:* set the library's **webhook URL** to `https://your-site.com/api/videos/webhook/bunny`, and pass the library's **Read-Only API key** as `webhook.secret`.
+3. *Optional:* set the library's **webhook URL** (Stream → your library → API) to `https://your-site.com/api/videos/webhook/bunny`, and pass the library's **Read-Only API key** as `webhook.secret` (`BUNNY_STREAM_WEBHOOK_SECRET`). See [Webhooks](./docs/webhooks.md).
 
 ```ts
 import { bunnyStream } from 'payload-video-streaming/bunny'
@@ -336,7 +335,7 @@ Providers encode videos asynchronously, so each document needs to hear when its 
 | Mechanism | When it runs | Setup |
 | --- | --- | --- |
 | Admin polling | While an editor has the video open | None |
-| Webhook | The moment the provider finishes | Register `/api/videos/webhook/<provider id>` with the provider and pass its secret (see [Provider setup](#provider-setup)) |
+| Webhook | The moment the provider finishes | `npx payload-video-streaming webhooks --url https://your-site.com` prints each provider's URL and steps (see [Webhooks](./docs/webhooks.md)) |
 | Sync-pending job | On your cron | `syncPendingTask: { cron: '*/5 * * * *' }` (or `VIDEO_SYNC_CRON`) |
 | `POST /api/videos/sync-pending` | Whenever you call it | Any external cron, authenticated as a user with `update` access (e.g. an API key). `?limit=` up to 500 |
 | `getVideo(payload).syncPending()` | From your own code | None |

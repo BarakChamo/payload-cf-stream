@@ -241,6 +241,19 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     path: '/webhook/:provider',
   }
 
+  /** Webhook setup and health per provider, for the admin and monitoring. Unrestricted `update` access only. */
+  const webhookStatus: Endpoint = {
+    handler: handle(async (req) => {
+      const access = await resolveCollectionAccess({ collectionSlug: slug, operation: 'update', req })
+      if (access !== true) {
+        throw new HttpError(403, 'You are not allowed to perform this action.')
+      }
+      return jsonResponse({ providers: await service.webhookStatus(req) }, { headers: { 'Cache-Control': 'private, no-store' } })
+    }),
+    method: 'get',
+    path: '/webhooks/status',
+  }
+
   /** Caption files published for providers that fetch them by URL (Mux). Authenticated by its signature. */
   const captionSource: Endpoint = {
     ...({ disableAuth: true } as Partial<Endpoint>),
@@ -436,6 +449,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     importFromUrl,
     syncPending,
     webhook,
+    webhookStatus,
     captionSource,
     ...providerEndpoints,
     playback,

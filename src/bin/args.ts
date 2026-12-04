@@ -79,9 +79,69 @@ export const parseMigrateArgs = (argv: string[]): MigrateCliOptions => {
   }
 }
 
+export type WebhooksCliOptions = {
+  apiRoute: string
+  check: boolean
+  collection: string
+  force: boolean
+  register?: string
+  url?: string
+}
+
+/**
+ * Options for `payload-video-streaming webhooks`. The site URL falls back to `VIDEO_SITE_URL`,
+ * `PAYLOAD_PUBLIC_SERVER_URL`, `NEXT_PUBLIC_SERVER_URL` and `SERVER_URL`.
+ */
+export const parseWebhooksArgs = (argv: string[], env: Record<string, string | undefined> = {}): WebhooksCliOptions => {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      'api-route': { type: 'string' },
+      check: { type: 'boolean' },
+      collection: { type: 'string' },
+      force: { type: 'boolean' },
+      register: { type: 'string' },
+      url: { type: 'string' },
+    },
+    strict: true,
+  })
+  const url = values.url ?? env.VIDEO_SITE_URL ?? env.PAYLOAD_PUBLIC_SERVER_URL ?? env.NEXT_PUBLIC_SERVER_URL ?? env.SERVER_URL
+  if (url !== undefined) {
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      throw new Error(`--url must be your site's public URL, e.g. https://example.com (got "${url}")`)
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('--url must be an http(s) URL')
+    }
+  }
+  if ((values.register || values.check) && !url) {
+    throw new Error(`--${values.register ? 'register' : 'check'} needs your site's public URL: --url https://example.com`)
+  }
+  const apiRoute = `/${(values['api-route'] ?? '/api').replace(/^\/+|\/+$/g, '')}`
+  return {
+    apiRoute,
+    check: Boolean(values.check),
+    collection: values.collection ?? 'videos',
+    force: Boolean(values.force),
+    register: values.register,
+    url: url?.replace(/\/+$/, ''),
+  }
+}
+
 export const CLI_USAGE = `Usage: payload-video-streaming <command> [options]
 
 Commands:
+  webhooks            Show the webhook URL to register for each provider in the environment, and how
+      --url <url>       Your site's public URL (default: VIDEO_SITE_URL, PAYLOAD_PUBLIC_SERVER_URL,
+                        NEXT_PUBLIC_SERVER_URL or SERVER_URL)
+      --check           Check that each webhook URL is reachable and has its secret configured
+      --register <id>   Register the URL through the provider's API (cloudflare) and print the secret
+      --force           With --register: replace a different URL that is already registered
+      --collection <slug>  The videos collection (default: videos)
+      --api-route <path>   Payload's API route (default: /api)
   migrate-cf-stream   Migrate payload-cf-stream documents to the payload-video-streaming schema
       --from <slug>     The old collection (default: cf-stream-videos)
       --to <slug>       The new collection (default: the plugin's; same as --from to migrate in place)

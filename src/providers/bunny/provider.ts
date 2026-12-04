@@ -12,6 +12,7 @@ import type {
   ProviderCapabilities,
   ProviderRef,
   ProviderWebhook,
+  WebhookSetup,
   ServerUploadInput,
   StoredAsset,
   UploadInput,
@@ -66,6 +67,14 @@ export class BunnyStreamProvider implements VideoProvider {
   readonly label: string
   readonly options: ResolvedBunnyStreamOptions
   readonly webhook?: ProviderWebhook
+  readonly webhookSetup: WebhookSetup = {
+    secret: 'BUNNY_STREAM_WEBHOOK_SECRET (`webhook.secret`)',
+    secretLocation: "the video library's Read-Only API key (Stream → your library → API), which Bunny signs webhooks with",
+    steps: [
+      'In the bunny.net dashboard, open Stream → your library → API and set the Webhook URL to {url}.',
+      "Set the library's Read-Only API key (same page) as BUNNY_STREAM_WEBHOOK_SECRET (or `webhook.secret`).",
+    ],
+  }
   /** Transcriptions requested from this process, by video and language, until Bunny lists the track. */
   private readonly pendingCaptions = new Map<string, Map<string, number>>()
 

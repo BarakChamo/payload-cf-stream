@@ -32,7 +32,8 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 | --- | --- | --- |
 | `POST` | `/upload` | `{ size, filename?, title?, id?, signedPlayback?, provider? }` → `{ id, provider, assetId?, upload }`. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
 | `POST` | `/import` | `{ url, title?, signedPlayback?, provider? }`: the provider fetches the video from the URL |
-| `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured |
+| `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured. See [Webhooks](./webhooks.md) |
+| `GET` | `/webhooks/status` | Per provider: whether webhooks are configured, the URL to register, setup steps, and the last delivery and rejection. Needs unrestricted `update` access |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
 | `POST` | `/:id/sync` | Re-fetch status from the provider |
 | `POST` | `/sync-pending` | Refresh every document that's still processing (needs collection `update` access). Query: `limit` |
@@ -106,6 +107,7 @@ await videos.createUpload({ size, filename, provider: 'cloudflare' })   // a bro
 await videos.sync(id)                           // refresh from the provider
 await videos.syncPending({ limit: 50 })         // refresh everything still processing → { checked, missing, failed }
 await videos.adoptExisting({ creator })         // create documents for untracked assets → { created, skipped }
+await videos.webhookStatus(req, 'https://example.com') // per provider: URL to register, setup, last delivery/rejection
 await videos.getPlayback(doc, { expiresIn: 600 })
 await videos.getPlayback(doc, { providerOptions: { accessRules: [{ type: 'ip.geoip.country', action: 'allow', country: ['US'] }] } })
 videos.provider()                               // the default provider; videos.provider('cloudflare') by id
@@ -130,4 +132,4 @@ Each provider's iframe takes player options in its own format. The mapping is a 
 
 ## Writing a provider
 
-Providers implement the `VideoProvider` interface exported from the package root: uploads, asset reads and updates, playback URLs, and optional captions, downloads and webhooks, with a `capabilities` object that the core reads to gate the admin and endpoints. Cloudflare's implementation (`src/providers/cloudflare/provider.ts`) is the reference.
+Providers implement the `VideoProvider` interface exported from the package root: uploads, asset reads and updates, playback URLs, and optional captions, downloads and webhooks (with `webhookSetup`, which the CLI, the admin and error messages use to explain setup), with a `capabilities` object that the core reads to gate the admin and endpoints. Cloudflare's implementation (`src/providers/cloudflare/provider.ts`) is the reference.

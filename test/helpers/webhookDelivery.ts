@@ -1,4 +1,7 @@
 /**
+ * Shared by test/live/webhook-delivery-{mux,bunny}.test.ts (one file per provider, because each
+ * file's Payload instance is cached per worker).
+ *
  * Real webhook delivery for providers whose webhook URL is registered by hand (Mux, Bunny Stream):
  * provider → public URL → Payload served on a local port → plugin webhook endpoint. The documents
  * reach `ready` through webhooks alone; nothing here calls sync or polls the provider.
@@ -8,36 +11,32 @@
  * `<public URL>/api/videos/webhook/bunny` (Bunny library → Webhooks), then:
  *
  *   VIDEO_LIVE_WEBHOOK_PUBLIC_URL=https://… VIDEO_LIVE_WEBHOOK_PORT=<port> \
- *     npm run test:live -- test/live/webhook-delivery-registered.test.ts
+ *     npm run test:live -- test/live/webhook-delivery-mux.test.ts test/live/webhook-delivery-bunny.test.ts
  *
  * Mux also needs MUX_WEBHOOK_SECRET (the webhook's signing secret); Bunny signs with the library's
  * Read-Only API key (BUNNY_STREAM_WEBHOOK_SECRET). Each provider is skipped without its credentials.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import * as tus from 'tus-js-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { DirectUpload } from '../../src/core/provider.js'
 
-import { ChunkedUpload } from '../../src/components/chunkedUpload.js'
-import { BunnyStreamClient } from '../../src/providers/bunny/client.js'
 import { bunnyOptionsFromEnv } from '../../src/providers/bunny/env.js'
-import { MuxClient } from '../../src/providers/mux/client.js'
-import { type Delivery, servePayload, type ServedPayload, waitForStatus } from '../helpers/serve.js'
-import { setupBunnyPayload, setupMuxPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { type Delivery, servePayload, type ServedPayload, waitForStatus } from './serve.js'
+import { SLUG, type TestContext } from './payload.js'
 
 const PUBLIC_URL = process.env.VIDEO_LIVE_WEBHOOK_PUBLIC_URL?.replace(/\/+$/, '')
 const PORT = Number(process.env.VIDEO_LIVE_WEBHOOK_PORT)
 const served = Boolean(PUBLIC_URL && Number.isInteger(PORT) && PORT > 0)
-const CREATOR = 'payload-video-streaming-test'
+export const CREATOR = 'payload-video-streaming-test'
 const fixtures = path.resolve(import.meta.dirname, '../fixtures')
-const SMALL = readFileSync(path.join(fixtures, 'sample-2s.mp4'))
-const LARGE = readFileSync(path.join(fixtures, 'sample-4s-large.mp4'))
+export const SMALL = readFileSync(path.join(fixtures, 'sample-2s.mp4'))
+export const LARGE = readFileSync(path.join(fixtures, 'sample-4s-large.mp4'))
 
-const mux = { secret: process.env.MUX_WEBHOOK_SECRET, tokenId: process.env.MUX_TOKEN_ID, tokenSecret: process.env.MUX_TOKEN_SECRET }
-const bunny = bunnyOptionsFromEnv()
-const bunnySecret = process.env.BUNNY_STREAM_WEBHOOK_SECRET
+export const mux = { secret: process.env.MUX_WEBHOOK_SECRET, tokenId: process.env.MUX_TOKEN_ID, tokenSecret: process.env.MUX_TOKEN_SECRET }
+export const bunny = bunnyOptionsFromEnv()
+export const bunnySecret = process.env.BUNNY_STREAM_WEBHOOK_SECRET
 
 type UploadResult = { assetId?: string; id: number | string; upload: DirectUpload }
 
@@ -56,7 +55,7 @@ const waitForWebhookReady = async (ctx: TestContext, id: number | string, timeou
 }
 
 /** Runs one provider's delivery test on the shared port, one provider at a time. */
-const deliverySuite = (
+export const deliverySuite = (
   name: string,
   providerId: 'bunny' | 'mux',
   enabled: boolean,
@@ -106,72 +105,3 @@ const deliverySuite = (
     }, 600_000)
   })
 
-deliverySuite(
-  'Mux',
-  'mux',
-  Boolean(mux.secret && mux.tokenId && mux.tokenSecret),
-  () =>
-    setupMuxPayload({
-      pluginOptions: { upload: { creator: () => CREATOR } },
-      providerOptions: {
-        apiBaseUrl: undefined,
-        delivery: undefined,
-        tokenId: mux.tokenId!,
-        tokenSecret: mux.tokenSecret!,
-        upload: { test: true },
-        webhook: { secret: mux.secret! },
-      },
-    }) as unknown as Promise<TestContext>,
-  async (upload) => {
-    if (upload.protocol !== 'put-chunked') {
-      throw new Error(`expected put-chunked, got ${upload.protocol}`)
-    }
-    await new ChunkedUpload({ chunkSize: 256 * 1024, file: new Blob([LARGE]), url: upload.url }).start()
-  },
-  async (doc) => {
-    const client = new MuxClient({ tokenId: mux.tokenId!, tokenSecret: mux.tokenSecret! })
-    if (doc.assetId) {
-      await client.deleteAsset(String(doc.assetId))
-    } else if (doc.uploadId) {
-      await client.cancelUpload(String(doc.uploadId))
-    }
-  },
-)
-
-deliverySuite(
-  'Bunny Stream',
-  'bunny',
-  Boolean(bunny?.libraryId && bunny.apiKey && bunny.cdnHostname && bunnySecret),
-  () =>
-    setupBunnyPayload({
-      pluginOptions: { upload: { creator: () => CREATOR } },
-      providerOptions: {
-        apiBaseUrl: undefined,
-        apiKey: bunny!.apiKey,
-        cdnHostname: bunny!.cdnHostname,
-        embedBaseUrl: undefined,
-        libraryId: bunny!.libraryId,
-        webhookSecret: bunnySecret!,
-      },
-    }) as unknown as Promise<TestContext>,
-  async (upload) => {
-    if (upload.protocol !== 'tus') {
-      throw new Error(`expected tus, got ${upload.protocol}`)
-    }
-    await new Promise<void>((resolve, reject) => {
-      new tus.Upload(SMALL, {
-        endpoint: upload.endpoint,
-        headers: upload.headers,
-        metadata: { filetype: 'video/mp4', ...upload.metadata },
-        onError: reject,
-        onSuccess: () => resolve(),
-        retryDelays: [0, 1000, 3000],
-      }).start()
-    })
-  },
-  async (doc) => {
-    if (doc.assetId) {
-      await new BunnyStreamClient({ apiKey: bunny!.apiKey, libraryId: String(bunny!.libraryId) }).deleteVideo(String(doc.assetId))
-    }
-  },
-)

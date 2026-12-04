@@ -13,6 +13,7 @@ import type {
   ProviderCapabilities,
   ProviderRef,
   ProviderWebhook,
+  WebhookSetup,
   ServerUploadInput,
   StoredAsset,
   UploadInput,
@@ -102,6 +103,15 @@ export class MuxVideoProvider implements VideoProvider {
   readonly label: string
   readonly options: ResolvedMuxVideoOptions
   readonly webhook?: ProviderWebhook
+  readonly webhookSetup: WebhookSetup = {
+    secret: 'MUX_WEBHOOK_SECRET (`webhook.secret`)',
+    secretLocation: "the webhook's signing secret in the Mux dashboard (Settings → Webhooks)",
+    steps: [
+      'In the Mux dashboard, open Settings → Webhooks and select the environment your access token belongs to.',
+      'Create a webhook with the URL {url}.',
+      "Copy the webhook's signing secret into MUX_WEBHOOK_SECRET (or `webhook.secret`).",
+    ],
+  }
 
   constructor(options: MuxVideoOptions) {
     this.options = resolveMuxOptions(options)

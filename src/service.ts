@@ -13,6 +13,8 @@ import type {
 } from './core/provider.js'
 import type {
   AdoptExistingResult,
+  WebhookHealth,
+  WebhookStatus,
   CreateUploadResult,
   ResolvedVideoOptions,
   SyncPendingResult,
@@ -36,6 +38,8 @@ type DocData = Partial<Omit<VideoDoc, 'id'>>
 
 /** How many webhook delivery ids are remembered (per provider) to drop duplicate deliveries. */
 const WEBHOOK_DEDUPE_SIZE = 1000
+
+const WEBHOOK_STATUS_KV_PREFIX = 'payload-video-streaming:webhook:'
 
 const httpError = (status: number, message: string): Error => Object.assign(new Error(message), { status })
 
@@ -716,16 +720,23 @@ export class VideoService {
     req: PayloadRequest,
   ): Promise<{ matched: boolean }> {
     if (!this.providers.has(providerId)) {
-      throw httpError(404, `Unknown video provider "${providerId}"`)
+      throw httpError(404, `Unknown video provider "${providerId}". Configured: ${this.providers.all.map((p) => p.id).join(', ')}`)
     }
     const provider = this.provider(providerId)
     this.providers.require(provider, 'webhooks', provider.capabilities.webhooks)
     if (!provider.webhook) {
-      throw httpError(404, 'Webhook endpoint is not configured')
+      const how = provider.webhookSetup ? ` Set ${provider.webhookSetup.secret} to turn it on.` : ''
+      req.payload.logger.warn(`[${PKG}] received a ${provider.label} webhook, but no webhook secret is configured.${how}`)
+      throw httpError(404, `Webhooks are not configured for ${provider.label}.${how}`)
     }
     const result = await provider.webhook.handle(input)
     if (!result.ok) {
-      req.payload.logger.warn(`[${PKG}] rejected ${provider.id} webhook: ${result.reason}`)
+      const hint =
+        result.status === 401 && provider.webhookSetup
+          ? ` Check that ${provider.webhookSetup.secret} is ${provider.webhookSetup.secretLocation}.`
+          : ''
+      req.payload.logger.warn(`[${PKG}] rejected ${provider.id} webhook: ${result.reason}.${hint}`)
+      await this.recordWebhook(provider.id, { lastRejection: { at: new Date().toISOString(), reason: result.reason, status: result.status } }, req)
       throw httpError(result.status, result.status === 401 ? 'Invalid webhook signature' : result.reason)
     }
     let matched = false
@@ -751,7 +762,47 @@ export class VideoService {
         await this.applyAsset(provider, asset, req, doc, event.ref)
       }
     }
+    await this.recordWebhook(provider.id, { lastDelivery: { at: new Date().toISOString(), matched } }, req)
     return { matched }
+  }
+
+  /** Remembers the latest delivery and rejection per provider (Payload's KV store), for `webhookStatus()`. */
+  private async recordWebhook(providerId: string, change: Partial<WebhookHealth>, req: PayloadRequest): Promise<void> {
+    try {
+      const key = WEBHOOK_STATUS_KV_PREFIX + providerId
+      const previous = (await req.payload.kv.get<WebhookHealth>(key)) ?? {}
+      await req.payload.kv.set(key, { ...previous, ...change })
+    } catch (err) {
+      req.payload.logger.debug({ err, msg: `[${PKG}] could not record webhook status` })
+    }
+  }
+
+  /**
+   * For each provider: whether it supports and has configured webhooks, the URL to register, how to set
+   * it up, and the latest delivery and rejection this server saw.
+   * @param baseUrl the site's public origin, e.g. `https://example.com`. Default: `serverURL` from the config.
+   */
+  async webhookStatus(reqArg?: PayloadRequest, baseUrl?: string): Promise<WebhookStatus[]> {
+    const req = await this.resolveReq(reqArg)
+    const origin = (baseUrl ?? req.payload.config.serverURL ?? '').replace(/\/+$/, '')
+    const apiRoute = req.payload.config.routes?.api ?? '/api'
+    return Promise.all(
+      this.providers.all.map(async (provider): Promise<WebhookStatus> => {
+        const url = `${origin}${apiRoute}/${this.collectionSlug}/webhook/${provider.id}`
+        const health = await req.payload.kv.get<WebhookHealth>(WEBHOOK_STATUS_KV_PREFIX + provider.id).catch(() => null)
+        return {
+          configured: Boolean(provider.webhook),
+          label: provider.label,
+          provider: provider.id,
+          setup: provider.webhookSetup
+            ? { ...provider.webhookSetup, steps: provider.webhookSetup.steps.map((step) => step.replaceAll('{url}', url)) }
+            : undefined,
+          supported: provider.capabilities.webhooks,
+          url,
+          ...(health ?? {}),
+        }
+      }),
+    )
   }
 
   // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 import type { VideoBlockArgs } from './blocks.js'
 import type { CollectionConfig, PayloadRequest, TaskConfig } from 'payload'
 
-import type { DirectUpload, PlaybackUrls, VideoProvider } from './core/provider.js'
+import type { DirectUpload, PlaybackUrls, VideoProvider, WebhookSetup } from './core/provider.js'
 import type { VideoStatus } from './core/status.js'
 
 /** The shape of a video document stored by the plugin. */
@@ -370,3 +370,25 @@ export type CreateUploadResult = {
   /** Where and how the browser sends the file. */
   upload: DirectUpload
 }
+
+/** The latest webhook delivery and rejection a server saw for a provider. */
+export type WebhookHealth = {
+  /** The last accepted delivery; `matched` is false when it was about a video this site doesn't track. */
+  lastDelivery?: { at: string; matched: boolean }
+  /** The last refused delivery (bad signature, stale or malformed). */
+  lastRejection?: { at: string; reason: string; status: number }
+}
+
+/** Result of `webhookStatus()` / `GET /webhooks`, one entry per provider. */
+export type WebhookStatus = {
+  /** A webhook secret is set, so deliveries are verified and applied. */
+  configured: boolean
+  label: string
+  provider: string
+  /** How to register the URL and where the secret comes from. */
+  setup?: WebhookSetup
+  /** The provider can send webhooks. */
+  supported: boolean
+  /** The endpoint to register with the provider (absolute when `serverURL` is set). */
+  url: string
+} & WebhookHealth

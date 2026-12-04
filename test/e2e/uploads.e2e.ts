@@ -63,6 +63,21 @@ test.describe('Upload flows', () => {
     await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
   })
 
+  test('shows webhook setup on the videos list', async ({ page }) => {
+    test.skip(real, 'The real account may have a webhook configured')
+    await loginAdmin(page)
+    await page.goto('/admin/collections/videos')
+    const panel = page.getByTestId('video-webhook-status')
+    await expect(panel).toBeVisible({ timeout: 60_000 })
+    // The dev app sets no webhook secret: the panel says so and explains the setup.
+    const line = panel.locator('details').first()
+    await expect(line).toHaveAttribute('data-tone', 'muted')
+    await expect(line).toContainText('webhook: off')
+    await line.locator('summary').click()
+    await expect(line.getByTestId('video-webhook-url')).toHaveText(/\/api\/videos\/webhook\/(cloudflare|mux|bunny)$/)
+    await expect(line.locator('ol li').first()).toBeVisible()
+  })
+
   test('uploads a new video from a videoField and selects it', async ({ page }) => {
     await loginAdmin(page)
     await page.goto('/admin/collections/posts/create')

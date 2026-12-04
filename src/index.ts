@@ -28,6 +28,7 @@ export type {
   VideoProvider,
   WebhookEvent,
   WebhookResult,
+  WebhookSetup,
 } from './core/provider.js'
 export { ProviderRegistry, validateProvider } from './core/registry.js'
 export { isVideoStatus, VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
@@ -64,4 +65,6 @@ export type {
   VideoPluginOptions,
   VideoStatusChangeArgs,
   VideoUploadCheck,
+  WebhookHealth,
+  WebhookStatus,
 } from './types.js'

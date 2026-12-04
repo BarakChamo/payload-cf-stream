@@ -1,7 +1,7 @@
 'use client'
 
 import type { CaptionTrack, Downloads, DownloadType } from '../core/provider.js'
-import type { CreateUploadResult, VideoDoc, VideoPlayback } from '../types.js'
+import type { CreateUploadResult, VideoDoc, VideoPlayback, WebhookStatus } from '../types.js'
 
 /** Error from the plugin's REST endpoints, with the HTTP status. */
 export class VideoApiError extends Error {
@@ -55,6 +55,7 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
       call<{ doc: VideoDoc }>('/import', { body: JSON.stringify({ provider, title, url }), method: 'POST' }),
     playback: (id: number | string) => call<VideoPlayback>(`/${id}/playback`),
     sync: (id: number | string) => call<{ doc: VideoDoc }>(`/${id}/sync`, { method: 'POST' }),
+    webhookStatus: () => call<{ providers: WebhookStatus[] }>('/webhooks/status'),
     uploadCaption: (id: number | string, language: string, file: File) => {
       const form = new FormData()
       form.append('file', file, file.name)

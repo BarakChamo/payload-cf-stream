@@ -9,6 +9,7 @@ import type {
   ProviderCapabilities,
   ProviderRef,
   ProviderWebhook,
+  WebhookSetup,
   ServerUploadInput,
   StoredAsset,
   UploadInput,
@@ -61,6 +62,17 @@ export class CloudflareStreamProvider implements VideoProvider {
   readonly maxTokenTtlSeconds = MAX_TOKEN_TTL_SECONDS
   readonly options: ResolvedCloudflareStreamOptions
   readonly webhook?: ProviderWebhook
+  readonly webhookSetup: WebhookSetup = {
+    apiRegistration: true,
+    secret: 'CLOUDFLARE_STREAM_WEBHOOK_SECRET (`webhook.secret`)',
+    secretLocation: 'the `secret` Cloudflare returned when the webhook URL was registered; registering again issues a new one',
+    steps: [
+      'Register the URL through the API: `npx payload-video-streaming webhooks --url <your site> --register cloudflare`. It prints the secret.',
+      'Or call `PUT /accounts/<account id>/stream/webhook` with `{ "notificationUrl": "{url}" }` and keep the returned `result.secret`.',
+      'Each Cloudflare account has one webhook URL: registering replaces the previous one.',
+      'Set the secret as CLOUDFLARE_STREAM_WEBHOOK_SECRET (or `webhook.secret`).',
+    ],
+  }
   private customerCode?: string
 
   constructor(options: CloudflareStreamOptions) {
