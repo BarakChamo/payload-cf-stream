@@ -89,6 +89,8 @@ The admin components are exported from `payload-video-streaming/client`:
 - **Webhooks:** `WebhookStatusPanel`.
 - **Lower level:** `ChunkedUpload` and the `VideoApiError` class.
 
+Their text is translated with Payload's `useTranslation`, under the `payload-video-streaming` namespace. Outside the admin (without Payload's translation context) they show English. The English strings are exported from the package root as `translations`, with the `VideoTranslations` and `VideoTranslationKey` types. See [Translations](./i18n.md).
+
 ### Admin styling
 
 The admin components use Payload's own `Button`, `Pill`, `CopyToClipboard` and `ShimmerEffect`, so they look like the rest of the admin.

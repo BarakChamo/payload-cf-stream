@@ -4,6 +4,12 @@
 
 Fixes from a review against the Payload, Mux, Bunny and Cloudflare docs.
 
+### Admin UI translations
+
+- **The admin UI can be translated.** Every label, description, button and notice the plugin adds to the admin uses Payload's i18n, under the `payload-video-streaming` namespace. The plugin ships English, exported as `translations` from the package root. Your config's `i18n.translations` win over the plugin's, so you can change single strings or add languages. See [Translations](./docs/i18n.md).
+- The English text is unchanged.
+- `collection.adminGroup` also takes labels per language (`{ en: 'Media', de: 'Medien' }`).
+
 ### Package
 
 - The published package no longer includes source maps, which were over half its size and pointed at sources that aren't published. It's now about 0.9 MB unpacked.

@@ -4,7 +4,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { PluginApi } from './api.js'
 
+import { stateText } from './format.js'
 import { Notice, PvsButton, StatusPill } from './ui.js'
+import { useT } from './useT.js'
 
 type Caption = { generated?: boolean | null; label?: null | string; language: string; status?: null | string }
 
@@ -17,6 +19,7 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
   canGenerate = true,
   canUpload = true,
 }) => {
+  const t = useT()
   const [captions, setCaptions] = useState<Caption[] | null>(null)
   const [language, setLanguage] = useState('en')
   const [busy, setBusy] = useState(false)
@@ -47,8 +50,8 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
     if (!captions?.some((c) => c.status === 'processing')) {
       return
     }
-    const t = setTimeout(() => void load(), 3000)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => void load(), 3000)
+    return () => clearTimeout(timer)
   }, [captions, load])
 
   const run = async (fn: () => Promise<{ captions: unknown[] }>) => {
@@ -68,25 +71,25 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
 
   return (
     <section className="pvs-section" data-testid="video-captions">
-      <h4 className="pvs-subtitle">Captions</h4>
+      <h4 className="pvs-subtitle">{t('payload-video-streaming:captions')}</h4>
       {captions === null ? (
-        <span className="pvs-muted">Loading…</span>
+        <span className="pvs-muted">{t('payload-video-streaming:loading')}</span>
       ) : captions.length === 0 ? (
-        <span className="pvs-muted">No captions yet.</span>
+        <span className="pvs-muted">{t('payload-video-streaming:captionsEmpty')}</span>
       ) : (
         <ul className="pvs-list">
           {captions.map((c) => (
             <li className="pvs-list__item" key={c.language}>
               <span style={{ minWidth: 0 }}>
                 <code>{c.language}</code> {c.label && c.label !== c.language ? c.label : ''}
-                {c.generated ? ' (AI)' : ''}
+                {c.generated ? ` ${t('payload-video-streaming:captionGenerated')}` : ''}
               </span>
               <span>
-                <StatusPill status={c.status === 'processing' ? 'queued' : (c.status ?? 'ready')}>{c.status ?? 'ready'}</StatusPill>
+                <StatusPill status={c.status === 'processing' ? 'queued' : (c.status ?? 'ready')}>{stateText(t, c.status ?? 'ready')}</StatusPill>
               </span>
               <span className="pvs-actions pvs-actions--end">
                 <PvsButton disabled={busy} onClick={() => void run(() => api.deleteCaption(id, c.language))}>
-                  Delete
+                  {t('payload-video-streaming:delete')}
                 </PvsButton>
               </span>
             </li>
@@ -95,7 +98,7 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
       )}
       <div className="pvs-actions">
         <input
-          aria-label="Caption language (BCP 47)"
+          aria-label={t('payload-video-streaming:captionLanguage')}
           className="pvs-input"
           data-testid="video-caption-language"
           onChange={(e) => setLanguage(e.target.value.trim())}
@@ -105,12 +108,12 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
         />
         {canUpload && (
           <PvsButton disabled={busy || !validLanguage} onClick={() => fileRef.current?.click()} testId="video-caption-upload">
-            Upload .vtt
+            {t('payload-video-streaming:captionsUpload')}
           </PvsButton>
         )}
         {canGenerate && (
           <PvsButton disabled={busy || !validLanguage} onClick={() => void run(() => api.generateCaption(id, language))}>
-            Generate with AI
+            {t('payload-video-streaming:captionsGenerate')}
           </PvsButton>
         )}
         <input
@@ -128,7 +131,7 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
           type="file"
         />
       </div>
-      {!validLanguage && <Notice tone="warning">Use a language tag like “en” or “pt-BR”.</Notice>}
+      {!validLanguage && <Notice tone="warning">{t('payload-video-streaming:captionLanguageInvalid')}</Notice>}
       {error && <Notice tone="danger">{error}</Notice>}
     </section>
   )
