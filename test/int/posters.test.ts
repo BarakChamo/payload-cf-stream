@@ -109,7 +109,7 @@ describe('poster fields', () => {
 
 describe('storyboards', () => {
   it('exposes the provider storyboard, a generated one, or none', async () => {
-    const { doc } = await createVideoDoc(ctx, { duration: 10 })
+    const { doc } = await createVideoDoc(ctx, { duration: 10, height: 720, width: 1280 })
     const { urls } = await playbackOf(doc.id)
     if (caps.storyboard === false) {
       expect(urls!.storyboard).toBeUndefined()
@@ -127,7 +127,14 @@ describe('storyboards', () => {
     expect(res.headers.get('content-type')).toMatch(/text\/vtt/)
     const cues = parseStoryboardVtt(await res.text())
     expect(cues).toHaveLength(5)
-    expect(new URL(cues[0]!.url).searchParams.get('time')).toBe('1s')
+    if (ctx.providerId === 'bunny') {
+      // Tiles of Bunny's seek sprites: one frame every 2 s, 300 px wide, 6 per row.
+      expect(new URL(cues[0]!.url).pathname).toMatch(new RegExp(`/${doc.assetId}/seek/_0\\.jpg$`))
+      expect(cues.map((c) => c.xywh)).toEqual([0, 1, 2, 3, 4].map((i) => ({ h: 168, w: 300, x: i * 300, y: 0 })))
+      expect((await fetch(cues[0]!.url)).status).toBe(200)
+    } else {
+      expect(new URL(cues[0]!.url).searchParams.get('time')).toBe('1s')
+    }
 
     const tampered = new URL(url)
     tampered.searchParams.set('sig', 'x'.repeat(43))

@@ -4,6 +4,7 @@
 import * as tus from 'tus-js-client'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { parseStoryboardVtt } from '../../../src/core/storyboard.js'
 import { bunnyStream, type BunnyStreamProvider } from '../../../src/providers/bunny/provider.js'
 import { FakeBunnyStream } from '../../../src/testing/bunny.js'
 
@@ -101,6 +102,66 @@ describe('playback', () => {
     expect(await signing.playback(stored, { allowNetwork: false, expiresIn: 60, sign: false })).toEqual({ signed: false, urls: null })
     // Docs mirror the library: every video is signed.
     expect((await signing.getAsset({ assetId }))!.signedPlayback).toBe(true)
+  })
+
+  it('lets players add query parameters to signed URLs (token_ignore_params), unless turned off', async () => {
+    const { assetId } = fake.addAsset()
+    const stored = { assetId, signedPlayback: false }
+    const opts = { allowNetwork: false, expiresIn: 120, sign: true }
+    const withParams = (url: string) => `${url}${url.includes('?') ? '&' : '?'}CMCD=${encodeURIComponent('bl=21300,sid="x"')}&_=1`
+
+    const lenient = await bunnyStream({ ...fake.providerOptions, ...fake.localSigningOptions() }).playback(stored, opts)
+    expect(lenient.urls!.hls).toContain('&token_ignore_params=true&')
+    expect(new URL(lenient.urls!.thumbnail).searchParams.get('token_ignore_params')).toBe('true')
+    // hls.js with CMCD on: the playlist and the requests relative to it carry extra parameters.
+    expect((await fetch(withParams(lenient.urls!.hls))).status).toBe(200)
+    expect((await fetch(withParams(new URL('video.m3u8', lenient.urls!.hls).toString()))).status).toBe(200)
+    expect((await fetch(withParams(lenient.urls!.thumbnail))).status).toBe(200)
+
+    const strict = await bunnyStream({ ...fake.providerOptions, ...fake.localSigningOptions(), playback: { ignoreTokenParams: false } }).playback(stored, opts)
+    expect(strict.urls!.hls).not.toContain('token_ignore_params')
+    expect((await fetch(strict.urls!.hls)).status).toBe(200)
+    expect((await fetch(withParams(strict.urls!.hls))).status).toBe(403)
+    expect((await fetch(withParams(strict.urls!.thumbnail))).status).toBe(403)
+  })
+
+  it('writes seek previews over the seek sprites, signed like the thumbnail', async () => {
+    const signing = bunnyStream({ ...fake.providerOptions, ...fake.localSigningOptions() })
+    const { assetId } = fake.addAsset()
+    const asset = (await signing.getAsset({ assetId }))!
+    const stored = { assetId, duration: 80, providerData: asset.providerData, signedPlayback: true }
+    const { urls } = await signing.playback(stored, { allowNetwork: false, expiresIn: 120, sign: true })
+    const cues = parseStoryboardVtt(signing.storyboardVtt(stored, urls!.thumbnail)!)
+    expect(cues).toHaveLength(40)
+    expect(new URL(cues[0]!.url).pathname).toBe(`/cdn/${assetId}/seek/_0.jpg`)
+    expect(new URL(cues[39]!.url).pathname).toBe(`/cdn/${assetId}/seek/_1.jpg`)
+    expect(new URL(cues[0]!.url).searchParams.get('token')).toBe(new URL(urls!.thumbnail).searchParams.get('token'))
+    expect((await fetch(cues[0]!.url)).status).toBe(200)
+    expect((await fetch(cues[39]!.url)).status).toBe(200)
+    expect((await fetch(`${fake.cdnBaseUrl}/${assetId}/seek/_0.jpg`)).status).toBe(403)
+    expect(signing.storyboardVtt({ assetId, signedPlayback: true }, urls!.thumbnail)).toBeNull()
+  })
+
+  it('lays the seek-preview cues out like the real sprites (measured on a live library)', () => {
+    const vtt = (duration: number, width?: number, height?: number) =>
+      parseStoryboardVtt(provider.storyboardVtt({ assetId: 'g', duration, height, signedPlayback: false, width }, 'https://cdn.test/g/thumbnail.jpg?v=1')!)
+    // 150 s at 1280×720: 75 frames (Bunny's thumbnailCount), 2 s apart, over 3 sheets of 1800×1008.
+    const wide = vtt(150, 1280, 720)
+    expect(wide).toHaveLength(75)
+    expect(wide[0]).toEqual({ end: 2, start: 0, url: 'https://cdn.test/g/seek/_0.jpg?v=1', xywh: { h: 168, w: 300, x: 0, y: 0 } })
+    expect(wide[7]).toMatchObject({ end: 16, start: 14, xywh: { h: 168, w: 300, x: 300, y: 168 } })
+    expect(wide[35]).toMatchObject({ start: 70, url: 'https://cdn.test/g/seek/_0.jpg?v=1', xywh: { x: 1500, y: 840 } })
+    expect(wide[36]).toMatchObject({ start: 72, url: 'https://cdn.test/g/seek/_1.jpg?v=1', xywh: { x: 0, y: 0 } })
+    expect(wide[74]).toMatchObject({ end: 150, start: 148, url: 'https://cdn.test/g/seek/_2.jpg?v=1', xywh: { x: 600, y: 0 } })
+    // Under 10 s: a frame every second. 4:3 tiles are 225 px high; portrait ones 533 (rounded down).
+    const short = vtt(6, 640, 480)
+    expect(short.map((c) => [c.start, c.xywh!.x, c.xywh!.h])).toEqual([0, 1, 2, 3, 4, 5].map((s) => [s, s * 300, 225]))
+    const portrait = vtt(25, 360, 640)
+    expect(portrait).toHaveLength(13)
+    expect(portrait[12]).toMatchObject({ end: 25, start: 24, xywh: { h: 533, x: 0, y: 1066 } })
+    // Unknown dimensions: 16:9. No duration: no track.
+    expect(vtt(4)[0]!.xywh!.h).toBe(168)
+    expect(provider.storyboardVtt({ assetId: 'g', signedPlayback: false }, 'https://cdn.test/g/thumbnail.jpg')).toBeNull()
   })
 
   it('adds the MP4 fallback when the video has one', async () => {

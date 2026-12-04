@@ -93,11 +93,13 @@ export type StoredAsset = {
   assetId: string
   downloads?: null | { audio?: null | string; mp4?: null | string }
   duration?: null | number
+  height?: null | number
   playbackId?: null | string
   /** The editor's poster. Absent: the provider's default (or `thumbnailTime`). */
   poster?: null | StoredPoster
   providerData?: null | Record<string, unknown>
   signedPlayback: boolean
+  width?: null | number
 }
 
 /** Settings shared by every way of creating an asset. */
@@ -308,7 +310,7 @@ export type ProviderCapabilities = {
   animatedPoster?: 'clip' | 'preview' | false
   /**
    * Seek-preview thumbnails (`urls.storyboard`). `native`: the provider publishes them. `generated`:
-   * the plugin writes the WebVTT track from frame thumbnails (`frameUrl()`). Default: none.
+   * the plugin serves a WebVTT track of `frameUrl()` frames, or `storyboardVtt()`'s. Default: none.
    */
   storyboard?: 'generated' | 'native' | false
   /** Protocols `createDirectUpload` may return. */
@@ -392,6 +394,8 @@ export interface VideoProvider {
    * generated storyboards and the admin's timeline. Present when frames can be addressed by time.
    */
   frameUrl?(thumbnailUrl: string, seconds: number, size?: { height?: number; width?: number }): string
+  /** The generated storyboard's WebVTT (e.g. over sprites), given the signed playback `thumbnail`. */
+  storyboardVtt?(asset: StoredAsset, thumbnailUrl: string): null | string
   /** Generated thumbnails editors can choose as the poster (`posterFrame: 'choices'`), in order. */
   posterChoices?(asset: StoredAsset): string[]
   /** Uploads a file from the server. Present when `capabilities.serverUpload`. */

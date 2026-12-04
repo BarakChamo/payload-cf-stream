@@ -39,6 +39,8 @@ export type BunnyStreamOptions = {
   playback?: {
     /** Default iframe player options. `autoplay` defaults to false (Bunny's player autoplays otherwise). */
     iframe?: BunnyIframeOptions
+    /** Sign `token_ignore_params=true`, so players may add query parameters (CMCD…). Default true. */
+    ignoreTokenParams?: boolean
     /** Lock signed CDN URLs to these countries (comma-separated ISO codes). */
     tokenCountries?: string
   }
@@ -85,7 +87,7 @@ export type ResolvedBunnyStreamOptions = {
   id: string
   label: string
   libraryId: string
-  playback: { iframe: BunnyIframeOptions; tokenCountries?: string }
+  playback: { iframe: BunnyIframeOptions; ignoreTokenParams: boolean; tokenCountries?: string }
   upload: { tusChunkSize?: number; tusEndpoint: string; tusSignatureTtlSeconds: number }
   webhook: { secret?: string; toleranceSeconds: number }
 }
@@ -162,7 +164,11 @@ export const resolveBunnyOptions = (options: BunnyStreamOptions): ResolvedBunnyS
     id: options.id ?? 'bunny',
     label: options.label ?? 'Bunny Stream',
     libraryId,
-    playback: { iframe: { autoplay: false, ...options.playback?.iframe }, tokenCountries: options.playback?.tokenCountries || undefined },
+    playback: {
+      iframe: { autoplay: false, ...options.playback?.iframe },
+      ignoreTokenParams: options.playback?.ignoreTokenParams ?? true,
+      tokenCountries: options.playback?.tokenCountries || undefined,
+    },
     upload: {
       tusChunkSize: chunk,
       tusEndpoint: options.upload?.tusEndpoint || `${urls.apiBaseUrl}/tusupload`,

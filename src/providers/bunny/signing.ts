@@ -62,6 +62,10 @@ export type CdnTokenOptions = {
   countriesBlocked?: string
   /** Unix time (seconds) when the token expires. */
   expires: number
+  /** Signs `token_ignore_params=true`: the CDN then ignores other query parameters. */
+  ignoreParams?: boolean
+  /** The URL's other query parameters, signed unless `ignoreParams`. */
+  query?: Iterable<[string, string]>
   /** Signs a directory: every file whose path starts with this (e.g. `/{guid}/`) is covered. */
   tokenPath?: string
   /** Lock the token to this IP (IPv6 is locked to its /64). */
@@ -74,6 +78,9 @@ export const cdnToken = (key: string, path: string, options: CdnTokenOptions): {
     throw new Error('A CDN token authentication key is required')
   }
   const params: Record<string, string> = {}
+  if (options.ignoreParams) {
+    params.token_ignore_params = 'true'
+  }
   if (options.countriesAllowed) {
     params.token_countries = options.countriesAllowed
   }
@@ -84,8 +91,10 @@ export const cdnToken = (key: string, path: string, options: CdnTokenOptions): {
     params.token_path = options.tokenPath
   }
   // Sorted by code point (the reference implementations agree on this for these keys).
-  const sorted = Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-  const signingData = sorted.map(([k, v]) => `${k}=${v}`).join('&')
+  const byKey = ([a]: [string, string], [b]: [string, string]) => (a < b ? -1 : a > b ? 1 : 0)
+  const sorted = Object.entries(params).sort(byKey)
+  const signed = options.ignoreParams ? sorted : [...sorted, ...(options.query ?? [])].sort(byKey)
+  const signingData = signed.map(([k, v]) => `${k}=${v}`).join('&')
   const ip = options.userIp ? ipToTokenBytes(options.userIp) : Buffer.alloc(0)
   const digest = createHmac('sha256', key)
     .update(options.tokenPath || path)
@@ -107,7 +116,7 @@ export const signCdnUrl = (url: string, key: string, options: { directory?: bool
   if (options.directory && parsed.search) {
     throw new Error('Directory tokens do not support query parameters')
   }
-  const { params, token } = cdnToken(key, parsed.pathname, options)
+  const { params, token } = cdnToken(key, parsed.pathname, { ...options, query: parsed.searchParams })
   const tail = params.map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('')
   const base = `${parsed.protocol}//${parsed.host}`
   if (options.directory) {
@@ -128,7 +137,7 @@ export const parseDirectoryToken = (pathname: string): { params: URLSearchParams
 
 /**
  * Verifies an advanced CDN token, as the CDN does (used by the fake; handy for your own tests).
- * `params` are the request's token parameters (query string or directory segment).
+ * `params`: the request's token parameters (directory segment) and query string.
  */
 export const verifyCdnToken = (
   key: string,
@@ -152,6 +161,8 @@ export const verifyCdnToken = (
     countriesAllowed: params.get('token_countries') ?? undefined,
     countriesBlocked: params.get('token_countries_blocked') ?? undefined,
     expires,
+    ignoreParams: params.get('token_ignore_params') === 'true',
+    query: [...params].filter(([k]) => !/^(token|bcdn_token|expires)$|^token_/.test(k)),
     tokenPath,
     userIp: token.startsWith('HS256-1-') ? userIp : undefined,
   }).token

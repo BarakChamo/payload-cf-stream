@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -98,6 +98,42 @@ describe('CDN advanced token authentication', () => {
     tampered.set('token_path', '/cdn/')
     expect(verifyCdnToken(KEY, url.pathname, tampered, { now })).toEqual({ ok: false, reason: 'invalid' })
     expect(verifyCdnToken(KEY, url.pathname, new URLSearchParams(), { now })).toEqual({ ok: false, reason: 'missing' })
+  })
+
+  it('signs token_ignore_params=true in place of the query parameters (Bunny advanced token spec)', () => {
+    // token = HS256-Base64URL(HMAC-SHA256(key, signature_path + expires + signing_data)), where signing_data
+    // holds only the `token_*` parameters when token_ignore_params=true.
+    const expected = createHmac('sha256', KEY).update('/3a1c/').update('1700000000').update('token_ignore_params=true&token_path=/3a1c/').digest('base64url')
+    const hls = signCdnUrl('https://vz-abc.b-cdn.net/3a1c/playlist.m3u8', KEY, { directory: true, expires: 1700000000, ignoreParams: true, tokenPath: '/3a1c/' })
+    expect(hls).toBe(`https://vz-abc.b-cdn.net/bcdn_token=HS256-${expected}&token_ignore_params=true&token_path=%2F3a1c%2F&expires=1700000000/3a1c/playlist.m3u8`)
+    // A file URL's own parameters stay on the URL but out of the signature.
+    const file = new URL(signCdnUrl('https://h/3a1c/a.jpg?width=10', KEY, { expires: 1700000000, ignoreParams: true, tokenPath: '/3a1c/' }))
+    expect(file.searchParams.get('width')).toBe('10')
+    expect(file.searchParams.get('token')).toBe(`HS256-${expected}`)
+  })
+
+  it('verifies extra query parameters only when the token does not ignore them', () => {
+    const now = 1_700_000_000
+    const check = (url: string) => {
+      const parsed = new URL(url)
+      const directory = parseDirectoryToken(parsed.pathname)
+      const params = new URLSearchParams([...(directory?.params ?? []), ...parsed.searchParams])
+      return verifyCdnToken(KEY, directory?.path ?? parsed.pathname, params, { now }).ok
+    }
+    const options = { directory: true, expires: now + 60, tokenPath: '/cdn/guid/' }
+    const lenient = signCdnUrl('https://h/cdn/guid/playlist.m3u8', KEY, { ...options, ignoreParams: true })
+    const strict = signCdnUrl('https://h/cdn/guid/playlist.m3u8', KEY, options)
+    expect(check(`${lenient}?CMCD=sid%3D1&_HLS_msn=4`)).toBe(true)
+    expect(check(new URL('seg1.m4s?CMCD=x', lenient).toString())).toBe(true)
+    expect(check(strict)).toBe(true)
+    expect(check(`${strict}?CMCD=sid%3D1`)).toBe(false)
+    // Signed query parameters must be sent unchanged.
+    const file = signCdnUrl('https://h/cdn/guid/a.jpg?width=10', KEY, { expires: now + 60 })
+    expect(check(file)).toBe(true)
+    expect(check(file.replace('width=10', 'width=20'))).toBe(false)
+    expect(check(`${file}&extra=1`)).toBe(false)
+    // Removing token_ignore_params from a lenient token breaks it.
+    expect(check(lenient.replace('&token_ignore_params=true', ''))).toBe(false)
   })
 
   it('parses the path form so playlist-relative requests inherit the token', () => {

@@ -119,7 +119,7 @@ The admin shows only what a video's provider can do, and endpoints for anything 
 | Signed playback (optional, off by default; one setting per provider) | signing key optional | signing key required | match the library's token authentication |
 | Per-video allowed origins | ✓ | — | — |
 | Poster | any frame, GIF clip, image | any frame, WebP clip, image | 1 of 5 thumbnails, preview, image |
-| Seek previews (storyboard) | ✓ (generated) | ✓ | — |
+| Seek previews (storyboard) | ✓ (generated) | ✓ | ✓ (generated) |
 | Captions | upload, AI (12 languages) | upload, AI (22 languages + auto) | upload, AI transcription |
 | Downloads | MP4 and audio, per video | MP4 and audio, per video | MP4, library-wide |
 | HLS / DASH | ✓ / ✓ | ✓ / — | ✓ / — |

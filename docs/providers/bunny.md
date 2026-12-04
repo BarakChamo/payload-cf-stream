@@ -72,6 +72,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | `collectionId` | none | New uploads, imports and `adoptExisting()` use this Bunny collection |
 | `playback.iframe` | `{ autoplay: false }` | Bunny player options: `autoplay`, `muted`, `loop`, `preload`, `playsinline`, `captions`, `startTime`, `responsive` |
 | `playback.tokenCountries` | none | Restrict signed CDN URLs to these countries (`US,CA`) |
+| `playback.ignoreTokenParams` | `true` | Sign CDN URLs with `token_ignore_params=true`, so query parameters that players add (CMCD, analytics, cache busting) don't make Bunny answer 403. See [Signed playback](#signed-playback-is-library-wide) |
 | `upload.tusSignatureTtlSeconds` | `86400` | How long a browser's upload signature is valid. Bunny requires at least an hour |
 | `upload.tusChunkSize` | none | Send the file in chunks of this many bytes |
 | `apiBaseUrl`, `embedBaseUrl`, `upload.tusEndpoint` | Bunny's | For tests and proxies |
@@ -92,7 +93,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | Poster frame | one of 5 | Editors choose one of Bunny's generated thumbnails (`thumbnail_1.jpg` … `thumbnail_5.jpg`). Bunny copies it to a new, uniquely named file (`thumbnail_<hash>.jpg`, so CDN caches never serve a stale poster), and playback follows it. A frame time (`upload.thumbnailTime`) applies only when a video is created |
 | Animated poster | Bunny's own | `preview.webp`, made by Bunny; its range can't be chosen |
 | Image poster | yes | Set as the video's thumbnail. Bunny downloads the image, so it must be at a public URL. Private or local URLs (e.g. in development) keep Bunny's previous thumbnail, and a warning is logged; the plugin's own URLs still use the image |
-| Seek previews | no | Bunny makes seek sprites for its own player, in an undocumented layout, so there's no storyboard track for other players |
+| Seek previews | generated | A WebVTT track the plugin writes over Bunny's seek sprites (`seek/_0.jpg`, `seek/_1.jpg`…), served at a signed URL like Cloudflare's. See [Seek previews](#seek-previews) |
 | Signed playback | optional, per library | Bunny's embed and CDN token authentication, off unless you turn it on; `signedPlayback` (`BUNNY_STREAM_SIGNED_PLAYBACK`) matches it, on by default when a token key is set. See below. The admin shows it read-only |
 | Allowed origins | per library | Use the library's allowed referrers in Bunny. The per-video field is hidden |
 | Captions upload | yes | WebVTT (or SRT), sent base64-encoded |
@@ -107,6 +108,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 Bunny has no per-video "private" switch. Token authentication is turned on for a whole library (embed view tokens) and its pull zone (CDN tokens). So in this plugin:
 
 - **Whether URLs are signed follows your configuration**, not the document. With `embedTokenKey` the iframe URL gets `?token=&expires=` (hex SHA256 of key + video id + expiry). With `cdnTokenKey` every CDN URL gets an `HS256-…` token scoped to the video's directory (`token_path=/{guid}/`). HLS uses the path form (`/bcdn_token=…&expires=…&token_path=…/{guid}/playlist.m3u8`), so the player's requests for renditions and segments carry the token too.
+- **Players may add query parameters.** hls.js (with CMCD), Video.js, Vidstack and analytics or cache-busting code can append their own parameters to playlist, segment and image requests. Bunny checks every query parameter against the token unless it was signed with `token_ignore_params=true`, so the plugin signs that by default (`playback.ignoreTokenParams`). It applies to every CDN URL of the video, because they share one token, which is still scoped to the video's directory and expiry. Set it to `false` to have the CDN reject any parameter you didn't sign.
 - **`signedPlayback` matches the library.** Like every provider, Bunny has one signing setting for all its videos: `bunnyStream({ signedPlayback })`, on by default when a token key is set. Turning it on without a key fails at startup.
 - **The document's `signedPlayback` field mirrors it**, and editors can't change it. The admin explains this next to the player.
 - **Readers without playback access get no URLs** when the library signs (`access.playback`), just as with per-video signing elsewhere.
@@ -114,6 +116,14 @@ Bunny has no per-video "private" switch. Token authentication is turned on for a
 - **Turning token authentication on in Bunny without setting the keys** breaks playback for every video. Set the keys first, deploy, then switch it on in Bunny. To turn it off, do it the other way round.
 
 Signing happens on your server only. The frontend receives ready-to-use URLs and never sees a key.
+
+## Seek previews
+
+Bunny makes seek sprites for its own player's timeline: `https://{cdn}/{guid}/seek/_0.jpg`, `_1.jpg`… The plugin turns them into a standard WebVTT thumbnails track, so any player can show them (see [Seek previews](../rendering.md#seek-previews-storyboards)). `playback.urls.storyboard` points at that track, served by the plugin at a signed, expiring URL (`/api/videos/storyboard/{id}.vtt`) like Cloudflare's.
+
+- **Layout** (as documented by Bunny and measured on a real library): sheets 1800 px wide of 6×6 tiles; tiles are 300 px wide and as high as the video's aspect ratio gives, rounded down (168 px for 16:9, 225 for 4:3, 533 for 9:16). Frame *k* shows the video at *k* × 2 s (*k* × 1 s for videos under 10 s), so sheet *n* covers 72 s. The number of frames is the video's `thumbnailCount`. A sheet is always six rows high, even when it holds fewer frames.
+- **Signed playback:** the sprites sit in the video's directory, so the tiles carry the same directory token as the thumbnail.
+- The track uses the video's stored width and height (16:9 when they're unknown) and duration, so it's available once the video is ready.
 
 ## Webhooks
 
@@ -181,6 +191,7 @@ The live suite (`test/live/bunny.test.ts`, 7 tests) passed against a real librar
 - `dateUploaded` comes without a time zone (`2026-12-03T14:14:59.718`) and is UTC.
 - The encoding queue and "Block direct URL file access" behaviour described under [Limits](#limits-and-behaviour-to-know).
 - Posters (2026-12-04, `test/live/posters.test.ts`): choosing a generated thumbnail (Bunny copies it to `thumbnail_<hash>.jpg` with the same image), setting a public image as the thumbnail, and `preview.webp`/`preview.gif`.
+- Seek sprites (2026-12-04, by hand): for 150 s 1280×720, 6 s 640×480 and 25 s 360×640 videos, the sheets measured 1800×1008 (×3), 1800×1350 and 1800×3198; frame *k* showed second 2*k* (*k* under 10 s); the frame count equalled `thumbnailCount`; every tile of the generated track fell inside its sheet. The CDN needs a `Referer` with "Block direct URL file access" on, as for other files.
 - Webhooks (2026-12-04, `test/live/webhook-delivery-bunny.test.ts`): with the library's Webhook URL set, notifications signed with the **Read-Only API key** (`X-BunnyStream-Signature`, `v1`, `hmac-sha256`) verified, and moved a tus upload to `ready` alone.
 
 Still unverified (the test library has no token authentication configured):
@@ -189,6 +200,7 @@ Still unverified (the test library has no token authentication configured):
 |---|---|---|
 | Webhook signing key after a reset | Verified: the Read-Only API key signs webhooks. A `resetWebhookSigningSecret` endpoint suggests a separate secret may replace it; `webhook.secret` takes either | Signs with whatever `webhookOptions(secret)` set, by default its read-only key |
 | CDN token for Stream pull zones | Bunny's advanced (`HS256-`) token with `token_path`, checked against vectors from Bunny's reference implementation | Verifies tokens with the same algorithm |
+| `token_ignore_params` | Signed with the `token_*` parameters only, per Bunny's advanced token spec and reference code | Checks other query parameters only when the token doesn't ignore them |
 | Embed view token | Hex SHA256 of key + video id + expiry, as `?token=&expires=` | Verifies it the same way |
 | Replacing a file with a second `PUT` | Not relied on: replace uploads a new video | Rejects a second `PUT` with 400 |
 | Moving the poster after creation | Not possible (only `thumbnail_1..5.jpg` or an image URL) | Accepts `thumbnailUrl=thumbnail_N.jpg` |
