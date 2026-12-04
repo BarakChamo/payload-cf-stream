@@ -4,6 +4,10 @@
 
 Fixes from a review against the Payload, Mux, Bunny and Cloudflare docs.
 
+### Package
+
+- The published package no longer includes source maps, which were over half its size and pointed at sources that aren't published. It's now about 0.9 MB unpacked.
+
 ### Fixed
 
 - **Webhooks:** a delivery that failed (e.g. a provider or database error) is no longer dropped as a duplicate when the provider retries it.
