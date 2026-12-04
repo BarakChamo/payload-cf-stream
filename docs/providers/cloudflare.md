@@ -93,6 +93,7 @@ Behaviour the docs leave open, checked against a real account on 2026-12-04:
 - **`meta` on a pending tus upload** can be set with an update before any bytes arrive.
 - **A server upload's file name replaces `meta.name`.** The plugin names the file after the video's title, so Cloudflare's dashboard shows the title.
 - **Analytics limits** (the `settings` node of the GraphQL API): `streamMinutesViewedAdaptiveGroups` allows a 32-day window (`maxDuration` 2764800 s) and 92 days of history (`notOlderThan` 7948800 s), measured from the current time. A query starting at the day boundary 92 days back is rejected (`cannot request data older than 13w1d`), so the plugin reads 91 days. Errors come back with HTTP 200, e.g. `not authorized for that account` (`extensions.code: "authz"`); a token Cloudflare doesn't recognise gets HTTP 400 `9106 Authentication failed`. Checked on 2026-12-04.
+- **Viewing stats end to end** (`npm run live:stats`, 2026-12-04): three ~35-second sessions of a 10-second clip played on loop in WebKit through the HLS URL showed up as 60 seconds (one sampled minute) for the video and the library, with the viewer's country, already when the first poll ran, under six minutes after playback started.
 
 ## Testing without an account
 

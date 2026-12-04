@@ -96,6 +96,10 @@ A metric the provider doesn't report is left out, never reported as `0`.
 
 Details, setup and limits are in each provider's guide: [Cloudflare](./providers/cloudflare.md#viewing-stats), [Mux](./providers/mux.md#viewing-stats), [Bunny](./providers/bunny.md#viewing-stats). These are as documented by the providers in December 2026; check their docs for changes.
 
+## How quickly numbers appear
+
+In a live check on 2026-12-04 (`npm run live:stats`: a short clip played three times on each provider), all three providers reported the plays within six minutes of playback starting, through `stats()`. Providers don't promise a delay, so allow more under load. The cache (`stats.cacheSeconds`) adds up to its own length on top; pass `refresh` to skip it.
+
 ## Custom providers
 
 Declare `capabilities.stats` (`{ metrics, historyDays, granularities, library }`) and implement `stats.video(ref, query)`, plus `stats.library(query)` when `library` is true. The core resolves the range, clamps it to `historyDays` and caches the result. `fillSeries()` and `statsBuckets()` from the package root help build a series with no gaps.

@@ -203,6 +203,7 @@ The live suite (`test/live/bunny.test.ts`) runs when `BUNNY_STREAM_LIBRARY_ID`, 
 
 The live suite (`test/live/bunny.test.ts`, 7 tests) passed against a real library on 2026-12-03, as did the admin and frontend E2E suite run against it (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=bunny npm run test:e2e`). That confirmed:
 
+- Viewing stats (2026-12-04, `npm run live:stats`): three ~35-second sessions in Bunny's embed player showed up within minutes as 3 views and 28 seconds of watch time (the player reports less than the time played), with the country and the heatmap as retention. hls.js playing the CDN playlist directly recorded no views in an earlier test.
 - tus uploads with the server-signed headers (`AuthorizationSignature`, `AuthorizationExpire`, `VideoId`, `LibraryId`), and the `creator` meta tag.
 - `POST /videos/fetch` returns the new video's `id` (the plugin uses it), and imports encode like uploads.
 - Title and meta tag updates; caption upload, listing and deletion; listing the library page by page; deleting videos.
