@@ -89,9 +89,9 @@ A metric the provider doesn't report is left out, never reported as `0`.
 | Countries | ✔ | ✔ | ✔ |
 | Retention | ✘ | ✔ (Mux's engagement heatmap) | ✔ (Bunny's heatmap) |
 | By hour | ✔ | ✔ | ✔ |
-| History | 92 days | 100 days | 1 year |
+| History | 91 days (Cloudflare keeps 92) | 100 days | 1 year |
 | Library totals | ✔ | ✔ | ✔ |
-| Extra setup | an API token with **Account Analytics: Read** | a token with **Mux Data** read access, and Mux Data in your player | none |
+| Extra setup | an API token with **Account Analytics: Read** (`analyticsToken`) | a token with **Mux Data** read access, and Mux Data in your player | none |
 | Counts any player | ✔ | only players running a Mux Data SDK | see the [Bunny guide](./providers/bunny.md) |
 
 Details, setup and limits are in each provider's guide: [Cloudflare](./providers/cloudflare.md#viewing-stats), [Mux](./providers/mux.md#viewing-stats), [Bunny](./providers/bunny.md#viewing-stats). These are as documented by the providers in December 2026; check their docs for changes.

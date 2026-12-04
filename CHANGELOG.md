@@ -5,6 +5,7 @@
 ### Added
 
 - **Viewing stats** (server API and REST; no admin UI yet). `getVideo(payload).stats(id, { range })` and `GET /:id/stats` return a video's views, watch time, unique viewers, countries and retention from its provider, in one shape for every provider, with `definitions` saying what each provider's numbers mean. `libraryStats()` and `GET /stats/library` return library totals. Results are cached for `stats.cacheSeconds` (default 15 minutes). Access: `access.stats`, by default update access to the video. Configurable with `stats` (`false` to turn off, `cacheSeconds`, `defaultRange`, `providers`) or the `VIDEO_STATS*` environment variables; in the browser, `createPluginApi().stats()` and `.libraryStats()`. Custom providers implement `capabilities.stats` and `stats.video()`. See [Viewing stats](./docs/stats.md).
+- **Cloudflare: viewing stats** from the GraphQL Analytics API: minutes delivered by Cloudflare's CDN (sampled) and countries, by day or hour, per video and library-wide, up to 91 days back (ranges over 32 days are split into several queries in one request). Needs a token with Account Analytics: Read: the `apiToken`, or a separate `analyticsToken` (`CLOUDFLARE_STREAM_ANALYTICS_TOKEN`). The fake answers `POST /client/v4/graphql` (`addMinutesViewed()`, `denyAnalytics`). See [Viewing stats](./docs/providers/cloudflare.md#viewing-stats).
 
 ### Fixed
 

@@ -17,6 +17,11 @@ export type CloudflareSigningKey = {
 export type CloudflareStreamOptions = {
   /** Cloudflare account id. */
   accountId: string
+  /**
+   * API token for viewing stats, with the Account > Account Analytics > Read permission. Default:
+   * `apiToken` (which then needs that permission too). Env: `CLOUDFLARE_STREAM_ANALYTICS_TOKEN`.
+   */
+  analyticsToken?: string
   /** Defaults to https://api.cloudflare.com/client/v4. Override for tests or proxies. */
   apiBaseUrl?: string
   /** API token with Account > Stream > Edit permission. */
@@ -85,6 +90,7 @@ export type CloudflareStreamOptions = {
 
 export type ResolvedCloudflareStreamOptions = {
   accountId: string
+  analyticsToken?: string
   apiBaseUrl?: string
   apiToken: string
   customerCode?: string
@@ -162,6 +168,7 @@ export const resolveCloudflareOptions = (options: CloudflareStreamOptions): Reso
 
   return {
     accountId: options.accountId,
+    analyticsToken: options.analyticsToken || undefined,
     apiBaseUrl: options.apiBaseUrl,
     apiToken: options.apiToken,
     customerCode: options.customerCode?.trim() || undefined,

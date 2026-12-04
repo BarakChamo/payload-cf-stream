@@ -21,6 +21,7 @@ const stripUndefined = <T extends object>(o: T): T =>
  * | --- | --- |
  * | `CLOUDFLARE_ACCOUNT_ID` | `accountId` |
  * | `CLOUDFLARE_STREAM_API_TOKEN` (or `CLOUDFLARE_API_TOKEN`) | `apiToken` |
+ * | `CLOUDFLARE_STREAM_ANALYTICS_TOKEN` | `analyticsToken` |
  * | `CLOUDFLARE_STREAM_API_BASE_URL` | `apiBaseUrl` |
  * | `CLOUDFLARE_STREAM_CUSTOMER_CODE` | `customerCode` |
  * | `CLOUDFLARE_STREAM_DELIVERY_BASE_URL` | `deliveryBaseUrl` |
@@ -50,6 +51,7 @@ export const cloudflareOptionsFromEnv = (env: Env = process.env): CloudflareStre
   })
   return stripUndefined({
     accountId: env.CLOUDFLARE_ACCOUNT_ID,
+    analyticsToken: env.CLOUDFLARE_STREAM_ANALYTICS_TOKEN || undefined,
     apiBaseUrl: env.CLOUDFLARE_STREAM_API_BASE_URL || undefined,
     apiToken: env.CLOUDFLARE_STREAM_API_TOKEN || env.CLOUDFLARE_API_TOKEN || '',
     customerCode: env.CLOUDFLARE_STREAM_CUSTOMER_CODE || undefined,
