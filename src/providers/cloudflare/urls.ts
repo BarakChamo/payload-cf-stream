@@ -142,6 +142,26 @@ export const downloadUrl = (
 export const captionsVttUrl = (customerCode: string, id: string, language: string): string =>
   `${streamBaseUrl(customerCode)}/${assertId(id)}/captions/${encodeURIComponent(language)}`
 
+/** Size and frame rate of animated posters: Cloudflare's GIFs are heavy, so keep them small. */
+export const ANIMATED_POSTER_DEFAULTS = { fps: 8, height: 270 } as const
+
+/**
+ * The frame at `seconds` from a thumbnail URL (uid or signed token): Cloudflare renders any frame by
+ * timecode, so this also works for signed videos.
+ */
+export const frameUrl = (thumbnail: string, seconds: number, size: { height?: number; width?: number } = {}): string => {
+  const url = new URL(thumbnail)
+  url.pathname = url.pathname.replace(/\/thumbnails\/[^/]*$/, '/thumbnails/thumbnail.jpg')
+  url.searchParams.set('time', `${Math.max(0, Math.round(seconds * 100) / 100)}s`)
+  if (size.height) {
+    url.searchParams.set('height', String(size.height))
+  }
+  if (size.width) {
+    url.searchParams.set('width', String(size.width))
+  }
+  return url.toString()
+}
+
 /** Builds the full set of playback URLs for a video uid (or signed token). */
 export const buildPlaybackUrls = (
   customerCode: string,

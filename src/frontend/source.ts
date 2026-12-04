@@ -25,7 +25,10 @@ export type VideoSource = {
   id?: number | string
   /** The provider's iframe player. */
   iframe: string
-  /** Poster image (the video's thumbnail). */
+  /**
+   * The poster to show before playback, as the editor chose it: a still frame, an animated clip
+   * (GIF/WebP) or their own image.
+   */
   poster: string
   /** Id of the provider that serves the video, e.g. `cloudflare`. */
   provider: string
@@ -33,6 +36,14 @@ export type VideoSource = {
   ready: boolean
   /** True when the URLs carry a signed token (private video). */
   signed: boolean
+  /**
+   * Seek-preview thumbnails as a WebVTT thumbnails track, when available: pass it to your player's
+   * thumbnails option (Vidstack `thumbnails`, Plyr `previewThumbnails.src`, Video.js plugins…), or
+   * read it with `parseStoryboardVtt` / `useStoryboard`.
+   */
+  storyboard?: string
+  /** A still frame of the video, e.g. for lists and social cards (the poster may be animated). */
+  thumbnail?: string
   title?: string
   /** The provider's hosted watch page, when it has one. */
   watch?: string
@@ -118,10 +129,12 @@ export const getVideoSource = (video: unknown): null | VideoSource => {
     ...(typeof doc.height === 'number' ? { height: doc.height } : {}),
     ...(doc.id !== undefined ? { id: doc.id } : {}),
     iframe: urls.iframe,
-    poster: urls.thumbnail,
+    poster: urls.poster ?? urls.thumbnail,
     provider: playback.provider,
     ready: Boolean(playback.readyToStream),
     signed: Boolean(playback.signed),
+    ...(urls.storyboard ? { storyboard: urls.storyboard } : {}),
+    thumbnail: urls.thumbnail,
     ...(doc.title ? { title: doc.title } : {}),
     ...(urls.watch ? { watch: urls.watch } : {}),
     ...(typeof doc.width === 'number' ? { width: doc.width } : {}),

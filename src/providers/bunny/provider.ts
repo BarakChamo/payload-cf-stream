@@ -43,11 +43,27 @@ export const BUNNY_CAPABILITIES: ProviderCapabilities = {
   signedPlayback: 'library',
   // The poster position is applied when a video is created; Bunny has no API to move it afterwards.
   thumbnailTime: false,
+  // Afterwards, editors choose one of Bunny's generated thumbnails, or an image.
+  posterFrame: 'choices',
+  // Bunny's own animated preview (preview.webp); its range can't be chosen.
+  animatedPoster: 'preview',
+  // Bunny's seek sprites have an undocumented layout, so there's no WebVTT track to point players at.
+  storyboard: false,
   uploadProtocols: ['tus'],
   webhooks: true,
 }
 
 const LIST_PAGE_SIZE = 1000
+
+/** Bunny generates five thumbnails per video (`thumbnail_1.jpg` … `thumbnail_5.jpg`). */
+export const BUNNY_POSTER_CHOICES = 5
+
+const posterChoiceFile = (choice: number): string => {
+  if (!(Number.isInteger(choice) && choice >= 1 && choice <= BUNNY_POSTER_CHOICES)) {
+    throw Object.assign(new Error(`Bunny poster choices are 1 to ${BUNNY_POSTER_CHOICES} (got ${choice})`), { status: 400 })
+  }
+  return `thumbnail_${choice}.jpg`
+}
 /** How long a requested transcription is listed as `processing` before Bunny reports the track. */
 const PENDING_CAPTION_TTL_MS = 60 * 60 * 1000
 
@@ -242,16 +258,31 @@ export class BunnyStreamProvider implements VideoProvider {
 
   /** Pushes the title and meta tags. Signing, origins and the poster are library or creation settings. */
   async updateAsset(ref: ProviderRef, patch: AssetPatch): Promise<NeutralAsset | null> {
-    if (patch.title === undefined && patch.meta === undefined) {
+    const poster = patch.poster
+    if (patch.title === undefined && patch.meta === undefined && !poster) {
       return null
     }
     const guid = requireGuid(ref)
-    const current = await this.client.getVideo(guid)
-    await this.client.updateVideo(guid, {
-      ...(patch.meta !== undefined ? { metaTags: toMetaTags(patch.meta, metaTag(current.metaTags, 'creator') ?? undefined) } : {}),
-      ...(patch.title ? { title: patch.title } : {}),
-    })
+    if (patch.title !== undefined || patch.meta !== undefined) {
+      const current = await this.client.getVideo(guid)
+      await this.client.updateVideo(guid, {
+        ...(patch.meta !== undefined ? { metaTags: toMetaTags(patch.meta, metaTag(current.metaTags, 'creator') ?? undefined) } : {}),
+        ...(patch.title ? { title: patch.title } : {}),
+      })
+    }
+    if (poster) {
+      // One of the generated thumbnails, or an image URL that Bunny fetches (it must be public).
+      await this.client.setThumbnail(guid, 'choice' in poster ? posterChoiceFile(poster.choice) : poster.imageUrl)
+    }
     return this.asset(await this.client.getVideo(guid))
+  }
+
+  posterChoices(asset: StoredAsset): string[] {
+    const { cdnBaseUrl, cdnTokenKey, playback } = this.options
+    const sign = cdnTokenKey
+      ? videoFileSigner(cdnBaseUrl, asset.assetId, { countries: playback.tokenCountries, expires: Math.floor(Date.now() / 1000) + 3600, key: cdnTokenKey })
+      : (file: string) => cdnFileUrl(cdnBaseUrl, asset.assetId, file)
+    return Array.from({ length: BUNNY_POSTER_CHOICES }, (_, i) => sign(posterChoiceFile(i + 1)))
   }
 
   async deleteAsset(ref: ProviderRef): Promise<void> {
@@ -310,6 +341,9 @@ export class BunnyStreamProvider implements VideoProvider {
       }
       token = embedTokenKey ? (new URL(iframe).searchParams.get('token') ?? undefined) : undefined
     }
+    // The chosen thumbnail is Bunny's current thumbnail; animated posters are Bunny's own preview.
+    const poster = asset.poster
+    urls = { ...urls, poster: poster?.mode === 'image' ? poster.imageUrl : poster?.mode === 'animated' ? urls.animated : urls.thumbnail }
     return signed ? { expiresAt: new Date(expires * 1000).toISOString(), signed: true, token, urls } : { signed: false, urls }
   }
 

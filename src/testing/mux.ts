@@ -557,9 +557,17 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
         this.deny(res, auth)
         return true
       }
-      if (image[2] === 'storyboard') {
+      if (image[2] === 'storyboard' && image[3] !== 'jpg') {
+        // Like Mux: one tile per second of video, from a single sprite next to the track.
+        const tokenParam = token ? `?token=${encodeURIComponent(token)}` : ''
+        const sprite = `${url.origin}${url.pathname.replace(/storyboard\.\w+$/, 'storyboard.jpg')}${tokenParam}`
+        const seconds = Math.max(1, Math.ceil(auth.asset.duration ?? 5))
+        const cues = Array.from({ length: seconds }, (_, i) => {
+          const time = (n: number) => `00:00:${String(Math.floor(n)).padStart(2, '0')}.000`
+          return `${time(i)} --> ${time(i + 1)}\n${sprite}#xywh=${(i % 5) * 160},${Math.floor(i / 5) * 90},160,90`
+        })
         res.writeHead(200, { ...CORS, 'content-type': image[3] === 'vtt' ? 'text/vtt' : 'application/json' })
-        res.end(image[3] === 'vtt' ? 'WEBVTT\n' : '{}')
+        res.end(image[3] === 'vtt' ? `WEBVTT\n\n${cues.join('\n\n')}\n` : '{}')
         return true
       }
       res.writeHead(200, { ...CORS, 'content-type': 'image/svg+xml' })

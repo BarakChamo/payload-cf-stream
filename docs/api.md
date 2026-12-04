@@ -35,6 +35,8 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 | `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured. See [Webhooks](./webhooks.md) |
 | `GET` | `/webhooks/status` | Per provider: whether webhooks are configured, the URL to register, setup steps, and the last delivery and rejection. Needs unrestricted `update` access |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
+| `GET` | `/:id/poster-choices` | The generated thumbnails editors can choose as the poster (Bunny) |
+| `GET` | `/storyboard/:id.vtt` | A generated storyboard (Cloudflare). Signed URL from `playback.urls.storyboard`; no session needed |
 | `POST` | `/:id/sync` | Re-fetch status from the provider |
 | `POST` | `/sync-pending` | Refresh every document that's still processing (needs collection `update` access). Query: `limit` |
 | `GET` | `/:id/captions` | List captions |
@@ -124,6 +126,7 @@ The Cloudflare provider has its own helpers: `videos.provider<CloudflareStreamPr
 - **Components:** `Video`, `VideoBlock`, `ClientVideo`, `VideoIframe`, `VideoFrame`, `VideoPlaceholder`.
 - **Rich text:** `videoJSXConverters`.
 - **Sources:** `useVideoSource`, `getVideoSource`, `isVideoSourceExpired`.
+- **Seek previews:** `useStoryboard`, `parseStoryboardVtt`, `storyboardCueAt`, and the `StoryboardCue` type.
 - **Uploads:** `VideoUploader`, `useVideoStatus`, `useVideoUpload`, `useUploadQueue`, `uploadVideoFile`, `createPluginApi` (see [above](#uploading-from-your-own-frontend)).
 - **Helpers:** `videoIframeSrc`, `videoAspectRatio`, `videoDocId`, `blockPlayerOptions`.
 - **Types:** `VideoSource`, `VideoPlayerOptions`, `VideoPlayerProps`, `VideoPlayerComponent`.
@@ -132,4 +135,13 @@ Each provider's iframe takes player options in its own format. The mapping is a 
 
 ## Writing a provider
 
-Providers implement the `VideoProvider` interface exported from the package root: uploads, asset reads and updates, playback URLs, and optional captions, downloads and webhooks (with `webhookSetup`, which the CLI, the admin and error messages use to explain setup), with a `capabilities` object that the core reads to gate the admin and endpoints. Cloudflare's implementation (`src/providers/cloudflare/provider.ts`) is the reference.
+Providers implement the `VideoProvider` interface exported from the package root. It covers:
+- uploads, asset reads and updates, and playback URLs;
+- optional captions, downloads and webhooks. `webhookSetup` explains webhook setup to the CLI, the admin and error messages.
+- posters and seek previews:
+  - `capabilities.posterFrame`: `time`, or `choices` with `posterChoices()`;
+  - `capabilities.animatedPoster`: `clip` or `preview`;
+  - `capabilities.storyboard`: `native`, or `generated` with `frameUrl()`;
+  - `playback()` receives the editor's poster in `asset.poster`.
+
+A `capabilities` object tells the core which admin panels and endpoints to show. Cloudflare's implementation (`src/providers/cloudflare/provider.ts`) is the reference.

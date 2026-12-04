@@ -85,7 +85,10 @@ The first five are the names Mux's own SDKs read.
 | Encoding progress | yes | Mux reports `progress` while transcoding non-standard input and while optimizing; while ingesting it's 0, so the admin shows no percentage |
 | Signed playback per video | yes | by swapping playback ids (below) |
 | Allowed origins per video | no | use a [playback restriction](https://www.mux.com/docs/guides/secure-video-playback) (`playback.playbackRestrictionId`) for the whole environment |
-| Poster time | yes | the asset's `thumbnail_time`, set once the video is ready |
+| Poster frame | yes | any frame; the asset's `thumbnail_time`, set once the video is ready |
+| Animated poster | yes | the editor's clip as animated WebP (`animated.webp?start=&end=`, up to 10 s), signed into the `g` token for private videos |
+| Image poster | yes | shown by Mux Player through its `poster` parameter |
+| Seek previews | yes | Mux's `storyboard.vtt` (sprite tiles), with a storyboard token for private videos |
 | Captions upload | yes | WebVTT, fetched by Mux from a signed URL on your server |
 | Generated captions | yes | en, es, it, pt, de, fr, auto (stable); pl, ru, nl, ca, tr, sv, uk, no, fi, sk, el, cs, hr, da, ro, bg (beta) |
 | Downloads | yes, per video | static renditions `highest.mp4` (MP4) and `audio.m4a` (audio) |
@@ -163,6 +166,7 @@ The integration was built from Mux's documentation and OpenAPI spec (read on 202
 - Signed playback: switching swaps the playback id, the old public URLs stop working, and tokens are checked per audience (a thumbnail token is rejected for HLS).
 - Static renditions are created and removed; caption tracks are added from a URL and deleted.
 - Import by URL, sync to `ready` and delete, end to end through Payload.
+- Posters and storyboards (2026-12-04, `test/live/posters.test.ts`): `animated.webp` clips by start and end, frames by `time`, `storyboard.vtt` with sprite tiles, and a `poster` parameter on the player URL.
 - Webhooks (2026-12-04, `test/live/webhook-delivery-mux.test.ts`): a webhook registered in the dashboard, verified with its signing secret (`Mux-Signature`), moved a direct upload to `ready` through `video.upload.asset_created` and `video.asset.ready` alone, about 10 seconds after the upload.
 
 Still unverified (the suite doesn't reach them):

@@ -58,9 +58,13 @@ const enc = encodeURIComponent
 
 export type MuxPlaybackUrlOptions = {
   animated?: MuxAnimatedOptions
+  /** `animated.gif` (default) or the much smaller `animated.webp`. */
+  animatedFormat?: 'gif' | 'webp'
   bases?: Partial<MuxDeliveryBaseUrls>
   /** Include `downloadMp4` (`highest.mp4`). */
   mp4?: boolean
+  /** A poster for Mux's player (`poster` parameter), e.g. an animated clip or your own image. */
+  poster?: string
   thumbnail?: MuxThumbnailOptions
   /** Signed playback: one token per audience. Image options then live in the tokens, not the URLs. */
   tokens?: MuxPlaybackTokens
@@ -79,17 +83,37 @@ export const buildMuxPlaybackUrls = (
   const playerParams = tokens
     ? { 'playback-token': tokens.video, 'storyboard-token': tokens.storyboard, 'thumbnail-token': tokens.thumbnail }
     : {}
+  const player = { ...playerParams, ...(options.poster ? { poster: options.poster } : {}) }
   return {
-    animated: withQuery(`${bases.image}/${pid}/animated.gif`, imageParams(options.animated, tokens?.gif)),
+    animated: withQuery(`${bases.image}/${pid}/animated.${options.animatedFormat ?? 'gif'}`, imageParams(options.animated, tokens?.gif)),
     ...(options.mp4 ? { downloadMp4: withQuery(`${bases.stream}/${pid}/highest.mp4`, { token: tokens?.video }) } : {}),
     hls: withQuery(`${bases.stream}/${pid}.m3u8`, { token: tokens?.video }),
-    iframe: withQuery(`${bases.player}/${pid}`, playerParams),
+    iframe: withQuery(`${bases.player}/${pid}`, player),
     storyboard: withQuery(`${bases.image}/${pid}/storyboard.vtt`, { token: tokens?.storyboard }),
     thumbnail: withQuery(`${bases.image}/${pid}/thumbnail.jpg`, imageParams(options.thumbnail, tokens?.thumbnail)),
-    watch: withQuery(`${bases.player}/watch/${pid}`, playerParams),
+    watch: withQuery(`${bases.player}/watch/${pid}`, player),
   }
 }
 
 /** URL of a static rendition file (`highest.mp4`, `audio.m4a`) for a public playback id. */
 export const muxStaticRenditionUrl = (playbackId: string, file: string, streamBase = MUX_DELIVERY_BASE_URLS.stream, token?: string): string =>
   withQuery(`${streamBase}/${enc(playbackId)}/${file}`, { token })
+
+/**
+ * The frame at `seconds` from a thumbnail URL. Public playback ids take the time as a parameter;
+ * signed ones carry their image options in the token, so their URL is returned unchanged.
+ */
+export const muxFrameUrl = (thumbnailUrl: string, seconds: number, size: { height?: number; width?: number } = {}): string => {
+  const url = new URL(thumbnailUrl)
+  if (url.searchParams.has('token')) {
+    return thumbnailUrl
+  }
+  url.searchParams.set('time', String(Math.max(0, Math.round(seconds * 100) / 100)))
+  if (size.height) {
+    url.searchParams.set('height', String(size.height))
+  }
+  if (size.width) {
+    url.searchParams.set('width', String(size.width))
+  }
+  return url.toString()
+}

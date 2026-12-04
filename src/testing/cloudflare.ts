@@ -591,6 +591,12 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
         )
         return
       }
+      if (asset === 'thumbnails/thumbnail.gif') {
+        // Animated thumbnails: a 1×1 GIF is enough for players and tests.
+        res.writeHead(200, { ...CORS, 'content-type': 'image/gif' })
+        res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'))
+        return
+      }
       if (asset.startsWith('thumbnails/')) {
         res.writeHead(200, { ...CORS, 'content-type': 'image/svg+xml' })
         res.end(

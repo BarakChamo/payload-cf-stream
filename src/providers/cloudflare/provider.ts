@@ -22,7 +22,14 @@ import { CloudflareStreamError, StreamClient } from './client.js'
 import { captionToNeutral, downloadsToNeutral, secondsToPct, videoToAsset } from './mapping.js'
 import { MAX_TOKEN_TTL_SECONDS, resolveCloudflareOptions } from './options.js'
 import { signStreamToken } from './signing.js'
-import { buildPlaybackUrls, downloadUrl, extractCustomerCode } from './urls.js'
+import {
+  animatedThumbnailUrl,
+  ANIMATED_POSTER_DEFAULTS,
+  buildPlaybackUrls,
+  downloadUrl,
+  extractCustomerCode,
+  frameUrl,
+} from './urls.js'
 import { verifyWebhookSignature, WEBHOOK_SIGNATURE_HEADER } from './webhook.js'
 
 export const CLOUDFLARE_CAPABILITIES: ProviderCapabilities = {
@@ -36,6 +43,9 @@ export const CLOUDFLARE_CAPABILITIES: ProviderCapabilities = {
   serverUpload: true,
   signedPlayback: 'video',
   thumbnailTime: true,
+  posterFrame: 'time',
+  animatedPoster: 'clip',
+  storyboard: 'generated',
   uploadProtocols: ['post', 'tus'],
   webhooks: true,
 }
@@ -342,13 +352,32 @@ export class CloudflareStreamProvider implements VideoProvider {
     return { expiresAt, token }
   }
 
+  frameUrl(thumbnailUrl: string, seconds: number, size?: { height?: number; width?: number }): string {
+    return frameUrl(thumbnailUrl, seconds, size)
+  }
+
+  /**
+   * The playback URLs for a uid or signed token, with the editor's poster: an animated clip (GIF) or
+   * an image, also passed to Cloudflare's player as `poster`. Still frames come from Cloudflare's own
+   * `thumbnailTimestampPct`, so the default thumbnail already shows the chosen frame.
+   */
+  private urlsFor(code: string, id: string, poster: StoredAsset['poster']) {
+    const clip = poster?.mode === 'animated' ? poster.clip : { duration: 3, start: 0 }
+    const animated = animatedThumbnailUrl(code, id, { ...ANIMATED_POSTER_DEFAULTS, duration: clip.duration, time: clip.start })
+    const posterUrl = poster?.mode === 'image' ? poster.imageUrl : poster?.mode === 'animated' ? animated : undefined
+    const urls = buildPlaybackUrls(code, id, {
+      iframe: posterUrl ? { ...this.options.playback.iframe, poster: posterUrl } : this.options.playback.iframe,
+      thumbnail: this.options.playback.thumbnail,
+    })
+    return { ...urls, animated, poster: posterUrl ?? urls.thumbnail }
+  }
+
   async playback(asset: StoredAsset, options: PlaybackOptions): Promise<PlaybackResult> {
     const code = await this.getCustomerCode(asset)
     const mp4Ready = asset.downloads?.mp4 === 'ready'
-    const urlOptions = { iframe: this.options.playback.iframe, thumbnail: this.options.playback.thumbnail }
 
     if (!asset.signedPlayback) {
-      const urls = buildPlaybackUrls(code, asset.assetId, urlOptions)
+      const urls = this.urlsFor(code, asset.assetId, asset.poster)
       return { signed: false, urls: { ...urls, ...(mp4Ready ? { downloadMp4: downloadUrl(code, asset.assetId) } : {}) } }
     }
     const canSign = options.sign && (options.allowNetwork || Boolean(this.options.signingKey))
@@ -360,7 +389,7 @@ export class CloudflareStreamProvider implements VideoProvider {
       downloadable: options.downloadable ?? mp4Ready,
       expiresIn: options.expiresIn,
     })
-    const urls = buildPlaybackUrls(code, token, urlOptions)
+    const urls = this.urlsFor(code, token, asset.poster)
     return { expiresAt, signed: true, token, urls: { ...urls, ...(mp4Ready ? { downloadMp4: downloadUrl(code, token) } : {}) } }
   }
 

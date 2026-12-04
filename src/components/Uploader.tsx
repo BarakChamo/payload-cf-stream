@@ -66,7 +66,7 @@ export const Uploader: React.FC<UploaderProps> = ({ id, api, label = 'Upload a v
           <span>
             {state.phase === 'preparing'
               ? 'Preparing upload…'
-              : `${state.paused ? 'Paused' : 'Uploading'} — ${formatBytes(state.loaded)} / ${formatBytes(state.total)} (${pct.toFixed(0)}%)`}
+              : `${state.paused ? 'Paused' : 'Uploading'} — ${state.loaded > 0 ? formatBytes(state.loaded) : '0 B'} / ${formatBytes(state.total)} (${pct.toFixed(0)}%)`}
           </span>
           {state.phase === 'uploading' && (
             <div style={styles.actions}>

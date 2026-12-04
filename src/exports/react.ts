@@ -38,3 +38,8 @@ export { useUploadQueue } from '../components/useUploadQueue.js'
 export type { QueuedUpload, QueuedUploadStatus, UploadQueueOptions } from '../components/useUploadQueue.js'
 export { useVideoUpload } from '../components/useVideoUpload.js'
 export type { UploadState } from '../components/useVideoUpload.js'
+// Seek-preview thumbnails (WebVTT thumbnails tracks), for players without built-in support.
+export type { StoryboardCue } from '../core/storyboard.js'
+export { parseStoryboardVtt, storyboardCueAt } from '../core/storyboard.js'
+export type { UseStoryboardResult } from '../frontend/useStoryboard.js'
+export { useStoryboard } from '../frontend/useStoryboard.js'

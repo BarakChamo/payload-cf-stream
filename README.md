@@ -22,7 +22,7 @@
 
 - **One `videos` collection, any provider.** Cloudflare Stream, Mux and Bunny Stream behind the same fields, admin and API. Configure one or several.
 - **Uploads skip your server.** Files go from the browser straight to the provider, large ones resume after interruptions, and editors can upload many at once.
-- **A real admin for video.** Upload, processing status, preview, replace, import from URL, captions (uploaded or AI) and downloads. Editors can also upload straight from any video field.
+- **A real admin for video.** Upload, processing status, preview, replace, import from URL, a poster picker (any frame, an animated clip or an image), captions (uploaded or AI) and downloads. Editors can also upload straight from any video field.
 - **Play it anywhere.** React components for video fields, blocks and rich text, with the provider's player or yours (hls.js, Video.js, Vidstack, Mux Player…).
 - **Public or private.** Visitors watch the videos your pages embed. Signed playback and access hooks decide who sees private ones.
 - **Member uploads.** Let your site's users upload, with ownership, review before publishing, limits and a drop-in form.
@@ -118,7 +118,8 @@ The admin shows only what a video's provider can do, and endpoints for anything 
 | Encoding progress | ✓ | ✓ (while transcoding) | ✓ |
 | Signed playback | per video | per video | library-wide |
 | Per-video allowed origins | ✓ | — | — |
-| Poster time | ✓ | ✓ | at creation only |
+| Poster | any frame, GIF clip, image | any frame, WebP clip, image | 1 of 5 thumbnails, preview, image |
+| Seek previews (storyboard) | ✓ (generated) | ✓ | — |
 | Captions | upload, AI (12 languages) | upload, AI (22 languages + auto) | upload, AI transcription |
 | Downloads | MP4 and audio, per video | MP4 and audio, per video | MP4, library-wide |
 | HLS / DASH | ✓ / ✓ | ✓ / — | ✓ / — |
@@ -170,6 +171,17 @@ videoJSXConverters()                                     // video blocks in rich
 - **Your own player:** any component that receives `{ source, options, title }`. `source.hls` works with hls.js, Video.js, Vidstack, native Safari and iOS, ExoPlayer and AVPlayer.
 
 → [Rendering videos](./docs/rendering.md), covering your own blocks, a page per video, client-only apps and caching. Ready-made players are in [examples/players](./examples/players).
+
+### Posters and seek previews
+
+- **Choosing a poster:** editors pick it in the video's **Poster** section. It can be:
+  - **a frame:** scrub the video and use the frame (on Bunny, one of its 5 thumbnails);
+  - **an animated clip:** a looping GIF or WebP;
+  - **an image:** from your media collection, with `poster: { imageCollection: 'media' }`.
+- **Where it shows:** every player shows the chosen poster, and `source.poster` gives it to yours.
+- **Seek previews:** the thumbnails a player shows while scrubbing are published as a standard WebVTT thumbnails track (`source.storyboard`). Vidstack, Plyr, Video.js and Media Chrome take it directly, and `useStoryboard` helps players that don't.
+
+→ [Posters](./docs/rendering.md#posters) and [seek previews](./docs/rendering.md#seek-previews-storyboards)
 
 ### Who can watch
 

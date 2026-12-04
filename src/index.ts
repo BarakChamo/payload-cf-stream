@@ -23,6 +23,7 @@ export type {
   ProviderWebhook,
   ServerUploadInput,
   StoredAsset,
+  StoredPoster,
   UploadInput,
   UploadProtocol,
   VideoProvider,
@@ -30,7 +31,10 @@ export type {
   WebhookResult,
   WebhookSetup,
 } from './core/provider.js'
+export { posterCapabilities } from './core/provider.js'
 export { ProviderRegistry, validateProvider } from './core/registry.js'
+export { buildStoryboardVtt, formatVttTime, parseStoryboardVtt, storyboardCueAt, storyboardInterval } from './core/storyboard.js'
+export type { StoryboardCue } from './core/storyboard.js'
 export { isVideoStatus, VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
 export type { VideoStatus } from './core/status.js'
 export { videoOptionsFromEnv } from './env.js'
@@ -61,6 +65,7 @@ export type {
   VideoDoc,
   VideoLifecycleHook,
   VideoModerationStatus,
+  VideoPosterMode,
   VideoPlayback,
   VideoPluginOptions,
   VideoStatusChangeArgs,

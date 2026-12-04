@@ -23,7 +23,7 @@ import type {
 import type { MuxVideoOptions, ResolvedMuxVideoOptions } from './options.js'
 import type { MuxAudience } from './signing.js'
 import type { MuxAsset, MuxNewAssetSettings, MuxTrack, MuxUpdateAssetRequest, MuxWebhookEvent } from './types.js'
-import type { MuxPlaybackTokens } from './urls.js'
+import type { MuxAnimatedOptions, MuxPlaybackTokens } from './urls.js'
 
 import { MUX_CHUNK_MULTIPLE, MuxClient, MuxError } from './client.js'
 import {
@@ -39,7 +39,7 @@ import {
 import { resolveMuxOptions } from './options.js'
 import { signMuxToken } from './signing.js'
 import { MUX_GENERATED_CAPTION_LANGUAGES } from './types.js'
-import { buildMuxPlaybackUrls, muxStaticRenditionUrl } from './urls.js'
+import { buildMuxPlaybackUrls, muxFrameUrl, muxStaticRenditionUrl } from './urls.js'
 import { MUX_SIGNATURE_HEADER, muxEventRef, verifyMuxWebhookSignature } from './webhook.js'
 
 export const MUX_CAPABILITIES: ProviderCapabilities = {
@@ -53,6 +53,9 @@ export const MUX_CAPABILITIES: ProviderCapabilities = {
   serverUpload: true,
   signedPlayback: 'video',
   thumbnailTime: true,
+  posterFrame: 'time',
+  animatedPoster: 'clip',
+  storyboard: 'native',
   uploadProtocols: ['put-chunked'],
   webhooks: true,
 }
@@ -365,7 +368,7 @@ export class MuxVideoProvider implements VideoProvider {
   // ---------------------------------------------------------------------------
 
   /** Signs one token per audience for a signed playback id. Requires `signingKey`. */
-  signTokens(playbackId: string, expiresIn: number): MuxPlaybackTokens {
+  signTokens(playbackId: string, expiresIn: number, overrides: { animated?: MuxAnimatedOptions } = {}): MuxPlaybackTokens {
     const key = this.options.signingKey
     if (!key) {
       throw new Error(`[${PKG}] mux: signed playback needs a signing key (\`signingKey\`, or MUX_SIGNING_KEY_ID + MUX_SIGNING_KEY_PRIVATE)`)
@@ -382,7 +385,7 @@ export class MuxVideoProvider implements VideoProvider {
         type,
       })
     return {
-      gif: sign('gif', animated),
+      gif: sign('gif', overrides.animated ?? animated),
       storyboard: sign('storyboard'),
       thumbnail: sign('thumbnail', thumbnail),
       video: sign('video'),
@@ -401,9 +404,25 @@ export class MuxVideoProvider implements VideoProvider {
     return currentPlaybackId(await this.client.getAsset(asset.assetId))
   }
 
+  frameUrl(thumbnailUrl: string, seconds: number, size?: { height?: number; width?: number }): string {
+    return muxFrameUrl(thumbnailUrl, seconds, size)
+  }
+
   async playback(asset: StoredAsset, options: PlaybackOptions): Promise<PlaybackResult> {
     const mp4 = asset.downloads?.mp4 === 'ready'
-    const base = { animated: this.options.playback.animated, bases: this.options.delivery, mp4, thumbnail: this.options.playback.thumbnail }
+    const poster = asset.poster
+    // An animated poster is the editor's clip, as WebP (a fraction of the GIF's size).
+    const clip: MuxAnimatedOptions | undefined =
+      poster?.mode === 'animated'
+        ? { ...this.options.playback.animated, end: poster.clip.start + poster.clip.duration, start: poster.clip.start }
+        : undefined
+    const base = {
+      animated: clip ?? this.options.playback.animated,
+      animatedFormat: clip ? ('webp' as const) : undefined,
+      bases: this.options.delivery,
+      mp4,
+      thumbnail: this.options.playback.thumbnail,
+    }
     if (asset.signedPlayback && !(options.sign && this.options.signingKey)) {
       return { signed: false, urls: null }
     }
@@ -411,14 +430,18 @@ export class MuxVideoProvider implements VideoProvider {
     if (!playbackId) {
       return { signed: false, urls: null }
     }
+    // Mux's player shows a custom poster (an animated clip or the editor's image) when given one.
+    const withPoster = (urls: ReturnType<typeof buildMuxPlaybackUrls>, tokens?: MuxPlaybackTokens) => {
+      const posterUrl = poster?.mode === 'image' ? poster.imageUrl : poster?.mode === 'animated' ? urls.animated : undefined
+      const final = posterUrl ? buildMuxPlaybackUrls(playbackId, { ...base, poster: posterUrl, tokens }) : urls
+      return { ...final, poster: posterUrl ?? final.thumbnail }
+    }
     if (!asset.signedPlayback) {
-      const { storyboard: _s, ...urls } = buildMuxPlaybackUrls(playbackId, base)
-      return { signed: false, urls }
+      return { signed: false, urls: withPoster(buildMuxPlaybackUrls(playbackId, base)) }
     }
     const expiresAt = new Date((Math.floor(Date.now() / 1000) + options.expiresIn) * 1000).toISOString()
-    const tokens = this.signTokens(playbackId, options.expiresIn)
-    const { storyboard: _s, ...urls } = buildMuxPlaybackUrls(playbackId, { ...base, tokens })
-    return { expiresAt, signed: true, token: tokens.video, urls }
+    const tokens = this.signTokens(playbackId, options.expiresIn, { animated: clip })
+    return { expiresAt, signed: true, token: tokens.video, urls: withPoster(buildMuxPlaybackUrls(playbackId, { ...base, tokens }), tokens) }
   }
 
   // ---------------------------------------------------------------------------

@@ -254,6 +254,34 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     path: '/webhooks/status',
   }
 
+  /** Generated storyboards (WebVTT thumbnail tracks). Authenticated by their signature, like the video URLs. */
+  const storyboard: Endpoint = {
+    ...({ disableAuth: true } as Partial<Endpoint>),
+    handler: handle(async (req) => {
+      const file = routeParam(req, 'file') ?? ''
+      const text = await service.readStoryboard(
+        { expires: searchParam(req, 'expires'), id: decodeURIComponent(file.replace(/\.vtt$/, '')), sig: searchParam(req, 'sig') },
+        req,
+      )
+      if (text === null) {
+        throw new HttpError(404, 'Not found')
+      }
+      return new Response(text, { headers: { 'Cache-Control': 'private, max-age=300', 'Content-Type': 'text/vtt; charset=utf-8' } })
+    }),
+    method: 'get',
+    path: '/storyboard/:file',
+  }
+
+  /** The generated thumbnails editors can choose as a poster (Bunny). */
+  const posterChoices: Endpoint = {
+    handler: handle(async (req) => {
+      const doc = await authorize(service, req, 'read')
+      return jsonResponse({ choices: service.posterChoices(doc) }, { headers: { 'Cache-Control': 'private, no-store' } })
+    }),
+    method: 'get',
+    path: '/:id/poster-choices',
+  }
+
   /** Caption files published for providers that fetch them by URL (Mux). Authenticated by its signature. */
   const captionSource: Endpoint = {
     ...({ disableAuth: true } as Partial<Endpoint>),
@@ -284,6 +312,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
       const result = await service.getPlayback(doc, {
         downloadable: parseBoolean(searchParam(req, 'downloadable')),
         expiresIn,
+        req,
       })
       return jsonResponse(result, { headers: { 'Cache-Control': 'private, no-store' } })
     }),
@@ -450,9 +479,11 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     syncPending,
     webhook,
     webhookStatus,
+    storyboard,
     captionSource,
     ...providerEndpoints,
     playback,
+    posterChoices,
     sync,
     listCaptions,
     uploadCaption,

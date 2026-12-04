@@ -68,12 +68,34 @@ export type NeutralAsset = {
   width?: null | number
 }
 
+/** The poster an editor chose for a video. */
+export type StoredPoster =
+  | {
+      /** A looping clip. Seconds. */
+      clip: { duration: number; start: number }
+      mode: 'animated'
+    }
+  | {
+      /** An absolute URL of the editor's image. */
+      imageUrl: string
+      mode: 'image'
+    }
+  | {
+      /** Providers with `posterFrame: 'choices'`: the generated thumbnail, 1-based. */
+      choice?: null | number
+      mode: 'frame'
+      /** Providers with `posterFrame: 'time'`: the frame position in seconds. */
+      time?: null | number
+    }
+
 /** What the core knows about a stored video when it asks a provider for playback URLs. */
 export type StoredAsset = {
   assetId: string
   downloads?: null | { audio?: null | string; mp4?: null | string }
   duration?: null | number
   playbackId?: null | string
+  /** The editor's poster. Absent: the provider's default (or `thumbnailTime`). */
+  poster?: null | StoredPoster
   providerData?: null | Record<string, unknown>
   signedPlayback: boolean
 }
@@ -147,6 +169,11 @@ export type UploadProtocol = DirectUpload['protocol']
 /** Editable settings pushed to the provider when an editor saves a document. */
 export type AssetPatch = {
   allowedOrigins?: string[]
+  /**
+   * The poster, for providers that store it: one of their generated thumbnails (`choice`, 1-based) or
+   * an image the provider fetches (`imageUrl`). `null` restores the provider's default.
+   */
+  poster?: { choice: number } | { imageUrl: string } | null
   meta?: Record<string, unknown>
   signedPlayback?: boolean
   thumbnailTime?: number
@@ -167,7 +194,7 @@ export type PlaybackOptions = {
 }
 
 export type PlaybackUrls = {
-  /** Animated preview (GIF/WebP), when the provider has one. */
+  /** Animated preview (GIF/WebP), when the provider has one: the editor's clip when they chose one. */
   animated?: string
   /** DASH manifest. Not every provider has one. */
   dash?: string
@@ -176,7 +203,17 @@ export type PlaybackUrls = {
   hls: string
   /** The provider's embeddable player. */
   iframe: string
-  /** Poster image. */
+  /**
+   * The poster to show before playback: a still frame, an animated clip or the editor's own image,
+   * as chosen in the admin. Default: `thumbnail`.
+   */
+  poster?: string
+  /**
+   * Seek-preview thumbnails as a WebVTT thumbnails track (Vidstack, Plyr, Video.js, Media Chrome…):
+   * the provider's own, or one the plugin generates from frame thumbnails.
+   */
+  storyboard?: string
+  /** A still frame (the editor's frame, or the provider's default). Also for lists and social cards. */
   thumbnail: string
   /** The provider's hosted watch page, when it has one. */
   watch?: string
@@ -256,6 +293,21 @@ export type ProviderCapabilities = {
   signedPlayback: 'library' | 'video' | false
   /** The poster frame can be chosen (`thumbnailTime`). */
   thumbnailTime: boolean
+  /**
+   * How editors choose a still poster. `time`: any frame (`thumbnailTime`). `choices`: one of the
+   * provider's generated thumbnails (`posterChoices()`). Default: `time` when `thumbnailTime`, else none.
+   */
+  posterFrame?: 'choices' | 'time' | false
+  /**
+   * Animated posters. `clip`: any start and length. `preview`: the provider's own fixed preview.
+   * Default: none.
+   */
+  animatedPoster?: 'clip' | 'preview' | false
+  /**
+   * Seek-preview thumbnails (`urls.storyboard`). `native`: the provider publishes them. `generated`:
+   * the plugin writes the WebVTT track from frame thumbnails (`frameUrl()`). Default: none.
+   */
+  storyboard?: 'generated' | 'native' | false
   /** Protocols `createDirectUpload` may return. */
   uploadProtocols: readonly UploadProtocol[]
   /** The provider can send signed webhooks (configured separately, see `webhook`). */
@@ -327,6 +379,13 @@ export interface VideoProvider {
    * (Cloudflare stores the poster position as a fraction). Resolves `null` when nothing was sent.
    */
   updateAsset(ref: ProviderRef, patch: AssetPatch, context: { duration?: null | number }): Promise<NeutralAsset | null>
+  /**
+   * The URL of the frame at `seconds`, derived from a playback result's `thumbnail` URL. Used for
+   * generated storyboards and the admin's timeline. Present when frames can be addressed by time.
+   */
+  frameUrl?(thumbnailUrl: string, seconds: number, size?: { height?: number; width?: number }): string
+  /** Generated thumbnails editors can choose as the poster (`posterFrame: 'choices'`), in order. */
+  posterChoices?(asset: StoredAsset): string[]
   /** Uploads a file from the server. Present when `capabilities.serverUpload`. */
   uploadFile?(input: ServerUploadInput): Promise<NeutralAsset>
   /** Webhook handling. Present when webhooks are supported *and* configured. */
@@ -334,6 +393,13 @@ export interface VideoProvider {
   /** How to set up this provider's webhook (shown by the CLI, the admin and error messages). */
   readonly webhookSetup?: WebhookSetup
 }
+
+/** A provider's poster and storyboard support, with the defaults applied. */
+export const posterCapabilities = (caps: ProviderCapabilities) => ({
+  animatedPoster: caps.animatedPoster ?? false,
+  posterFrame: caps.posterFrame ?? (caps.thumbnailTime ? ('time' as const) : false),
+  storyboard: caps.storyboard ?? false,
+})
 
 /** What the admin components need to know about a provider. */
 export type ClientProviderInfo = {

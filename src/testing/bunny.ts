@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -46,6 +46,10 @@ export type FakeBunnyLibrary = {
 
 type FakeVideo = BunnyVideo & {
   captionFiles: Map<string, string>
+  /** The image URL last set as the thumbnail, if any. */
+  customThumbnailUrl?: string
+  /** What the current thumbnail was copied from: `thumbnail_N.jpg` or an image URL. */
+  thumbnailSource?: string
   upload?: { length: number; offset: number }
 }
 
@@ -600,7 +604,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
         res.end()
         return
       }
-      if (/^(thumbnail(_\d)?\.jpg|preview\.(webp|gif))$/.test(file)) {
+      if (/^(thumbnail(_\w+)?\.jpg|preview\.(webp|gif))$/.test(file)) {
         res.writeHead(200, { ...CORS, 'content-type': 'image/svg+xml' })
         res.end(IMAGE)
         return
@@ -717,8 +721,27 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 
     if (second === 'thumbnail' && method === 'POST') {
       const thumb = url.searchParams.get('thumbnailUrl')
+      // Like Bunny: the chosen image is copied to a new, uniquely named file (so CDN caches never serve
+      // a stale thumbnail), and the video points at it.
+      const copy = () => `thumbnail_${randomBytes(4).toString('hex')}.jpg`
       if (thumb && /^thumbnail_\d\.jpg$/.test(thumb)) {
-        video.thumbnailFileName = thumb
+        video.thumbnailFileName = copy()
+        video.thumbnailSource = thumb
+        delete video.customThumbnailUrl
+      } else if (thumb) {
+        // Bunny fetches the image itself, so private and local hosts fail.
+        let host = ''
+        try {
+          host = new URL(thumb).hostname
+        } catch {
+          return json(res, 400, statusModel(400, 'Invalid thumbnail URL'))
+        }
+        if (/^(localhost|127\.|10\.|192\.168\.|\[::1\])|\.local$/.test(host)) {
+          return json(res, 400, statusModel(400, 'Failed to download the thumbnail image'))
+        }
+        video.customThumbnailUrl = thumb
+        video.thumbnailFileName = copy()
+        video.thumbnailSource = thumb
       }
       return json(res, 200, statusModel(200, 'OK'))
     }

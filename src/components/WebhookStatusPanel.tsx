@@ -22,6 +22,18 @@ const ago = (iso: string): string => {
 
 type Tone = 'error' | 'muted' | 'success' | 'warning'
 
+/** Renders `code` spans in setup text (it's written for the CLI and docs too). */
+const withCode = (text: string): React.ReactNode =>
+  text.split(/(`[^`]+`)/).map((part, i) =>
+    part.startsWith('`') && part.endsWith('`') ? (
+      <code key={i} style={{ fontSize: '0.95em' }}>
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      part
+    ),
+  )
+
 /** One line per provider: what its webhook is doing, and how to fix or set it up. */
 const describe = (s: WebhookStatus): { text: string; tone: Tone } => {
   if (!s.configured) {
@@ -68,7 +80,7 @@ export const WebhookStatusPanel: React.FC<{ api: PluginApi }> = ({ api }) => {
           <details data-provider={s.provider} data-tone={tone} key={s.provider}>
             <summary style={{ ...styles.muted, cursor: 'pointer' }}>
               <span style={{ color: tone === 'muted' ? colors.muted : colors[tone] }}>
-                {s.label} webhook: {text}
+                {s.label} webhook: {withCode(text)}
               </span>{' '}
               {s.configured ? 'Details' : 'Set up'}
             </summary>
@@ -84,17 +96,18 @@ export const WebhookStatusPanel: React.FC<{ api: PluginApi }> = ({ api }) => {
                   Copy
                 </button>
               </div>
-              {s.url.startsWith('/') && <span>Set `serverURL` in your Payload config to see the full URL.</span>}
+              {s.url.startsWith('/') && <span>{withCode('Set `serverURL` in your Payload config to see the full URL.')}</span>}
               {s.setup && (
                 <ol style={{ margin: 0, paddingLeft: 18 }}>
                   {s.setup.steps.map((step) => (
-                    <li key={step}>{step}</li>
+                    <li key={step}>{withCode(step)}</li>
                   ))}
                 </ol>
               )}
               <span>
-                Providers can't reach localhost: in development, expose it with a tunnel (e.g. `cloudflared tunnel --url
-                http://localhost:3000`) or rely on admin polling.
+                {withCode(
+                  "Providers can't reach localhost: in development, expose it with a tunnel (e.g. `cloudflared tunnel --url http://localhost:3000`) or rely on admin polling.",
+                )}
               </span>
             </div>
           </details>

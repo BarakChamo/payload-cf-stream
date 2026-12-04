@@ -1,4 +1,5 @@
 import type {
+  PayloadRequest,
   CollectionAfterChangeHook,
   CollectionAfterDeleteHook,
   CollectionBeforeChangeHook,
@@ -12,7 +13,7 @@ import type { ResolvedModeration, ResolvedOwnership, VideoDoc, VideoStatusChange
 
 import type { ProviderCapabilities } from './core/provider.js'
 
-import { clientProviderInfo } from './core/provider.js'
+import { clientProviderInfo, posterCapabilities } from './core/provider.js'
 import { VIDEO_STATUS_LABELS, VIDEO_STATUSES } from './core/status.js'
 import { buildEndpoints } from './endpoints/index.js'
 import { SKIP_SYNC_CONTEXT_KEY } from './service.js'
@@ -106,12 +107,167 @@ const moderationField = (moderation: ResolvedModeration): Field => {
   } as Field
 }
 
+/**
+ * Resolves `poster.image` to an absolute URL in `poster.imageUrl`, so reads need no lookup and
+ * providers that fetch the image (Bunny) get a URL. Runs in the collection's `beforeChange`, before the
+ * settings are pushed to the provider.
+ */
+const resolvePosterImage = async (service: VideoService, poster: VideoDoc['poster'], req: PayloadRequest): Promise<null | string> => {
+  const imageCollection = service.options.poster.imageCollection
+  const image = poster?.image
+  if (!imageCollection || !image || poster?.mode !== 'image') {
+    return null
+  }
+  const media = (typeof image === 'object'
+    ? image
+    : await req.payload
+        .findByID({ id: image, collection: imageCollection as never, depth: 0, overrideAccess: true, req })
+        .catch(() => null)) as null | { url?: null | string }
+  const url = media?.url
+  if (!url) {
+    return null
+  }
+  if (/^https?:\/\//.test(url)) {
+    return url
+  }
+  const base = req.payload.config.serverURL || (req.url ? new URL(req.url).origin : '')
+  return `${base.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}`
+}
+
+/** The provider's poster support for a document (the default provider for new documents). */
+const posterSupport = (service: VideoService, doc: unknown) => {
+  const id = (doc as null | Partial<VideoDoc> | undefined)?.provider ?? service.providers.defaultId
+  const provider = id && service.providers.has(id) ? service.providers.get(id) : undefined
+  return provider ? posterCapabilities(provider.capabilities) : { animatedPoster: 'clip' as const, posterFrame: 'time' as const, storyboard: false as const }
+}
+
+const POSTER_MODES = [
+  { label: 'Frame', value: 'frame' },
+  { label: 'Animated clip', value: 'animated' },
+  { label: 'Image', value: 'image' },
+] as const
+
+/**
+ * The poster: a frame (`thumbnailTime`, or one of the provider's generated thumbnails), an animated
+ * clip, or an image from `poster.imageCollection`. The picker above the fields sets them.
+ */
+const posterSection = (service: VideoService, enabled: boolean, clientProps: ReturnType<typeof adminClientProps>): Field => {
+  const imageCollection = service.options.poster.imageCollection
+  const mode = (data: unknown) => ((data as null | Partial<VideoDoc>)?.poster?.mode ?? 'frame') as string
+  const validateMode = (value: unknown, { data }: { data: unknown }) => {
+    if (value !== undefined && value !== null && !POSTER_MODES.some((m) => m.value === value)) {
+      return `Unknown poster mode "${String(value)}"`
+    }
+    const support = posterSupport(service, data)
+    if (value === 'animated' && !support.animatedPoster) {
+      return 'This video\'s provider has no animated posters'
+    }
+    if (value === 'image' && !imageCollection) {
+      return 'Set `poster.imageCollection` in the plugin options to use images as posters'
+    }
+    return true
+  }
+  return {
+    type: 'collapsible',
+    admin: { condition: (data) => Boolean(data?.assetId), initCollapsed: false },
+    fields: [
+      ...(enabled
+        ? ([
+            {
+              name: 'posterPicker',
+              type: 'ui',
+              admin: { components: { Field: { clientProps: { ...clientProps, imageCollection }, path: `${PKG}/client#PosterPicker` } } },
+            },
+          ] as Field[])
+        : []),
+      {
+        name: 'poster',
+        type: 'group',
+        admin: { hideGutter: true },
+        fields: [
+          {
+            name: 'mode',
+            type: 'select',
+            defaultValue: 'frame',
+            options: imageCollection ? [...POSTER_MODES] : POSTER_MODES.filter((m) => m.value !== 'image'),
+            validate: validateMode as never,
+          },
+          {
+            name: 'choice',
+            type: 'number',
+            admin: {
+              condition: (data) => mode(data) === 'frame' && posterSupport(service, data).posterFrame === 'choices',
+              description: "Which of the provider's generated thumbnails to show (1 to 5).",
+            },
+            label: 'Thumbnail',
+            max: 5,
+            min: 1,
+          },
+          {
+            type: 'row',
+            fields: [
+              {
+                name: 'clipStart',
+                type: 'number',
+                admin: {
+                  condition: (data) => mode(data) === 'animated' && posterSupport(service, data).animatedPoster === 'clip',
+                  description: 'Seconds',
+                  step: 0.1,
+                },
+                label: 'Clip start',
+                min: 0,
+              },
+              {
+                name: 'clipDuration',
+                type: 'number',
+                admin: {
+                  condition: (data) => mode(data) === 'animated' && posterSupport(service, data).animatedPoster === 'clip',
+                  description: 'Seconds (1 to 10)',
+                  step: 0.5,
+                },
+                defaultValue: 3,
+                label: 'Clip length',
+                max: 10,
+                min: 1,
+              },
+            ],
+          },
+          ...(imageCollection
+            ? ([
+                {
+                  name: 'image',
+                  type: 'upload',
+                  admin: { condition: (data: unknown) => mode(data) === 'image' },
+                  relationTo: imageCollection,
+                },
+              ] as Field[])
+            : []),
+          // The image's absolute URL, resolved when the video is saved (see `resolvePosterImage`).
+          { name: 'imageUrl', type: 'text', admin: { hidden: true } },
+        ],
+        label: false,
+      },
+      {
+        name: 'thumbnailTime',
+        type: 'number',
+        admin: {
+          condition: (data) => mode(data) === 'frame' && posterSupport(service, data).posterFrame === 'time',
+          description: 'Poster frame position, in seconds.',
+          step: 0.1,
+        },
+        label: 'Frame time',
+        min: 0,
+      },
+    ],
+    label: 'Poster',
+  } as Field
+}
+
 /** Fields managed by the providers (kept in sync by the plugin). */
 const buildFields = (service: VideoService, enabled: boolean): Field[] => {
   const clientProps = adminClientProps(service)
   const perVideoSigning = supports(service, (caps) => caps.signedPlayback === 'video')
   const perVideoOrigins = supports(service, (caps) => caps.allowedOrigins)
-  const editablePoster = supports(service, (caps) => caps.thumbnailTime)
 
   const playbackHook: FieldHook = async ({ data, req, siblingData }) => {
     const doc = (siblingData ?? data) as undefined | VideoDoc
@@ -120,7 +276,7 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
     }
     try {
       const allowed = await service.checkExtraAccess(service.options.access.playback, req, doc)
-      const playback = await service.getPlayback(doc, { localSigningOnly: true, sign: allowed })
+      const playback = await service.getPlayback(doc, { localSigningOnly: true, req, sign: allowed })
       // `access.playback` decides who receives playback URLs, signed or not.
       return allowed ? playback : { ...playback, expiresAt: undefined, signed: false, token: undefined, urls: null }
     } catch (err) {
@@ -151,6 +307,7 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
           },
         ] as Field[])
       : []),
+    posterSection(service, enabled, clientProps),
     {
       name: 'provider',
       type: 'text',
@@ -208,13 +365,6 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
         position: 'sidebar',
       },
       hasMany: true,
-    },
-    {
-      name: 'thumbnailTime',
-      type: 'number',
-      admin: { condition: (data) => editablePoster(data), description: 'Poster frame position, in seconds.', position: 'sidebar', step: 0.1 },
-      label: 'Poster time',
-      min: 0,
     },
     {
       type: 'collapsible',
@@ -310,16 +460,25 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
    * Only runs for real updates – Payload 4's `validate` operation and plugin-internal writes are skipped.
    */
   const beforeChange: CollectionBeforeChangeHook = async ({ context, data, operation, originalDoc, req }) => {
+    if ((operation === 'create' || operation === 'update') && data?.poster && typeof data.poster === 'object') {
+      const poster = { ...(originalDoc as VideoDoc | undefined)?.poster, ...data.poster } as NonNullable<VideoDoc['poster']>
+      data = { ...data, poster: { ...data.poster, imageUrl: await resolvePosterImage(service, poster, req) } }
+    }
     if (operation !== 'update' || !originalDoc || context?.[SKIP_SYNC_CONTEXT_KEY] || req.context?.[SKIP_SYNC_CONTEXT_KEY]) {
       return data
     }
     const next = { ...originalDoc, ...data } as VideoDoc
-    const asset = await service.pushSettings(next, originalDoc as VideoDoc)
-    // Some providers answer a change with a new playback id (Mux swaps it to switch signed playback).
-    if (asset?.playbackId && asset.playbackId !== next.playbackId) {
-      return { ...data, playbackId: asset.playbackId }
+    const asset = await service.pushSettings(next, originalDoc as VideoDoc, req)
+    if (!asset) {
+      return data
     }
-    return data
+    return {
+      ...data,
+      // Some providers answer a change with a new playback id (Mux swaps it to switch signed playback).
+      ...(asset.playbackId && asset.playbackId !== next.playbackId ? { playbackId: asset.playbackId } : {}),
+      // Keep the provider's latest state (e.g. Bunny's thumbnail file after a poster change).
+      ...(asset.providerData ? { providerData: asset.providerData } : {}),
+    }
   }
 
   /** Runs the lifecycle hooks when `status` changes. Their errors are logged, never thrown. */
