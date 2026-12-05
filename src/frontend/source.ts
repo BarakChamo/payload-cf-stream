@@ -25,6 +25,8 @@ export type VideoSource = {
   id?: number | string
   /** The provider's iframe player. */
   iframe: string
+  /** Mux Data environment key (public), when configured: `monitorMuxData` reports plays with it. */
+  muxDataEnvKey?: string
   /**
    * The poster to show before playback, as the editor chose it: a still frame, an animated clip
    * (GIF/WebP) or their own image.
@@ -129,6 +131,7 @@ export const getVideoSource = (video: unknown): null | VideoSource => {
     ...(typeof doc.height === 'number' ? { height: doc.height } : {}),
     ...(doc.id !== undefined ? { id: doc.id } : {}),
     iframe: urls.iframe,
+    ...(playback.muxDataEnvKey ? { muxDataEnvKey: playback.muxDataEnvKey } : {}),
     poster: urls.poster ?? urls.thumbnail,
     provider: playback.provider,
     ready: Boolean(playback.readyToStream),

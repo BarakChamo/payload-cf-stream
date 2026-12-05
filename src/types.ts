@@ -413,6 +413,8 @@ export type VideoPlayback = {
   assetId: string
   /** ISO timestamp when the signed token expires. */
   expiresAt?: string
+  /** Mux Data environment key (public), when the Mux provider sets `data.envKey`. See `monitorMuxData`. */
+  muxDataEnvKey?: string
   playbackId?: string
   provider: string
   readyToStream: boolean
