@@ -32,11 +32,6 @@ export const videoPlugin =
       )
     }
 
-    const sourceCollection = options.audioTracks.sourceCollection
-    if (enabled && sourceCollection && !collections.some((c) => c.slug === sourceCollection && c.upload)) {
-      throw new Error(`[payload-video-streaming] \`audioTracks.sourceCollection\` must be an upload collection, but "${sourceCollection}" isn't one`)
-    }
-
     let collection = buildVideosCollection(service, enabled)
     if (pluginOptions.collection?.access) {
       collection = { ...collection, access: { ...collection.access, ...pluginOptions.collection.access } }
@@ -87,6 +82,19 @@ export const videoPlugin =
       const existing = jobs.autoRun
       jobs.autoRun =
         typeof existing === 'function' ? async (payload) => [...(await existing(payload)), entry] : [...(existing ?? []), entry]
+    }
+
+    const sourceCollection = options.audioTracks.sourceCollection
+    if (enabled && sourceCollection) {
+      // Checked when Payload starts, once every plugin has added its collections.
+      const onInit = config.onInit
+      config.onInit = async (payload) => {
+        const collection = (payload.collections as Record<string, { config: { upload?: unknown } } | undefined>)[sourceCollection]
+        if (!collection?.config.upload) {
+          throw new Error(`[payload-video-streaming] \`audioTracks.sourceCollection\` must be an upload collection, but "${sourceCollection}" isn't one`)
+        }
+        await onInit?.(payload)
+      }
     }
 
     return config

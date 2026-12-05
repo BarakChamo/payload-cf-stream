@@ -220,12 +220,15 @@ describe('audio track options', () => {
     expect(() => resolveOptions({ ...base, audioTracks: { sourceUrl: 'https://x' as never } })).toThrow(/sourceUrl/)
   })
 
-  it('needs an existing upload collection, and mounts no endpoints when off', () => {
+  it('needs an existing upload collection, and mounts no endpoints when off', async () => {
     const plugin = (options: object, collections: Config['collections'] = []) =>
       videoPlugin({ providers: [new StubProvider()], ...options })({ collections } as Config) as Config
-    expect(() => plugin({ audioTracks: { sourceCollection: 'media' } })).toThrow(/"media" isn't one/)
-    expect(() => plugin({ audioTracks: { sourceCollection: 'media' } }, [{ slug: 'media', fields: [] }])).toThrow(/upload collection/)
-    expect(() => plugin({ audioTracks: { sourceCollection: 'media' } }, [{ slug: 'media', fields: [], upload: true }])).not.toThrow()
+    // Checked when Payload starts, so a collection added by a later plugin counts.
+    const init = (collections: Record<string, { config: { upload?: unknown } }>) =>
+      plugin({ audioTracks: { sourceCollection: 'media' } }).onInit!({ collections } as never)
+    await expect(init({})).rejects.toThrow(/"media" isn't one/)
+    await expect(init({ media: { config: {} } })).rejects.toThrow(/upload collection/)
+    await expect(init({ media: { config: { upload: true } } })).resolves.toBeUndefined()
     const paths = (options: object) =>
       (plugin(options).collections?.find((c) => c.slug === 'videos')?.endpoints || []).map((e) => (e as { path: string }).path)
     expect(paths({})).toContain('/:id/audio-tracks')
