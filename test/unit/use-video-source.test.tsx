@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ClientVideo } from '../../src/frontend/ClientVideo.js'
 import type { UseVideoSourceResult } from '../../src/frontend/useVideoSource.js'
 import { useVideoSource } from '../../src/frontend/useVideoSource.js'
 import type { VideoPlayback } from '../../src/types.js'
-
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+import { requestUrl } from './_fetch.js'
+import { must } from './_helpers.js'
 
 const base = 'https://customer-abc.cloudflarestream.com'
 const playback = (id = 'uid1', extra: Partial<VideoPlayback> = {}): VideoPlayback => ({
@@ -28,11 +28,22 @@ const playback = (id = 'uid1', extra: Partial<VideoPlayback> = {}): VideoPlaybac
 	...extra,
 })
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+const json = (body: unknown, status = 200) => Response.json(body, { status })
+
+/** @description A fetch double answering the playback endpoint and the document endpoint. */
+const byEndpoint =
+	(onPlayback: () => Response, onDocument: () => Response) => async (url: RequestInfo | URL) =>
+		requestUrl(url).endsWith('/playback') ? onPlayback() : onDocument()
+
+const settle = async () => {
+	await new Promise<void>((r) => {
+		setTimeout(r, 0)
+	})
+}
 
 const renderHook = async (video: unknown, fetchImpl?: typeof fetch) => {
 	const result: { current: UseVideoSourceResult | null } = { current: null }
-	const Probe = () => {
+	function Probe() {
 		result.current = useVideoSource(video, {
 			apiBase: '/cms/api/',
 			collectionSlug: 'videos',
@@ -45,15 +56,21 @@ const renderHook = async (video: unknown, fetchImpl?: typeof fetch) => {
 		root.render(<Probe />)
 	})
 	await act(async () => {
-		await new Promise((r) => setTimeout(r, 0))
+		await settle()
 	})
 	return {
 		result,
 		unmount: () => {
-			act(() => root.unmount())
+			act(() => {
+				root.unmount()
+			})
 		},
 	}
 }
+
+beforeAll(() => {
+	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+})
 
 afterEach(() => {
 	vi.restoreAllMocks()
@@ -72,7 +89,7 @@ describe('useVideoSource', () => {
 			loading: false,
 			source: { hls: `${base}/uid1/manifest/video.m3u8`, title: 'A' },
 		})
-		await unmount()
+		unmount()
 	})
 
 	it('fetches an unpopulated video by id with the visitor session', async () => {
@@ -81,10 +98,10 @@ describe('useVideoSource', () => {
 		)
 		const { result, unmount } = await renderHook(5, fetchImpl)
 		expect(fetchImpl).toHaveBeenCalledTimes(1)
-		expect(fetchImpl.mock.calls[0]![0]).toBe('/cms/api/videos/5?depth=0')
-		expect(fetchImpl.mock.calls[0]![1]).toMatchObject({ credentials: 'include' })
+		expect(must(fetchImpl.mock.calls[0])[0]).toBe('/cms/api/videos/5?depth=0')
+		expect(must(fetchImpl.mock.calls[0])[1]).toMatchObject({ credentials: 'include' })
 		expect(result.current?.source).toMatchObject({ id: 5, title: 'Fetched' })
-		await unmount()
+		unmount()
 	})
 
 	it('asks the playback endpoint for a token when the server could not sign', async () => {
@@ -93,20 +110,22 @@ describe('useVideoSource', () => {
 			signedPlayback: true,
 			signed: true,
 		})
-		const fetchImpl = vi.fn<typeof fetch>(async (url) =>
-			String(url).endsWith('/playback')
-				? json(signed)
-				: json({
+		const fetchImpl = vi.fn<typeof fetch>(
+			byEndpoint(
+				() => json(signed),
+				() =>
+					json({
 						id: 'p1',
 						playback: playback('x', { signedPlayback: true, urls: null }),
 						title: 'Private',
 					}),
+			),
 		)
 		const { result, unmount } = await renderHook(
 			{ id: 'p1', playback: playback('x', { signedPlayback: true, urls: null }) },
 			fetchImpl,
 		)
-		expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual([
+		expect(fetchImpl.mock.calls.map((c) => c[0])).toStrictEqual([
 			'/cms/api/videos/p1?depth=0',
 			'/cms/api/videos/p1/playback',
 		])
@@ -115,47 +134,50 @@ describe('useVideoSource', () => {
 			signed: true,
 			title: 'Private',
 		})
-		await unmount()
+		unmount()
 	})
 
 	it('reports access and not-found errors', async () => {
 		const denied = await renderHook(
 			{ id: 'p2', playback: playback('x', { signedPlayback: true, urls: null }) },
-			vi.fn<typeof fetch>(async (url) =>
-				String(url).endsWith('/playback')
-					? json({ errors: [] }, 403)
-					: json({ id: 'p2', playback: null }),
+			vi.fn<typeof fetch>(
+				byEndpoint(
+					() => json({ errors: [] }, 403),
+					() => json({ id: 'p2', playback: null }),
+				),
 			),
 		)
 		expect(denied.result.current?.error?.message).toBe('You may not watch this video')
 		expect(denied.result.current?.source).toBeNull()
-		await denied.unmount()
+		denied.unmount()
 
 		const missing = await renderHook(
 			99,
 			vi.fn<typeof fetch>(async () => json({}, 404)),
 		)
 		expect(missing.result.current?.error?.message).toBe('Video not found')
-		await missing.unmount()
+		missing.unmount()
 	})
 
 	it('fetches a fresh token when the server-signed one is about to expire', async () => {
-		const soon = new Date(Date.now() + 30_000).toISOString() // Inside the 60s refresh margin
+		// Inside the 60s refresh margin
+		const soon = new Date(Date.now() + 30_000).toISOString()
 		const fresh = playback('fresh', {
 			expiresAt: new Date(Date.now() + 7_200_000).toISOString(),
 			signed: true,
 		})
-		const fetchImpl = vi.fn<typeof fetch>(async (url) =>
-			String(url).endsWith('/playback')
-				? json(fresh)
-				: json({ id: 3, playback: playback('old', { expiresAt: soon, signed: true }) }),
+		const fetchImpl = vi.fn<typeof fetch>(
+			byEndpoint(
+				() => json(fresh),
+				() => json({ id: 3, playback: playback('old', { expiresAt: soon, signed: true }) }),
+			),
 		)
 		const { result, unmount } = await renderHook(
 			{ id: 3, playback: playback('old', { expiresAt: soon, signed: true }) },
 			fetchImpl,
 		)
 		expect(result.current?.source?.hls).toBe(`${base}/fresh/manifest/video.m3u8`)
-		await unmount()
+		unmount()
 	})
 })
 
@@ -171,18 +193,22 @@ describe('ClientVideo', () => {
 				<ClientVideo
 					apiBase="/api"
 					fetch={fetchImpl}
-					player={({ source }) => <video data-testid="custom" src={source.hls} />}
+					player={({ source }) => (
+						<video data-testid="custom" src={source.hls}>
+							<track kind="captions" />
+						</video>
+					)}
 					video={8}
 				/>,
 			)
 		})
 		await act(async () => {
-			await new Promise((r) => setTimeout(r, 0))
+			await settle()
 		})
 		expect(container.querySelector('[data-testid="custom"]')?.getAttribute('src')).toBe(
 			`${base}/uid1/manifest/video.m3u8`,
 		)
-		await act(() => {
+		act(() => {
 			root.unmount()
 		})
 	})

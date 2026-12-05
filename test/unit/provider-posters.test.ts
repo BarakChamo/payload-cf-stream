@@ -14,6 +14,8 @@ import { muxFrameUrl } from '../../src/providers/mux/urls.js'
 import { FakeBunnyStream } from '../../src/testing/bunny.js'
 import { FakeCloudflareStream } from '../../src/testing/cloudflare.js'
 import { FakeMux } from '../../src/testing/mux.js'
+import { must } from './_helpers.js'
+import { urlsOf } from './mux/_helpers.js'
 
 const play = { allowNetwork: false, expiresIn: 600, sign: true }
 
@@ -24,7 +26,7 @@ describe('Cloudflare Stream posters', () => {
 	})
 
 	afterAll(async () => {
-		await fake?.stop()
+		await fake.stop()
 	})
 
 	it('addresses any frame by time, for uids and signed tokens', () => {
@@ -41,20 +43,21 @@ describe('Cloudflare Stream posters', () => {
 		const { assetId } = fake.addAsset()
 		const base = { assetId, signedPlayback: false }
 
-		const still = (await provider.playback({ ...base, poster: { mode: 'frame', time: 2 } }, play))
-			.urls!
+		const still = await urlsOf(
+			provider.playback({ ...base, poster: { mode: 'frame', time: 2 } }, play),
+		)
 		expect(still.poster).toBe(still.thumbnail)
 		expect(still.iframe).not.toContain('poster=')
 
-		const clip = (
-			await provider.playback(
+		const clip = await urlsOf(
+			provider.playback(
 				{ ...base, poster: { clip: { duration: 4, start: 2 }, mode: 'animated' } },
 				play,
-			)
-		).urls!
-		const gif = new URL(clip.poster!)
+			),
+		)
+		const gif = new URL(must(clip.poster, 'poster'))
 		expect(gif.pathname.endsWith('/thumbnails/thumbnail.gif')).toBe(true)
-		expect(Object.fromEntries(gif.searchParams)).toEqual({
+		expect(Object.fromEntries(gif.searchParams)).toStrictEqual({
 			duration: '4s',
 			fps: '8',
 			height: '270',
@@ -62,15 +65,15 @@ describe('Cloudflare Stream posters', () => {
 		})
 		expect(clip.animated).toBe(clip.poster)
 		expect(new URL(clip.iframe).searchParams.get('poster')).toBe(clip.poster)
-		const res = await fetch(clip.poster!)
+		const res = await fetch(must(clip.poster, 'poster'))
 		expect(res.headers.get('content-type')).toBe('image/gif')
 
-		const image = (
-			await provider.playback(
+		const image = await urlsOf(
+			provider.playback(
 				{ ...base, poster: { imageUrl: 'https://cms.example/media/p.jpg', mode: 'image' } },
 				play,
-			)
-		).urls!
+			),
+		)
 		expect(image.poster).toBe('https://cms.example/media/p.jpg')
 		expect(new URL(image.iframe).searchParams.get('poster')).toBe('https://cms.example/media/p.jpg')
 		expect(image.thumbnail).toBe(still.thumbnail)
@@ -84,7 +87,7 @@ describe('Mux posters', () => {
 	})
 
 	afterAll(async () => {
-		await fake?.stop()
+		await fake.stop()
 	})
 
 	it('addresses frames by time on public playback ids only', () => {
@@ -101,36 +104,39 @@ describe('Mux posters', () => {
 		const { assetId, playbackId } = fake.addAsset()
 		const base = { assetId, playbackId, signedPlayback: false }
 
-		const clip = (
-			await mux.playback(
+		const clip = await urlsOf(
+			mux.playback(
 				{ ...base, poster: { clip: { duration: 3, start: 1.5 }, mode: 'animated' } },
 				play,
-			)
-		).urls!
-		const webp = new URL(clip.poster!)
+			),
+		)
+		const webp = new URL(must(clip.poster, 'poster'))
 		expect(webp.pathname.endsWith('/animated.webp')).toBe(true)
 		expect(webp.searchParams.get('start')).toBe('1.5')
 		expect(webp.searchParams.get('end')).toBe('4.5')
 		expect(new URL(clip.iframe).searchParams.get('poster')).toBe(clip.poster)
-		expect(clip.storyboard).toMatch(/\/storyboard\.vtt$/)
-		const vtt = await (await fetch(clip.storyboard!)).text()
+		expect(clip.storyboard).toMatch(/\/storyboard\.vtt$/u)
+		const storyboard = await fetch(must(clip.storyboard, 'storyboard'))
+		const vtt = await storyboard.text()
 		expect(vtt).toContain('storyboard.jpg#xywh=0,0,160,90')
 
-		const image = (
-			await mux.playback(
+		const image = await urlsOf(
+			mux.playback(
 				{ ...base, poster: { imageUrl: 'https://cms.example/p.png', mode: 'image' } },
 				play,
-			)
-		).urls!
+			),
+		)
 		expect(image.poster).toBe('https://cms.example/p.png')
-		expect(new URL(image.watch!).searchParams.get('poster')).toBe('https://cms.example/p.png')
+		expect(new URL(must(image.watch, 'watch URL')).searchParams.get('poster')).toBe(
+			'https://cms.example/p.png',
+		)
 	})
 
 	it('signs the clip range into the animated token of signed videos', async () => {
 		const mux = muxVideo({ ...fake.providerOptions, ...fake.localSigningOptions() })
 		const { assetId, playbackId } = fake.addAsset({ signedPlayback: true })
-		const urls = (
-			await mux.playback(
+		const urls = await urlsOf(
+			mux.playback(
 				{
 					assetId,
 					playbackId,
@@ -138,13 +144,14 @@ describe('Mux posters', () => {
 					signedPlayback: true,
 				},
 				play,
-			)
-		).urls!
-		const token = new URL(urls.poster!).searchParams.get('token')!
+			),
+		)
+		const token = must(new URL(must(urls.poster, 'poster')).searchParams.get('token'), 'token')
 		expect(decodeMuxToken(token).payload).toMatchObject({ aud: 'g', end: 7, start: 5 })
 		expect(new URL(urls.iframe).searchParams.get('poster')).toBe(urls.poster)
-		expect(new URL(urls.storyboard!).searchParams.get('token')).toBeTruthy()
-		expect((await fetch(urls.poster!)).status).toBe(200)
+		expect(new URL(must(urls.storyboard, 'storyboard')).searchParams.get('token')).toMatch(/\S/u)
+		const poster = await fetch(must(urls.poster, 'poster'))
+		expect(poster.status).toBe(200)
 	})
 })
 
@@ -155,19 +162,19 @@ describe('Bunny Stream posters', () => {
 	})
 
 	afterAll(async () => {
-		await fake?.stop()
+		await fake.stop()
 	})
 
 	it('offers its five generated thumbnails and applies the chosen one', async () => {
 		const bunny = bunnyStream(fake.providerOptions)
 		const { assetId } = fake.addAsset()
-		const asset = (await bunny.getAsset({ assetId }))!
+		const asset = must(await bunny.getAsset({ assetId }), 'asset')
 		const choices = bunny.posterChoices({
 			assetId,
 			providerData: asset.providerData,
 			signedPlayback: false,
 		})
-		expect(choices.map((u) => u.split('/').pop())).toEqual([
+		expect(choices.map((u) => u.split('/').pop())).toStrictEqual([
 			'thumbnail_1.jpg',
 			'thumbnail_2.jpg',
 			'thumbnail_3.jpg',
@@ -176,20 +183,20 @@ describe('Bunny Stream posters', () => {
 		])
 
 		// Bunny copies the chosen thumbnail to a new file name, which playback then follows.
-		const updated = (await bunny.updateAsset({ assetId }, { poster: { choice: 3 } }))!
-		const fakeVideo = fake.videos.get(assetId)!
+		const updated = must(
+			await bunny.updateAsset({ assetId }, { poster: { choice: 3 } }),
+			'updated asset',
+		)
+		const fakeVideo = must(fake.videos.get(assetId), 'fake video')
 		expect(fakeVideo.thumbnailSource).toBe('thumbnail_3.jpg')
-		expect(fakeVideo.thumbnailFileName).toMatch(/^thumbnail_[0-9a-f]{8}\.jpg$/)
-		const urls = (
-			await bunny.playback(
-				{ assetId, providerData: updated.providerData, signedPlayback: false },
-				play,
-			)
-		).urls!
+		expect(fakeVideo.thumbnailFileName).toMatch(/^thumbnail_[0-9a-f]{8}\.jpg$/u)
+		const urls = await urlsOf(
+			bunny.playback({ assetId, providerData: updated.providerData, signedPlayback: false }, play),
+		)
 		expect(urls.thumbnail.endsWith(`/${fakeVideo.thumbnailFileName}`)).toBe(true)
 		expect(urls.poster).toBe(urls.thumbnail)
 		await expect(bunny.updateAsset({ assetId }, { poster: { choice: 6 } })).rejects.toThrow(
-			/1 to 5/,
+			/1 to 5/u,
 		)
 	})
 
@@ -197,22 +204,24 @@ describe('Bunny Stream posters', () => {
 		const bunny = bunnyStream(fake.providerOptions)
 		const { assetId } = fake.addAsset()
 		await bunny.updateAsset({ assetId }, { poster: { imageUrl: 'https://cms.example/p.jpg' } })
-		expect(fake.videos.get(assetId)!.customThumbnailUrl).toBe('https://cms.example/p.jpg')
+		expect(must(fake.videos.get(assetId), 'fake video').customThumbnailUrl).toBe(
+			'https://cms.example/p.jpg',
+		)
 		await expect(
 			bunny.updateAsset({ assetId }, { poster: { imageUrl: 'http://localhost:3000/p.jpg' } }),
-		).rejects.toThrow()
+		).rejects.toThrow(/Failed to download the thumbnail image/u)
 
-		const animated = (
-			await bunny.playback(
+		const animated = await urlsOf(
+			bunny.playback(
 				{
 					assetId,
 					poster: { clip: { duration: 3, start: 0 }, mode: 'animated' },
 					signedPlayback: false,
 				},
 				play,
-			)
-		).urls!
-		expect(animated.poster!.endsWith('/preview.webp')).toBe(true)
+			),
+		)
+		expect(must(animated.poster, 'poster').endsWith('/preview.webp')).toBe(true)
 		expect(animated.storyboard).toBeUndefined()
 	})
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { fillSeries, resolveStatsQuery, statsBuckets } from '../../src/core/stats.js'
+import { stub } from './_helpers.js'
 
 const CAP = {
 	granularities: ['day', 'hour'] as const,
@@ -13,13 +14,15 @@ const NOW = new Date('2026-12-04T13:20:00Z')
 describe('resolveStatsQuery', () => {
 	it('resolves named ranges to whole UTC days ending after now', () => {
 		const { clamped, query } = resolveStatsQuery({ range: '7d' }, CAP, NOW)
-		expect(query).toEqual({
+		expect(query).toStrictEqual({
 			from: new Date('2026-11-28T00:00:00Z'),
 			granularity: 'day',
 			to: new Date('2026-12-05T00:00:00Z'),
 		})
 		expect(clamped).toBe(false)
-		expect(resolveStatsQuery({}, CAP, NOW).query.from).toEqual(new Date('2026-11-05T00:00:00Z'))
+		expect(resolveStatsQuery({}, CAP, NOW).query.from).toStrictEqual(
+			new Date('2026-11-05T00:00:00Z'),
+		)
 	})
 
 	it('rounds explicit dates to buckets and hours by hour', () => {
@@ -28,7 +31,7 @@ describe('resolveStatsQuery', () => {
 			CAP,
 			NOW,
 		)
-		expect(query).toEqual({
+		expect(query).toStrictEqual({
 			from: new Date('2026-12-04T09:00:00Z'),
 			granularity: 'hour',
 			to: new Date('2026-12-04T12:00:00Z'),
@@ -38,22 +41,20 @@ describe('resolveStatsQuery', () => {
 	it("moves `from` forward to the provider's history and says so", () => {
 		const { clamped, query } = resolveStatsQuery({ range: '90d' }, { ...CAP, historyDays: 30 }, NOW)
 		expect(clamped).toBe(true)
-		expect(query.from).toEqual(new Date('2026-11-04T00:00:00Z'))
+		expect(query.from).toStrictEqual(new Date('2026-11-04T00:00:00Z'))
 	})
 
 	it('rejects unsupported granularities, unknown ranges and backwards dates (400)', () => {
 		expect(() =>
 			resolveStatsQuery({ granularity: 'hour' }, { ...CAP, granularities: ['day'] }, NOW),
-		).toThrow(/by day/)
-		expect(() => resolveStatsQuery({ range: '1y' as never }, CAP, NOW)).toThrow(/Unknown range/)
+		).toThrow(/by day/u)
+		expect(() => resolveStatsQuery({ range: stub('1y') }, CAP, NOW)).toThrow(/Unknown range/u)
 		expect(() => resolveStatsQuery({ from: '2026-12-04', to: '2026-12-01' }, CAP, NOW)).toThrow(
-			/before/,
+			/before/u,
 		)
-		try {
-			resolveStatsQuery({ from: 'nope' }, CAP, NOW)
-		} catch (error) {
-			expect((error as { status: number }).status).toBe(400)
-		}
+		expect(() => resolveStatsQuery({ from: 'nope' }, CAP, NOW)).toThrow(
+			expect.objectContaining({ status: 400 }),
+		)
 	})
 })
 
@@ -65,7 +66,7 @@ describe('statsBuckets and fillSeries', () => {
 	}
 
 	it('lists every bucket start', () => {
-		expect(statsBuckets(query)).toEqual([
+		expect(statsBuckets(query)).toStrictEqual([
 			'2026-12-01T00:00:00.000Z',
 			'2026-12-02T00:00:00.000Z',
 			'2026-12-03T00:00:00.000Z',
@@ -76,7 +77,7 @@ describe('statsBuckets and fillSeries', () => {
 		const series = fillSeries(query, new Map([['2026-12-02T00:00:00.000Z', { views: 4 }]]), {
 			views: true,
 		})
-		expect(series).toEqual([
+		expect(series).toStrictEqual([
 			{ t: '2026-12-01T00:00:00.000Z', views: 0 },
 			{ t: '2026-12-02T00:00:00.000Z', views: 4 },
 			{ t: '2026-12-03T00:00:00.000Z', views: 0 },

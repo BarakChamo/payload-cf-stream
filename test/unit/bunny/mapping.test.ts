@@ -32,7 +32,7 @@ const video = (overrides: Partial<BunnyVideo> = {}): BunnyVideo => ({
 
 describe('status tables', () => {
 	it('maps every API status (0–8)', () => {
-		expect(BUNNY_API_STATUS_MAP).toEqual({
+		expect(BUNNY_API_STATUS_MAP).toStrictEqual({
 			0: 'waiting',
 			1: 'queued',
 			2: 'processing',
@@ -48,7 +48,7 @@ describe('status tables', () => {
 	})
 
 	it('maps webhook statuses, whose numbers differ from the API', () => {
-		expect(BUNNY_WEBHOOK_STATUS_MAP).toEqual({
+		expect(BUNNY_WEBHOOK_STATUS_MAP).toStrictEqual({
 			0: 'queued',
 			1: 'processing',
 			2: 'processing',
@@ -138,7 +138,7 @@ describe('videoToAsset', () => {
 					transcodingMessages: [{ issueCode: 5, level: 3, message: 'Too long' }],
 				}),
 			),
-		).toEqual({
+		).toStrictEqual({
 			code: 'VideoExceededMaxDuration',
 			message: 'Too long',
 		})
@@ -150,23 +150,23 @@ describe('videoToAsset', () => {
 					transcodingMessages: [{ issueCode: 0, level: 3, message: 'Bad', value: 'ERR_X' }],
 				}),
 			),
-		).toEqual({
+		).toStrictEqual({
 			code: 'ERR_X',
 			message: 'Bad',
 		})
-		expect(bunnyError(video({ status: 6 }))).toEqual({ code: 'UploadFailed', message: null })
-		expect(bunnyError(video({ status: 5 }))).toEqual({ code: 'Error', message: null })
+		expect(bunnyError(video({ status: 6 }))).toStrictEqual({ code: 'UploadFailed', message: null })
+		expect(bunnyError(video({ status: 5 }))).toStrictEqual({ code: 'Error', message: null })
 		expect(
 			bunnyError(
 				video({ status: 4, transcodingMessages: [{ issueCode: 2, level: 2, message: 'warn' }] }),
 			),
-		).toEqual({ code: null, message: null })
+		).toStrictEqual({ code: null, message: null })
 	})
 })
 
 describe('captions, meta tags and MP4 fallback', () => {
 	it('marks -auto tracks as generated', () => {
-		expect(captionToNeutral({ label: 'English', srclang: 'en' })).toEqual({
+		expect(captionToNeutral({ label: 'English', srclang: 'en' })).toStrictEqual({
 			generated: false,
 			label: 'English',
 			language: 'en',
@@ -182,12 +182,12 @@ describe('captions, meta tags and MP4 fallback', () => {
 	it('stores meta and the creator as meta tags', () => {
 		expect(
 			toMetaTags({ campaign: 'launch', count: 2, 'bad key': 'x', nothing: null }, 'u1'),
-		).toEqual([
+		).toStrictEqual([
 			{ property: 'campaign', value: 'launch' },
 			{ property: 'count', value: '2' },
 			{ property: 'creator', value: 'u1' },
 		])
-		expect(toMetaTags(undefined)).toEqual([])
+		expect(toMetaTags(undefined)).toStrictEqual([])
 	})
 
 	it('picks the best MP4 fallback rendition', () => {

@@ -1,29 +1,33 @@
 // @vitest-environment happy-dom
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vitest'
 
 import type { PluginApi } from '../../src/components/api.js'
+import { useUploadQueue } from '../../src/components/useUploadQueue.js'
 import type { CreateUploadResult } from '../../src/types.js'
-
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+import { must, stub } from './_helpers.js'
 
 interface Started {
 	callbacks: {
 		onCreated?: (r: CreateUploadResult) => void
 		onProgress?: (l: number, t: number) => void
 	}
-	cancel: ReturnType<typeof vi.fn>
+	cancel: Mock<() => void>
 	fail: (message: string) => void
 	file: File
 	finish: () => void
 	options: { provider?: string }
-	pause: ReturnType<typeof vi.fn>
-	resume: ReturnType<typeof vi.fn>
+	pause: Mock<() => void>
+	resume: Mock<() => void>
 }
 
-const started: Started[] = []
-let nextId = 1
+const mockState = vi.hoisted((): { nextId: number; started: Started[] } => ({
+	nextId: 1,
+	started: [],
+}))
+const { started } = mockState
 
 vi.mock('../../src/components/uploadFile.js', () => ({
 	uploadVideoFile: (
@@ -38,14 +42,16 @@ vi.mock('../../src/components/uploadFile.js', () => ({
 			resolve = res
 			reject = rej
 		})
+		const id = mockState.nextId
+		mockState.nextId += 1
 		const result: CreateUploadResult = {
-			id: nextId++,
+			id,
 			provider: 'fake',
 			upload: { protocol: 'tus', ref: {} },
 		}
 		const entry: Started = {
 			callbacks,
-			cancel: vi.fn(() => {
+			cancel: vi.fn<() => void>(() => {
 				reject(new Error('Upload cancelled'))
 			}),
 			fail: (message) => {
@@ -57,16 +63,16 @@ vi.mock('../../src/components/uploadFile.js', () => ({
 				resolve(result)
 			},
 			options,
-			pause: vi.fn(),
-			resume: vi.fn(),
+			pause: vi.fn<() => void>(),
+			resume: vi.fn<() => void>(),
 		}
-		started.push(entry)
-		queueMicrotask(() => callbacks.onCreated?.(result))
+		mockState.started.push(entry)
+		queueMicrotask(() => {
+			callbacks.onCreated?.(result)
+		})
 		return { cancel: entry.cancel, canPause: true, done, pause: entry.pause, resume: entry.resume }
 	},
 }))
-
-const { useUploadQueue } = await import('../../src/components/useUploadQueue.js')
 
 type Queue = ReturnType<typeof useUploadQueue>
 const files = (n: number) =>
@@ -74,17 +80,24 @@ const files = (n: number) =>
 		{ length: n },
 		(_, i) => new File(['x'.repeat(i + 1)], `clip-${i + 1}.mp4`, { type: 'video/mp4' }),
 	)
-const flush = async () => act(async () => new Promise((r) => setTimeout(r, 0)))
+const flush = async () =>
+	act(async () => {
+		await new Promise<void>((r) => {
+			setTimeout(r, 0)
+		})
+	})
 
 let root: ReturnType<typeof createRoot>
 let queue!: Queue
 const uploaded: string[] = []
 
 const mount = async (options: Parameters<typeof useUploadQueue>[1] = {}, strict = false) => {
-	const Probe = () => {
-		queue = useUploadQueue({} as PluginApi, {
+	function Probe() {
+		queue = useUploadQueue(stub<PluginApi>({}), {
 			...options,
-			onUploaded: (_r, f) => uploaded.push(f.name),
+			onUploaded: (_r, f) => {
+				uploaded.push(f.name)
+			},
 		})
 		return null
 	}
@@ -104,6 +117,9 @@ const mount = async (options: Parameters<typeof useUploadQueue>[1] = {}, strict 
 
 const statuses = () => queue.items.map((i) => i.status)
 
+beforeAll(() => {
+	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+})
 beforeEach(() => {
 	started.length = 0
 	uploaded.length = 0
@@ -121,18 +137,22 @@ describe('useUploadQueue', () => {
 			queue.add(files(5))
 		})
 		await flush()
-		expect(started.map((s) => s.file.name)).toEqual(['clip-1.mp4', 'clip-2.mp4'])
-		expect(started[0]!.options.provider).toBe('mux')
-		expect(statuses()).toEqual(['uploading', 'uploading', 'queued', 'queued', 'queued'])
+		expect(started.map((s) => s.file.name)).toStrictEqual(['clip-1.mp4', 'clip-2.mp4'])
+		expect(must(started[0]).options.provider).toBe('mux')
+		expect(statuses()).toStrictEqual(['uploading', 'uploading', 'queued', 'queued', 'queued'])
 
 		await act(async () => {
-			started[1]!.finish()
+			must(started[1]).finish()
 		})
 		await flush()
-		expect(started.map((s) => s.file.name)).toEqual(['clip-1.mp4', 'clip-2.mp4', 'clip-3.mp4'])
-		expect(statuses()).toEqual(['uploading', 'done', 'uploading', 'queued', 'queued'])
+		expect(started.map((s) => s.file.name)).toStrictEqual([
+			'clip-1.mp4',
+			'clip-2.mp4',
+			'clip-3.mp4',
+		])
+		expect(statuses()).toStrictEqual(['uploading', 'done', 'uploading', 'queued', 'queued'])
 		expect(queue.items[1]).toMatchObject({ loaded: 2, result: { id: 2 } })
-		expect(uploaded).toEqual(['clip-2.mp4'])
+		expect(uploaded).toStrictEqual(['clip-2.mp4'])
 
 		// Finish whatever is running until the queue drains.
 		const running = () =>
@@ -143,7 +163,7 @@ describe('useUploadQueue', () => {
 			})
 			await flush()
 		}
-		expect(statuses()).toEqual(['done', 'done', 'done', 'done', 'done'])
+		expect(statuses()).toStrictEqual(['done', 'done', 'done', 'done', 'done'])
 		expect(started).toHaveLength(5)
 	})
 
@@ -153,18 +173,18 @@ describe('useUploadQueue', () => {
 			queue.add(files(2))
 		})
 		await flush()
-		const key = queue.items[0]!.key
+		const key = must(queue.items[0]).key
 		await act(async () => {
 			queue.pause(key)
 		})
 		await flush()
-		expect(started[0]!.pause).toHaveBeenCalled()
-		expect(statuses()).toEqual(['paused', 'queued'])
+		expect(must(started[0]).pause).toHaveBeenCalledWith()
+		expect(statuses()).toStrictEqual(['paused', 'queued'])
 		expect(started).toHaveLength(1)
 		await act(async () => {
 			queue.resume(key)
 		})
-		expect(started[0]!.resume).toHaveBeenCalled()
+		expect(must(started[0]).resume).toHaveBeenCalledWith()
 		expect(statuses()[0]).toBe('uploading')
 	})
 
@@ -174,23 +194,24 @@ describe('useUploadQueue', () => {
 			queue.add(files(2))
 		})
 		await flush()
+		// Still queued: never starts
 		await act(async () => {
-			queue.cancel(queue.items[1]!.key)
-		}) // Still queued: never starts
+			queue.cancel(must(queue.items[1]).key)
+		})
 		await act(async () => {
-			queue.cancel(queue.items[0]!.key)
+			queue.cancel(must(queue.items[0]).key)
 		})
 		await flush()
-		expect(started[0]!.cancel).toHaveBeenCalled()
-		expect(statuses()).toEqual(['cancelled', 'cancelled'])
+		expect(must(started[0]).cancel).toHaveBeenCalledWith()
+		expect(statuses()).toStrictEqual(['cancelled', 'cancelled'])
 		expect(started).toHaveLength(1)
 
 		await act(async () => {
-			queue.retry(queue.items[0]!.key)
+			queue.retry(must(queue.items[0]).key)
 		})
 		await flush()
 		expect(started).toHaveLength(2)
-		expect(statuses()).toEqual(['uploading', 'cancelled'])
+		expect(statuses()).toStrictEqual(['uploading', 'cancelled'])
 	})
 
 	it('reports failures per file and keeps going', async () => {
@@ -200,7 +221,7 @@ describe('useUploadQueue', () => {
 		})
 		await flush()
 		await act(async () => {
-			started[0]!.fail('Upload failed (HTTP 413)')
+			must(started[0]).fail('Upload failed (HTTP 413)')
 		})
 		await flush()
 		expect(queue.items[0]).toMatchObject({ error: 'Upload failed (HTTP 413)', status: 'error' })
@@ -214,13 +235,13 @@ describe('useUploadQueue', () => {
 		})
 		await flush()
 		await act(async () => {
-			started[0]!.finish()
+			must(started[0]).finish()
 		})
 		await flush()
 		await act(async () => {
 			queue.clearFinished()
 		})
-		expect(queue.items.map((i) => i.file.name)).toEqual(['clip-2.mp4'])
+		expect(queue.items.map((i) => i.file.name)).toStrictEqual(['clip-2.mp4'])
 	})
 
 	it('works under StrictMode: each file uploads exactly once', async () => {
@@ -229,12 +250,16 @@ describe('useUploadQueue', () => {
 			queue.add(files(4))
 		})
 		await flush()
-		expect(started.map((s) => s.file.name)).toEqual(['clip-1.mp4', 'clip-2.mp4', 'clip-3.mp4'])
+		expect(started.map((s) => s.file.name)).toStrictEqual([
+			'clip-1.mp4',
+			'clip-2.mp4',
+			'clip-3.mp4',
+		])
 		await act(async () => {
-			started[0]!.finish()
+			must(started[0]).finish()
 		})
 		await flush()
-		expect(started.map((s) => s.file.name)).toEqual([
+		expect(started.map((s) => s.file.name)).toStrictEqual([
 			'clip-1.mp4',
 			'clip-2.mp4',
 			'clip-3.mp4',
@@ -252,6 +277,7 @@ describe('useUploadQueue', () => {
 			root.unmount()
 		})
 		expect(started.every((s) => s.cancel.mock.calls.length === 1)).toBe(true)
-		root = createRoot(document.createElement('div')) // For afterEach
+		// For afterEach
+		root = createRoot(document.createElement('div'))
 	})
 })

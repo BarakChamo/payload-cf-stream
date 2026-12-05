@@ -32,17 +32,17 @@ describe('encodeTusMetadata', () => {
 			name: 'Vidéo 🎬, with comma',
 			requiresignedurls: true,
 		}
-		expect(decodeTusMetadata(encodeTusMetadata(input))).toEqual(input)
+		expect(decodeTusMetadata(encodeTusMetadata(input))).toStrictEqual(input)
 	})
 
 	it('rejects keys with spaces or commas', () => {
-		expect(() => encodeTusMetadata({ 'bad key': 'x' })).toThrow(/Invalid tus metadata key/)
-		expect(() => encodeTusMetadata({ 'a,b': 'x' })).toThrow()
+		expect(() => encodeTusMetadata({ 'bad key': 'x' })).toThrow(/Invalid tus metadata key/u)
+		expect(() => encodeTusMetadata({ 'a,b': 'x' })).toThrow(/Invalid tus metadata key "a,b"/u)
 	})
 
 	it('decodes empty / missing headers', () => {
-		expect(decodeTusMetadata(undefined)).toEqual({})
-		expect(decodeTusMetadata('')).toEqual({})
+		expect(decodeTusMetadata(undefined)).toStrictEqual({})
+		expect(decodeTusMetadata('')).toStrictEqual({})
 	})
 })
 

@@ -15,14 +15,14 @@ describe('webhook signatures', () => {
 	it('matches the algorithm in the Cloudflare docs (HMAC-SHA256 of "time.body", hex)', () => {
 		// Independent computation using WebCrypto-equivalent node primitives
 		const sig = computeWebhookSignature(secret, 1_230_811_200, body)
-		expect(sig).toMatch(/^[0-9a-f]{64}$/)
+		expect(sig).toMatch(/^[0-9a-f]{64}$/u)
 		expect(computeWebhookSignature(secret, '1230811200', body)).toBe(sig)
 	})
 
 	it('verifies a valid signature', () => {
 		const now = 1_700_000_000
 		const header = createWebhookSignatureHeader(secret, body, now)
-		expect(verifyWebhookSignature({ header, now, rawBody: body, secret })).toEqual({
+		expect(verifyWebhookSignature({ header, now, rawBody: body, secret })).toStrictEqual({
 			ok: true,
 			timestamp: now,
 		})
@@ -71,7 +71,7 @@ describe('webhook signatures', () => {
 	})
 
 	it('parses headers with whitespace', () => {
-		expect(parseWebhookSignatureHeader(' time=5 , sig1=ab ')).toEqual({
+		expect(parseWebhookSignatureHeader(' time=5 , sig1=ab ')).toStrictEqual({
 			signatures: ['ab'],
 			time: 5,
 		})
@@ -85,20 +85,20 @@ describe('normalizeVideoError', () => {
 			normalizeVideoError({
 				status: { errorReasonCode: 'A', errorReasonText: 'a', state: 'error' },
 			}),
-		).toEqual({
+		).toStrictEqual({
 			code: 'A',
 			text: 'a',
 		})
 		expect(
 			normalizeVideoError({ status: { errReasonCode: 'B', errReasonText: 'b', state: 'error' } }),
-		).toEqual({
+		).toStrictEqual({
 			code: 'B',
 			text: 'b',
 		})
-		expect(normalizeVideoError({ status: { errorReasonCode: '', state: 'ready' } })).toEqual({
+		expect(normalizeVideoError({ status: { errorReasonCode: '', state: 'ready' } })).toStrictEqual({
 			code: undefined,
 			text: undefined,
 		})
-		expect(normalizeVideoError({})).toEqual({})
+		expect(normalizeVideoError({})).toStrictEqual({})
 	})
 })

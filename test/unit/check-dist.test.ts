@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -25,7 +25,7 @@ describe('findForbiddenImports', () => {
 			{ content: "import '@mux/ts'", path: 'd.js' },
 			{ content: 'export declare const x: import("cloudflare").Video', path: 'e.d.ts' },
 		]
-		expect(findForbiddenImports(files)).toEqual([
+		expect(findForbiddenImports(files)).toStrictEqual([
 			{ path: 'a.js', specifier: 'cloudflare' },
 			{ path: 'a.d.ts', specifier: 'cloudflare/resources/stream/stream' },
 			{ path: 'b.js', specifier: 'cloudflare' },
@@ -48,31 +48,33 @@ describe('findForbiddenImports', () => {
 			},
 			{ content: "const provider = 'cloudflare'; const id = { id: '@mux/ts' }", path: 'c.js' },
 		]
-		expect(findForbiddenImports(files)).toEqual([])
+		expect(findForbiddenImports(files)).toStrictEqual([])
 	})
 
 	it('covers the provider SDKs', () => {
-		expect(DEV_ONLY_PROVIDER_PACKAGES).toEqual(expect.arrayContaining(['cloudflare', '@mux/ts']))
-		expect(moduleSpecifiers("import a from 'a'; export * from \"b\"; require('c')")).toEqual([
+		expect(DEV_ONLY_PROVIDER_PACKAGES).toStrictEqual(
+			expect.arrayContaining(['cloudflare', '@mux/ts']),
+		)
+		expect(moduleSpecifiers("import a from 'a'; export * from \"b\"; require('c')")).toStrictEqual([
 			'a',
 			'b',
 			'c',
 		])
 	})
 
-	it('reads text files recursively, source maps included', () => {
-		const dir = mkdtempSync(path.join(tmpdir(), 'check-dist-'))
+	it('reads text files recursively, source maps included', async () => {
+		const dir = await mkdtemp(path.join(tmpdir(), 'check-dist-'))
 		try {
-			mkdirSync(path.join(dir, 'nested'))
-			writeFileSync(path.join(dir, 'index.js'), "import 'cloudflare'")
-			writeFileSync(path.join(dir, 'nested', 'x.d.ts'), 'export {}')
-			writeFileSync(
+			await mkdir(path.join(dir, 'nested'))
+			await writeFile(path.join(dir, 'index.js'), "import 'cloudflare'")
+			await writeFile(path.join(dir, 'nested', 'x.d.ts'), 'export {}')
+			await writeFile(
 				path.join(dir, 'nested', 'x.js.map'),
 				'{"sourcesContent":["import type { V } from \'cloudflare\'"]}',
 			)
-			writeFileSync(path.join(dir, 'logo.png'), 'binary')
+			await writeFile(path.join(dir, 'logo.png'), 'binary')
 			const files = readDistFiles(dir)
-			expect(files.map((f) => f.path).sort()).toEqual([
+			expect(files.map((f) => f.path).toSorted()).toStrictEqual([
 				'index.js',
 				path.join('nested', 'x.d.ts'),
 				path.join('nested', 'x.js.map'),
@@ -80,27 +82,28 @@ describe('findForbiddenImports', () => {
 			expect(
 				findForbiddenImports(files)
 					.map((f) => f.path)
-					.sort(),
-			).toEqual(['index.js', path.join('nested', 'x.js.map')])
+					.toSorted(),
+			).toStrictEqual(['index.js', path.join('nested', 'x.js.map')])
 		} finally {
-			rmSync(dir, { force: true, recursive: true })
+			await rm(dir, { force: true, recursive: true })
 		}
 	})
 })
 
-describe('checkUnpackedSize', () => {
-	const pack = (unpackedSize: number) =>
-		JSON.stringify([{ entryCount: 10, name: 'payload-video-streaming', size: 1, unpackedSize }])
+/** @description `npm pack --json` output for a package of `unpackedSize` bytes. */
+const pack = (unpackedSize: number) =>
+	JSON.stringify([{ entryCount: 10, name: 'payload-video-streaming', size: 1, unpackedSize }])
 
+describe('checkUnpackedSize', () => {
 	it('passes within the budget and fails above it', () => {
 		expect(checkUnpackedSize(pack(1000), 1000)).toMatchObject({ ok: true, size: 1000 })
 		const over = checkUnpackedSize(pack(1001), 1000)
 		expect(over).toMatchObject({ ok: false, size: 1001 })
-		expect(over.message).toMatch(/exceeds the 1\.0 kB budget/)
+		expect(over.message).toMatch(/exceeds the 1\.0 kB budget/u)
 	})
 
 	it('accepts a single object and rejects output without a size', () => {
 		expect(checkUnpackedSize(JSON.stringify({ unpackedSize: 5 }), 10).ok).toBe(true)
-		expect(() => checkUnpackedSize('[]')).toThrow(/unpackedSize/)
+		expect(() => checkUnpackedSize('[]')).toThrow(/unpackedSize/u)
 	})
 })

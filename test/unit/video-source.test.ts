@@ -9,6 +9,7 @@ import {
 	videoDocId,
 } from '../../src/frontend/source.js'
 import type { VideoPlayback } from '../../src/types.js'
+import { must } from './_helpers.js'
 
 const base = 'https://customer-abc.cloudflarestream.com'
 const playback = (id = 'uid1', extra: Partial<VideoPlayback> = {}): VideoPlayback => ({
@@ -43,7 +44,7 @@ describe('getVideoSource', () => {
 			title: 'Intro',
 			width: 1280,
 		})
-		expect(source).toEqual({
+		expect(source).toStrictEqual({
 			assetId: 'uid1',
 			captions: [
 				{ generated: true, label: 'English (auto-generated)', language: 'en' },
@@ -100,8 +101,8 @@ describe('getVideoSource', () => {
 
 describe('optional URLs', () => {
 	it('omits dash and watch when the provider has none', () => {
-		const { dash: _dash, watch: _watch, ...urls } = playback().urls!
-		const source = getVideoSource({ playback: { ...playback(), provider: 'mux', urls } })!
+		const { dash: _dash, watch: _watch, ...urls } = must(playback().urls)
+		const source = must(getVideoSource({ playback: { ...playback(), provider: 'mux', urls } }))
 		expect(source).toMatchObject({ hls: urls.hls, provider: 'mux' })
 		expect(source).not.toHaveProperty('dash')
 		expect(source).not.toHaveProperty('watch')
@@ -119,7 +120,7 @@ describe('videoDocId', () => {
 })
 
 describe('isVideoSourceExpired', () => {
-	const source = getVideoSource(playback())!
+	const source = must(getVideoSource(playback()))
 
 	it('never expires unsigned sources', () => {
 		expect(isVideoSourceExpired(source)).toBe(false)
@@ -136,7 +137,7 @@ describe('isVideoSourceExpired', () => {
 })
 
 describe('videoIframeSrc', () => {
-	const source = getVideoSource(playback())!
+	const source = must(getVideoSource(playback()))
 
 	it('returns the plain iframe URL without options', () => {
 		expect(videoIframeSrc(source)).toBe(`${base}/uid1/iframe`)
@@ -153,7 +154,7 @@ describe('videoIframeSrc', () => {
 				startTime: 12,
 			}),
 		)
-		expect(Object.fromEntries(url.searchParams)).toEqual({
+		expect(Object.fromEntries(url.searchParams)).toStrictEqual({
 			controls: 'false',
 			defaultTextTrack: 'en',
 			loop: 'true',
@@ -175,12 +176,13 @@ describe('videoIframeSrc', () => {
 })
 
 describe('videoAspectRatio', () => {
-	const source = getVideoSource({ height: 1920, playback: playback(), width: 1080 })!
+	const source = must(getVideoSource({ height: 1920, playback: playback(), width: 1080 }))
 
 	it('prefers the option, then the video, then 16 / 9', () => {
 		expect(videoAspectRatio(source, { aspectRatio: '4 / 3' })).toBe('4 / 3')
 		expect(videoAspectRatio(source, { aspectRatio: 'auto' })).toBe('1080 / 1920')
-		expect(videoAspectRatio(getVideoSource({ playback: playback() }))).toBe('16 / 9')
+		const unsized = getVideoSource({ playback: playback() })
+		expect(videoAspectRatio(unsized)).toBe('16 / 9')
 		expect(videoAspectRatio(null)).toBe('16 / 9')
 	})
 })
@@ -200,7 +202,7 @@ describe('blockPlayerOptions', () => {
 				startTime: 5,
 				video: 1,
 			}),
-		).toEqual({
+		).toStrictEqual({
 			aspectRatio: '9 / 16',
 			autoplay: true,
 			controls: false,
@@ -221,8 +223,8 @@ describe('blockPlayerOptions', () => {
 				preload: 'eager',
 				startTime: 0,
 			}),
-		).toEqual({})
-		expect(blockPlayerOptions({ aspectRatio: '21 / 9' })).toEqual({ aspectRatio: '21 / 9' })
-		expect(blockPlayerOptions(null)).toEqual({})
+		).toStrictEqual({})
+		expect(blockPlayerOptions({ aspectRatio: '21 / 9' })).toStrictEqual({ aspectRatio: '21 / 9' })
+		expect(blockPlayerOptions(null)).toStrictEqual({})
 	})
 })

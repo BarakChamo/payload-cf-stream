@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parseWebhooksArgs } from '../../src/bin/args.js'
 import { interpretWebhookCheck, runWebhooks } from '../../src/bin/webhooks.js'
 import { FakeCloudflareStream } from '../../src/testing/cloudflare.js'
+import { must, stub } from './_helpers.js'
 
 const MUX_ENV = { MUX_TOKEN_ID: 'id', MUX_TOKEN_SECRET: 'secret' }
 
@@ -15,16 +16,29 @@ const run = async (
 	const err: string[] = []
 	const code = await runWebhooks(argv, {
 		env,
-		error: (l) => err.push(l),
+		error: (l) => {
+			err.push(l)
+		},
 		fetch: fetchImpl,
-		log: (l) => out.push(l),
+		log: (l) => {
+			out.push(l)
+		},
 	})
 	return { code, err: err.join('\n'), out: out.join('\n') }
 }
 
+/**
+ * @description Answers 401 (an endpoint that wants a signature) for the Mux endpoint, 502
+ * elsewhere.
+ */
+const respondByUrl = async (url: string): Promise<Response> =>
+	new Response(url === 'https://example.com/api/videos/webhook/mux' ? '{}' : '', {
+		status: url === 'https://example.com/api/videos/webhook/mux' ? 401 : 502,
+	})
+
 describe('webhooks CLI arguments', () => {
 	it('reads the site URL from flags or the environment', () => {
-		expect(parseWebhooksArgs([])).toEqual({
+		expect(parseWebhooksArgs([])).toStrictEqual({
 			apiRoute: '/api',
 			check: false,
 			collection: 'videos',
@@ -45,10 +59,10 @@ describe('webhooks CLI arguments', () => {
 	})
 
 	it('rejects bad URLs, and --check or --register without one', () => {
-		expect(() => parseWebhooksArgs(['--url', 'example.com'])).toThrow(/public URL/)
-		expect(() => parseWebhooksArgs(['--url', 'ftp://example.com'])).toThrow(/http/)
-		expect(() => parseWebhooksArgs(['--check'])).toThrow(/--check needs/)
-		expect(() => parseWebhooksArgs(['--register', 'cloudflare'])).toThrow(/--register needs/)
+		expect(() => parseWebhooksArgs(['--url', 'example.com'])).toThrow(/public URL/u)
+		expect(() => parseWebhooksArgs(['--url', 'ftp://example.com'])).toThrow(/http/u)
+		expect(() => parseWebhooksArgs(['--check'])).toThrow(/--check needs/u)
+		expect(() => parseWebhooksArgs(['--register', 'cloudflare'])).toThrow(/--register needs/u)
 	})
 })
 
@@ -60,9 +74,9 @@ describe('webhook checks', () => {
 				404,
 				JSON.stringify({ errors: [{ message: 'Webhooks are not configured for Mux.' }] }),
 			).message,
-		).toMatch(/no webhook secret/)
-		expect(interpretWebhookCheck(404, 'Not found').message).toMatch(/--collection/)
-		expect(interpretWebhookCheck(502, '').message).toMatch(/no app is serving/)
+		).toMatch(/no webhook secret/u)
+		expect(interpretWebhookCheck(404, 'Not found').message).toMatch(/--collection/u)
+		expect(interpretWebhookCheck(502, '').message).toMatch(/no app is serving/u)
 		expect(interpretWebhookCheck(500, '').ok).toBe(false)
 	})
 })
@@ -76,19 +90,19 @@ describe('webhooks command', () => {
 		const o = fake.providerOptions
 		cfEnv = {
 			CLOUDFLARE_ACCOUNT_ID: o.accountId,
-			CLOUDFLARE_STREAM_API_BASE_URL: o.apiBaseUrl!,
+			CLOUDFLARE_STREAM_API_BASE_URL: must(o.apiBaseUrl, 'apiBaseUrl'),
 			CLOUDFLARE_STREAM_API_TOKEN: o.apiToken,
 		}
 	})
 
 	afterAll(async () => {
-		await fake?.stop()
+		await fake.stop()
 	})
 
 	it('fails clearly without provider credentials', async () => {
 		const { code, err } = await run([], {})
 		expect(code).toBe(1)
-		expect(err).toMatch(/No provider credentials/)
+		expect(err).toMatch(/No provider credentials/u)
 	})
 
 	it('prints the URL, the secret to set and the steps for each provider', async () => {
@@ -107,11 +121,7 @@ describe('webhooks command', () => {
 	})
 
 	it('checks deployed endpoints', async () => {
-		const responses: Record<string, Response> = {
-			'https://example.com/api/videos/webhook/mux': new Response('{}', { status: 401 }),
-		}
-		const fetchStub = (async (url: string) =>
-			responses[url] ?? new Response('', { status: 502 })) as unknown as typeof fetch
+		const fetchStub = stub<typeof fetch>(respondByUrl)
 		const ok = await run(
 			['--url', 'https://example.com', '--check'],
 			{ ...MUX_ENV, MUX_WEBHOOK_SECRET: 's' },
@@ -125,7 +135,7 @@ describe('webhooks command', () => {
 		const unreachable = await run(['--url', 'https://x.example', '--check'], MUX_ENV, async () => {
 			throw new Error('getaddrinfo ENOTFOUND')
 		})
-		expect(unreachable.out).toMatch(/unreachable \(getaddrinfo ENOTFOUND\)/)
+		expect(unreachable.out).toMatch(/unreachable \(getaddrinfo ENOTFOUND\)/u)
 	})
 
 	it('registers the Cloudflare webhook, and refuses to replace another URL without --force', async () => {
@@ -134,19 +144,19 @@ describe('webhooks command', () => {
 		expect(fake.webhook).toMatchObject({
 			notificationUrl: 'https://example.com/api/videos/webhook/cloudflare',
 		})
-		expect(first.out).toContain(`CLOUDFLARE_STREAM_WEBHOOK_SECRET=${fake.webhook!.secret}`)
+		expect(first.out).toContain(`CLOUDFLARE_STREAM_WEBHOOK_SECRET=${must(fake.webhook).secret}`)
 
 		const other = await run(['--url', 'https://other.example', '--register', 'cloudflare'], cfEnv)
 		expect(other.code).toBe(1)
-		expect(other.err).toMatch(/already sends its webhook to https:\/\/example.com/)
-		expect(fake.webhook!.notificationUrl).toContain('https://example.com')
+		expect(other.err).toMatch(/already sends its webhook to https:\/\/example.com/u)
+		expect(must(fake.webhook).notificationUrl).toContain('https://example.com')
 
 		const forced = await run(
 			['--url', 'https://other.example', '--register', 'cloudflare', '--force'],
 			cfEnv,
 		)
 		expect(forced.code).toBe(0)
-		expect(fake.webhook!.notificationUrl).toBe(
+		expect(must(fake.webhook).notificationUrl).toBe(
 			'https://other.example/api/videos/webhook/cloudflare',
 		)
 	})
@@ -154,7 +164,7 @@ describe('webhooks command', () => {
 	it('explains that Mux webhooks are registered in the dashboard', async () => {
 		const { code, err } = await run(['--url', 'https://example.com', '--register', 'mux'], MUX_ENV)
 		expect(code).toBe(1)
-		expect(err).toMatch(/registered in its dashboard/)
+		expect(err).toMatch(/registered in its dashboard/u)
 		expect(err).toContain('Settings → Webhooks')
 	})
 })

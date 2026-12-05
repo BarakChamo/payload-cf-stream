@@ -1,6 +1,8 @@
-import { generateKeyPairSync, verify } from 'node:crypto'
+import { generateKeyPair, verify } from 'node:crypto'
+import type { JsonWebKey, KeyObject } from 'node:crypto'
+import { promisify } from 'node:util'
 
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import {
 	decodeStreamToken,
@@ -8,14 +10,29 @@ import {
 	parseSigningKey,
 	signStreamToken,
 } from '../../../src/providers/cloudflare/signing.js'
+import { must, stub } from '../_helpers.js'
 
-const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
-const pem = privateKey.export({ format: 'pem', type: 'pkcs1' }).toString()
-const jwk = privateKey.export({ format: 'jwk' })
+const generateKeyPairAsync = promisify(generateKeyPair)
+
+let publicKey: KeyObject
+let pem: string
+let jwk: JsonWebKey
+
+beforeAll(async () => {
+	const pair = await generateKeyPairAsync('rsa', { modulusLength: 2048 })
+	publicKey = pair.publicKey
+	pem = pair.privateKey.export({ format: 'pem', type: 'pkcs1' }).toString()
+	jwk = pair.privateKey.export({ format: 'jwk' })
+})
 
 const verifyJwt = (token: string) => {
 	const [h, p, s] = token.split('.')
-	return verify('RSA-SHA256', Buffer.from(`${h}.${p}`), publicKey, Buffer.from(s!, 'base64url'))
+	return verify(
+		'RSA-SHA256',
+		Buffer.from(`${h}.${p}`),
+		publicKey,
+		Buffer.from(must(s), 'base64url'),
+	)
 }
 
 describe('signStreamToken', () => {
@@ -29,8 +46,8 @@ describe('signStreamToken', () => {
 		})
 		expect(verifyJwt(token)).toBe(true)
 		const { header, payload } = decodeStreamToken(token)
-		expect(header).toEqual({ alg: 'RS256', kid: 'key-1', typ: 'JWT' })
-		expect(payload).toEqual({ exp: 1_700_000_600, kid: 'key-1', sub: 'abc123' })
+		expect(header).toStrictEqual({ alg: 'RS256', kid: 'key-1', typ: 'JWT' })
+		expect(payload).toStrictEqual({ exp: 1_700_000_600, kid: 'key-1', sub: 'abc123' })
 	})
 
 	it('accepts base64-wrapped PEM exactly as Cloudflare returns it', () => {
@@ -59,7 +76,7 @@ describe('signStreamToken', () => {
 		]) {
 			const token = signStreamToken({
 				jwk: input,
-				keyId: `jwk-${typeof input}-${String(input).length}`,
+				keyId: `jwk-${typeof input}-${JSON.stringify(input).length}`,
 				videoUID: 'v',
 			})
 			expect(verifyJwt(token)).toBe(true)
@@ -93,32 +110,33 @@ describe('signStreamToken', () => {
 	})
 
 	it('validates inputs', () => {
-		expect(() => signStreamToken({ keyId: 'k', pem, videoUID: '' })).toThrow(/videoUID/)
-		expect(() => signStreamToken({ keyId: '', pem, videoUID: 'v' })).toThrow(/keyId/)
+		expect(() => signStreamToken({ keyId: 'k', pem, videoUID: '' })).toThrow(/videoUID/u)
+		expect(() => signStreamToken({ keyId: '', pem, videoUID: 'v' })).toThrow(/keyId/u)
 		expect(() => signStreamToken({ expiresIn: 0, keyId: 'k', pem, videoUID: 'v' })).toThrow(
-			/expiresIn/,
+			/expiresIn/u,
 		)
 		const rules = Array.from({ length: 6 }, () => ({
 			action: 'allow' as const,
 			type: 'any' as const,
 		}))
 		expect(() => signStreamToken({ accessRules: rules, keyId: 'k', pem, videoUID: 'v' })).toThrow(
-			/5 access rules/,
+			/5 access rules/u,
 		)
 	})
 
-	it('rejects non-RSA keys and missing key material', () => {
-		const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+	it('rejects non-RSA keys and missing key material', async () => {
+		const { privateKey: ecKey } = await generateKeyPairAsync('ec', { namedCurve: 'P-256' })
+		const ec = ecKey.export({
 			format: 'pem',
 			type: 'pkcs8',
 		})
-		expect(() => parseSigningKey({ keyId: 'ec', pem: ec.toString() })).toThrow(/RSA/)
-		expect(() => parseSigningKey({ keyId: 'none' } as never)).toThrow(/pem.*jwk/)
+		expect(() => parseSigningKey({ keyId: 'ec', pem: ec.toString() })).toThrow(/RSA/u)
+		expect(() => parseSigningKey(stub({ keyId: 'none' }))).toThrow(/pem.*jwk/u)
 	})
 })
 
 describe('decodeStreamToken', () => {
 	it('throws on malformed tokens', () => {
-		expect(() => decodeStreamToken('nope')).toThrow(/Malformed/)
+		expect(() => decodeStreamToken('nope')).toThrow(/Malformed/u)
 	})
 })

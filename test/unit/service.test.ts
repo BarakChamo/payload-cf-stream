@@ -1,10 +1,14 @@
-import type { Config } from 'payload'
 import { describe, expect, it } from 'vitest'
 
-import { videoPlugin } from '../../src/plugin.js'
 import { cloudflareStream } from '../../src/providers/cloudflare/provider.js'
 import { assetToDocData } from '../../src/service.js'
+import type { VideoPluginOptions } from '../../src/types.js'
 import { StubProvider } from '../helpers/stubProvider.js'
+import { must, stub } from './_helpers.js'
+import { collection, fieldNamed, pluginConfig } from './options-support.js'
+
+const videos = (providers: VideoPluginOptions['providers']) =>
+	collection(pluginConfig({ providers }, { collections: [] }), 'videos')
 
 describe('assetToDocData', () => {
 	it('maps a neutral asset and leaves fields the provider does not report untouched', () => {
@@ -22,7 +26,7 @@ describe('assetToDocData', () => {
 			readyToStream: true,
 			status: 'ready',
 		})
-		expect(data.lastSyncedAt).toBeTruthy()
+		expect(data.lastSyncedAt).toMatch(/\S/u)
 		for (const key of [
 			'allowedOrigins',
 			'duration',
@@ -45,13 +49,8 @@ describe('assetToDocData', () => {
 })
 
 describe('admin components', () => {
-	const videos = (providers: Parameters<typeof videoPlugin>[0]['providers']) =>
-		(
-			videoPlugin({ providers })({ collections: [] } as unknown as Config) as Config
-		).collections!.find((c) => c.slug === 'videos')!
-
 	it('receive each provider’s id, label and capabilities, and never its credentials', () => {
-		const collection = videos([
+		const videosCollection = videos([
 			cloudflareStream({
 				accountId: 'acc',
 				apiToken: 'super-secret-token',
@@ -59,10 +58,10 @@ describe('admin components', () => {
 			}),
 			new StubProvider(),
 		])
-		const uploader = (
-			collection.admin!.components!.beforeListTable as { clientProps: Record<string, unknown> }[]
-		)[0]!
-		expect(uploader.clientProps).toMatchObject({
+		const [uploader] = stub<{ clientProps: Record<string, unknown> }[]>(
+			must(must(videosCollection.admin).components).beforeListTable,
+		)
+		expect(must(uploader).clientProps).toMatchObject({
 			collectionSlug: 'videos',
 			defaultProvider: 'cloudflare',
 			providers: [
@@ -74,16 +73,18 @@ describe('admin components', () => {
 				{ capabilities: { uploadProtocols: ['put-chunked'] }, id: 'stub', label: 'Stub (stub)' },
 			],
 		})
-		const serialized = JSON.stringify(collection.fields) + JSON.stringify(collection.admin)
+		const serialized =
+			JSON.stringify(videosCollection.fields) + JSON.stringify(videosCollection.admin)
 		expect(serialized).not.toContain('super-secret-token')
 		expect(serialized).not.toContain('whsec')
 	})
 
 	it('defaults the provider field to the default provider', () => {
-		const field = videos([
-			new StubProvider({ id: 'a' }),
-			new StubProvider({ id: 'b' }),
-		]).fields.find((f) => 'name' in f && f.name === 'provider')
-		expect(field).toMatchObject({ defaultValue: 'a', index: true, type: 'text' })
+		const { fields } = videos([new StubProvider({ id: 'a' }), new StubProvider({ id: 'b' })])
+		expect(fieldNamed(fields, 'provider')).toMatchObject({
+			defaultValue: 'a',
+			index: true,
+			type: 'text',
+		})
 	})
 })

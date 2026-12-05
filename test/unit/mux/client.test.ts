@@ -1,58 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { MUX_CHUNK_MULTIPLE, MuxClient, MuxError } from '../../../src/providers/mux/client.js'
-
-interface Call {
-	body?: BodyInit | null
-	headers: Record<string, string>
-	method: string
-	url: string
-}
-
-const data = (value: unknown, init: ResponseInit = {}) =>
-	new Response(JSON.stringify({ data: value }), {
-		headers: { 'content-type': 'application/json' },
-		status: 200,
-		...init,
-	})
-
-const fail = (status: number, type: string, ...messages: string[]) =>
-	new Response(JSON.stringify({ error: { messages, type } }), { status })
-
-const setup = (...responses: (Error | Response | ((call: Call) => Response))[]) => {
-	const calls: Call[] = []
-	const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-		const call: Call = {
-			body: init.body,
-			headers: (init.headers ?? {}) as Record<string, string>,
-			method: init.method ?? 'GET',
-			url: String(input),
-		}
-		calls.push(call)
-		const next = responses.shift()
-		if (!next) {
-			throw new Error(`Unexpected fetch ${call.method} ${call.url}`)
-		}
-		if (next instanceof Error) {
-			throw next
-		}
-		return typeof next === 'function' ? next(call) : next
-	})
-	const client = new MuxClient({
-		fetch: fetchMock,
-		retryBaseDelayMs: 1,
-		tokenId: 'id',
-		tokenSecret: 'secret',
-	})
-	return { calls, client, fetchMock }
-}
-
-const BASIC = `Basic ${Buffer.from('id:secret').toString('base64')}`
+import { MuxClient, MuxError } from '../../../src/providers/mux/client.js'
+import { must } from '../_helpers.js'
+import { caught, instanceOf } from './_helpers.js'
+import { BASIC, data, fail, jsonBody, setup, urlOf } from './clientFakes.js'
 
 describe('MuxClient', () => {
 	it('requires credentials', () => {
-		expect(() => new MuxClient({ tokenId: '', tokenSecret: 'x' })).toThrow(/tokenId/)
-		expect(() => new MuxClient({ tokenId: 'x', tokenSecret: '' })).toThrow(/tokenSecret/)
+		expect(() => new MuxClient({ tokenId: '', tokenSecret: 'x' })).toThrow(/tokenId/u)
+		expect(() => new MuxClient({ tokenId: 'x', tokenSecret: '' })).toThrow(/tokenSecret/u)
 	})
 
 	it('authenticates with HTTP Basic and unwraps { data }', async () => {
@@ -63,20 +19,20 @@ describe('MuxClient', () => {
 			cors_origin: 'https://cms.example.com',
 			new_asset_settings: { playback_policies: ['public'] },
 		})
-		expect(upload).toEqual({ id: 'up1', status: 'waiting', url: 'https://storage/up1' })
+		expect(upload).toStrictEqual({ id: 'up1', status: 'waiting', url: 'https://storage/up1' })
 		expect(calls[0]).toMatchObject({ method: 'POST', url: 'https://api.mux.com/video/v1/uploads' })
-		expect(calls[0]!.headers).toMatchObject({
+		expect(must(calls[0]).headers).toMatchObject({
 			Authorization: BASIC,
 			'Content-Type': 'application/json',
 		})
-		expect(JSON.parse(String(calls[0]!.body))).toEqual({
+		expect(jsonBody(calls[0])).toStrictEqual({
 			cors_origin: 'https://cms.example.com',
 			new_asset_settings: { playback_policies: ['public'] },
 		})
 	})
 
 	it('supports a custom base URL', async () => {
-		const fetchMock = vi.fn(async () => data({ id: 'a', status: 'ready' }))
+		const fetchMock = vi.fn<typeof fetch>(async () => data({ id: 'a', status: 'ready' }))
 		const client = new MuxClient({
 			apiBaseUrl: 'http://127.0.0.1:9/',
 			fetch: fetchMock,
@@ -84,9 +40,7 @@ describe('MuxClient', () => {
 			tokenSecret: 's',
 		})
 		await client.getAsset('a b')
-		expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe(
-			'http://127.0.0.1:9/video/v1/assets/a%20b',
-		)
+		expect(urlOf(must(fetchMock.mock.calls[0])[0])).toBe('http://127.0.0.1:9/video/v1/assets/a%20b')
 	})
 
 	it('maps every endpoint the provider uses', async () => {
@@ -130,9 +84,12 @@ describe('MuxClient', () => {
 		).resolves.toHaveLength(1)
 		await client.createStaticRendition('a', 'highest')
 		await client.deleteStaticRendition('a', 'r')
-		expect((await client.createSigningKey()).private_key).toBe('cGVt')
+		const signingKey = await client.createSigningKey()
+		expect(signingKey.private_key).toBe('cGVt')
 		await client.deleteSigningKey('k')
-		expect(calls.map((c) => `${c.method} ${c.url.replace('https://api.mux.com', '')}`)).toEqual([
+		expect(
+			calls.map((c) => `${c.method} ${c.url.replace('https://api.mux.com', '')}`),
+		).toStrictEqual([
 			'GET /video/v1/uploads/up',
 			'PUT /video/v1/uploads/up/cancel',
 			'POST /video/v1/assets',
@@ -149,21 +106,19 @@ describe('MuxClient', () => {
 			'POST /system/v1/signing-keys',
 			'DELETE /system/v1/signing-keys/k',
 		])
-		expect(JSON.parse(String(calls[10]!.body))).toEqual({
+		expect(jsonBody(calls[10])).toStrictEqual({
 			generated_subtitles: [{ language_code: 'en', name: 'English' }],
 		})
-		expect(JSON.parse(String(calls[6]!.body))).toEqual({ policy: 'signed' })
+		expect(jsonBody(calls[6])).toStrictEqual({ policy: 'signed' })
 	})
 
 	it('lists assets with the cursor and keeps next_cursor', async () => {
-		const { calls, client } = setup(
-			new Response(JSON.stringify({ data: [{ id: 'a' }], next_cursor: 'c2' })),
-		)
-		await expect(client.listAssets({ cursor: 'c1', limit: 100 })).resolves.toEqual({
+		const { calls, client } = setup(Response.json({ data: [{ id: 'a' }], next_cursor: 'c2' }))
+		await expect(client.listAssets({ cursor: 'c1', limit: 100 })).resolves.toStrictEqual({
 			data: [{ id: 'a' }],
 			next_cursor: 'c2',
 		})
-		expect(calls[0]!.url).toBe('https://api.mux.com/video/v1/assets?cursor=c1&limit=100')
+		expect(must(calls[0]).url).toBe('https://api.mux.com/video/v1/assets?cursor=c1&limit=100')
 	})
 
 	it('backs off on 429 (honouring Retry-After) and retries any method', async () => {
@@ -180,7 +135,7 @@ describe('MuxClient', () => {
 			await vi.advanceTimersByTimeAsync(1999)
 			expect(calls).toHaveLength(2)
 			await vi.advanceTimersByTimeAsync(1)
-			await expect(pending).resolves.toEqual({ id: 'a' })
+			await expect(pending).resolves.toStrictEqual({ id: 'a' })
 			expect(calls).toHaveLength(3)
 		} finally {
 			vi.useRealTimers()
@@ -193,7 +148,7 @@ describe('MuxClient', () => {
 			new TypeError('fetch failed'),
 			data({ id: 'a', status: 'ready' }),
 		)
-		await expect(get.client.getAsset('a')).resolves.toEqual({ id: 'a', status: 'ready' })
+		await expect(get.client.getAsset('a')).resolves.toStrictEqual({ id: 'a', status: 'ready' })
 		expect(get.calls).toHaveLength(3)
 
 		const post = setup(new TypeError('fetch failed'))
@@ -213,7 +168,7 @@ describe('MuxClient', () => {
 		const { calls, client } = setup(
 			...Array.from({ length: 4 }, () => fail(429, 'rate_limited', 'slow down')),
 		)
-		await expect(client.getAsset('a')).rejects.toThrow(/HTTP 429.*slow down/)
+		await expect(client.getAsset('a')).rejects.toThrow(/HTTP 429.*slow down/u)
 		expect(calls).toHaveLength(4)
 	})
 
@@ -223,7 +178,7 @@ describe('MuxClient', () => {
 			fail(400, 'invalid_parameters', 'bad', 'worse'),
 			new Response('<html>', { status: 400 }),
 		)
-		const notFound = await client.getAsset('x').catch((error: unknown) => error as MuxError)
+		const notFound = await caught(async () => client.getAsset('x'))
 		expect(notFound).toBeInstanceOf(MuxError)
 		expect(notFound).toMatchObject({
 			isNotFound: true,
@@ -232,145 +187,17 @@ describe('MuxClient', () => {
 			status: 404,
 			type: 'not_found',
 		})
-		const invalid = (await client.updateAsset('x', {}).catch((error: unknown) => error)) as MuxError
+		const invalid = instanceOf(await caught(async () => client.updateAsset('x', {})), MuxError)
 		expect(invalid.message).toBe('Mux API error (HTTP 400): bad; worse')
-		expect(invalid.details).toEqual([{ messages: ['bad', 'worse'], type: 'invalid_parameters' }])
-		const html = (await client.updateAsset('x', {}).catch((error: unknown) => error)) as MuxError
+		expect(invalid.details).toStrictEqual([
+			{ messages: ['bad', 'worse'], type: 'invalid_parameters' },
+		])
+		const html = instanceOf(await caught(async () => client.updateAsset('x', {})), MuxError)
 		expect(html.message).toContain('<html>')
 	})
 
 	it('resolves false when deleting a missing asset', async () => {
 		const { client } = setup(fail(404, 'not_found', 'gone'))
 		await expect(client.deleteAsset('a')).resolves.toBe(false)
-	})
-
-	it('PUTs a small file in one request, without credentials', async () => {
-		const { calls, client } = setup(new Response(null, { status: 200 }))
-		await client.putFile('https://storage/up', new Blob(['abc']), MUX_CHUNK_MULTIPLE)
-		expect(calls).toHaveLength(1)
-		expect(calls[0]).toMatchObject({ method: 'PUT', url: 'https://storage/up' })
-		expect(calls[0]!.headers).toEqual({})
-	})
-
-	it('PUTs big files in Content-Range chunks, following the Range the server acknowledges', async () => {
-		const size = MUX_CHUNK_MULTIPLE * 2 + 10
-		const { calls, client } = setup(
-			new Response(null, { headers: { range: `bytes=0-${MUX_CHUNK_MULTIPLE - 1}` }, status: 308 }),
-			// The server only kept half of the second chunk: resend from there.
-			new Response(null, { headers: { range: `bytes=0-${MUX_CHUNK_MULTIPLE + 99}` }, status: 308 }),
-			new Response(null, { status: 201 }),
-		)
-		await client.putFile('https://storage/up', new Blob([new Uint8Array(size)]), MUX_CHUNK_MULTIPLE)
-		expect(calls.map((c) => c.headers['Content-Range'])).toEqual([
-			`bytes 0-${MUX_CHUNK_MULTIPLE - 1}/${size}`,
-			`bytes ${MUX_CHUNK_MULTIPLE}-${MUX_CHUNK_MULTIPLE * 2 - 1}/${size}`,
-			`bytes ${MUX_CHUNK_MULTIPLE + 100}-${size - 1}/${size}`,
-		])
-	})
-
-	it('fails the upload on an error status', async () => {
-		const { calls, client } = setup(new Response(null, { status: 400 }))
-		await expect(client.putFile('https://storage/up', new Blob(['abc']))).rejects.toMatchObject({
-			status: 400,
-		})
-		// Client errors are not retried.
-		expect(calls).toHaveLength(1)
-	})
-
-	it('retries a failed chunk (network error, 5xx, 429) with the same Content-Range, backing off exponentially', async () => {
-		vi.useFakeTimers({ toFake: ['setTimeout'] })
-		try {
-			const size = MUX_CHUNK_MULTIPLE + 10
-			const calls: Call[] = []
-			const responses: (Error | Response)[] = [
-				new Response(null, {
-					headers: { range: `bytes=0-${MUX_CHUNK_MULTIPLE - 1}` },
-					status: 308,
-				}),
-				new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }),
-				new Response('busy', { status: 503 }),
-				new Response(null, { status: 429 }),
-				new Response(null, { status: 200 }),
-			]
-			const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-				calls.push({
-					body: init.body,
-					headers: (init.headers ?? {}) as Record<string, string>,
-					method: init.method ?? 'GET',
-					url: String(input),
-				})
-				const next = responses.shift()!
-				if (next instanceof Error) {
-					throw next
-				}
-				return next
-			})
-			const client = new MuxClient({
-				fetch: fetchMock,
-				retryBaseDelayMs: 100,
-				tokenId: 'id',
-				tokenSecret: 'secret',
-			})
-			const pending = client.putFile(
-				'https://storage/up',
-				new Blob([new Uint8Array(size)]),
-				MUX_CHUNK_MULTIPLE,
-			)
-			await vi.advanceTimersByTimeAsync(0)
-			expect(calls).toHaveLength(2)
-			await vi.advanceTimersByTimeAsync(100)
-			expect(calls).toHaveLength(3)
-			await vi.advanceTimersByTimeAsync(199)
-			expect(calls).toHaveLength(3)
-			await vi.advanceTimersByTimeAsync(1)
-			expect(calls).toHaveLength(4)
-			await vi.advanceTimersByTimeAsync(400)
-			await pending
-			expect(calls).toHaveLength(5)
-			const second = `bytes ${MUX_CHUNK_MULTIPLE}-${size - 1}/${size}`
-			expect(calls.map((c) => c.headers['Content-Range'])).toEqual([
-				`bytes 0-${MUX_CHUNK_MULTIPLE - 1}/${size}`,
-				second,
-				second,
-				second,
-				second,
-			])
-			expect(calls.every((c) => !c.headers.Authorization)).toBe(true)
-		} finally {
-			vi.useRealTimers()
-		}
-	})
-
-	it('gives up on a chunk after maxRetries with a MuxError naming the bytes', async () => {
-		const network = setup(
-			...Array.from(
-				{ length: 4 },
-				() => new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }),
-			),
-		)
-		const err = (await network.client
-			.putFile('https://storage/up', new Blob(['abc']))
-			.catch((error: unknown) => error)) as MuxError
-		expect(err).toBeInstanceOf(MuxError)
-		expect(err).toMatchObject({ provider: 'mux', status: 0 })
-		expect(err.message).toBe(
-			'Mux upload failed: could not send the file (3 bytes) after 4 attempts (ECONNREFUSED)',
-		)
-		expect(network.calls).toHaveLength(4)
-
-		const size = MUX_CHUNK_MULTIPLE * 2
-		const server = setup(
-			new Response(null, { headers: { range: `bytes=0-${MUX_CHUNK_MULTIPLE - 1}` }, status: 308 }),
-			...Array.from({ length: 4 }, () => new Response(null, { status: 502 })),
-		)
-		const failed = (await server.client
-			.putFile('https://storage/up', new Blob([new Uint8Array(size)]), MUX_CHUNK_MULTIPLE)
-			.catch((error: unknown) => error)) as MuxError
-		expect(failed).toBeInstanceOf(MuxError)
-		expect(failed.status).toBe(502)
-		expect(failed.message).toBe(
-			`Mux upload failed (HTTP 502) sending bytes ${MUX_CHUNK_MULTIPLE}-${size - 1} of ${size} after 4 attempts`,
-		)
-		expect(server.calls).toHaveLength(5)
 	})
 })

@@ -14,8 +14,13 @@ import {
 	CLOUDFLARE_CAPABILITIES,
 	cloudflareStream,
 } from '../../../src/providers/cloudflare/provider.js'
+import { must } from '../_helpers.js'
 
 const base = { accountId: 'acc', apiToken: 'tok' }
+
+const withFetch = (fetchImpl: typeof fetch, extra = {}) =>
+	cloudflareStream({ ...base, fetch: fetchImpl, ...extra })
+const ok = (result: unknown) => Response.json({ errors: [], result, success: true })
 
 describe('resolveCloudflareOptions', () => {
 	it('fills sensible defaults', () => {
@@ -35,29 +40,29 @@ describe('resolveCloudflareOptions', () => {
 
 	it('requires credentials', () => {
 		expect(() => cloudflareStream({ ...base, accountId: '' })).toThrow(
-			/cloudflareStream: `accountId` is required/,
+			/cloudflareStream: `accountId` is required/u,
 		)
-		expect(() => cloudflareStream({ ...base, apiToken: '' })).toThrow(/`apiToken` is required/)
+		expect(() => cloudflareStream({ ...base, apiToken: '' })).toThrow(/`apiToken` is required/u)
 	})
 
 	it.each([
-		[{ upload: { maxDurationSeconds: 0 } }, /maxDurationSeconds/],
-		[{ upload: { maxDurationSeconds: 36_001 } }, /maxDurationSeconds/],
-		[{ upload: { directUploadMaxBytes: 300 * 1024 * 1024 } }, /directUploadMaxBytes/],
-		[{ signingKey: { keyId: '' } }, /keyId/],
-		[{ signingKey: { keyId: 'k' } }, /pem.*jwk/],
-		[{ upload: { scheduledDeletionDays: 0 } }, /scheduledDeletionDays/],
-		[{ upload: { scheduledDeletionDays: 29 } }, /scheduledDeletionDays/],
-		[{ upload: { scheduledDeletionDays: 1097 } }, /scheduledDeletionDays/],
-		[{ apiBaseUrl: 'not a url' }, /apiBaseUrl/],
-		[{ deliveryBaseUrl: '/relative' }, /deliveryBaseUrl/],
+		[{ upload: { maxDurationSeconds: 0 } }, /maxDurationSeconds/u],
+		[{ upload: { maxDurationSeconds: 36_001 } }, /maxDurationSeconds/u],
+		[{ upload: { directUploadMaxBytes: 300 * 1024 * 1024 } }, /directUploadMaxBytes/u],
+		[{ signingKey: { keyId: '' } }, /keyId/u],
+		[{ signingKey: { keyId: 'k' } }, /pem.*jwk/u],
+		[{ upload: { scheduledDeletionDays: 0 } }, /scheduledDeletionDays/u],
+		[{ upload: { scheduledDeletionDays: 29 } }, /scheduledDeletionDays/u],
+		[{ upload: { scheduledDeletionDays: 1097 } }, /scheduledDeletionDays/u],
+		[{ apiBaseUrl: 'not a url' }, /apiBaseUrl/u],
+		[{ deliveryBaseUrl: '/relative' }, /deliveryBaseUrl/u],
 		[
 			{
 				playback: {
 					accessRules: Array.from({ length: 6 }, () => ({ action: 'allow', type: 'any' })),
 				},
 			},
-			/5 rules/,
+			/5 rules/u,
 		],
 	])('rejects invalid option %#', (extra, error) => {
 		expect(() => resolveCloudflareOptions({ ...base, ...(extra as object) })).toThrow(error)
@@ -101,7 +106,7 @@ describe('cloudflareOptionsFromEnv', () => {
 			CLOUDFLARE_STREAM_WATERMARK_UID: 'wm',
 			CLOUDFLARE_STREAM_WEBHOOK_SECRET: 'sec',
 		})
-		expect(o).toEqual({
+		expect(o).toStrictEqual({
 			accountId: 'a',
 			apiBaseUrl: 'https://proxy.example.com/client/v4',
 			apiToken: 't',
@@ -116,20 +121,20 @@ describe('cloudflareOptionsFromEnv', () => {
 			},
 			webhook: { secret: 'sec' },
 		})
-		expect(() => resolveCloudflareOptions(o!)).not.toThrow()
+		expect(() => resolveCloudflareOptions(must(o))).not.toThrow()
 	})
 
 	it('falls back to CLOUDFLARE_API_TOKEN and returns null without an account id', () => {
 		expect(
 			cloudflareOptionsFromEnv({ CLOUDFLARE_ACCOUNT_ID: 'a', CLOUDFLARE_API_TOKEN: 'generic' }),
-		).toEqual({ accountId: 'a', apiToken: 'generic' })
+		).toStrictEqual({ accountId: 'a', apiToken: 'generic' })
 		expect(cloudflareOptionsFromEnv({ CLOUDFLARE_STREAM_API_TOKEN: 't' })).toBeNull()
 	})
 })
 
 describe('mapping', () => {
 	it('maps audio tracks: queued is processing', () => {
-		expect(audioTrackToNeutral({ label: 'Dub', status: 'queued', uid: 'a' })).toEqual({
+		expect(audioTrackToNeutral({ label: 'Dub', status: 'queued', uid: 'a' })).toStrictEqual({
 			default: false,
 			id: 'a',
 			label: 'Dub',
@@ -172,8 +177,8 @@ describe('mapping', () => {
 				'error',
 				'bogus',
 				null,
-			].map(cloudflareStatus),
-		).toEqual([
+			].map((status) => cloudflareStatus(status)),
+		).toStrictEqual([
 			'waiting',
 			'queued',
 			'queued',
@@ -217,28 +222,23 @@ describe('mapping', () => {
 })
 
 describe('customer code discovery', () => {
-	const provider = (fetchImpl: typeof fetch, extra = {}) =>
-		cloudflareStream({ ...base, fetch: fetchImpl, ...extra })
-	const ok = (result: unknown) =>
-		new Response(JSON.stringify({ errors: [], result, success: true }))
-
 	it('prefers deliveryBaseUrl, then customerCode', async () => {
-		const f = vi.fn()
+		const f = vi.fn<typeof fetch>()
 		await expect(
-			provider(f as never, {
+			withFetch(f, {
 				customerCode: 'cc',
 				deliveryBaseUrl: 'https://v.example.com',
 			}).getCustomerCode(),
 		).resolves.toBe('https://v.example.com')
-		await expect(provider(f as never, { customerCode: 'cc' }).getCustomerCode()).resolves.toBe('cc')
+		await expect(withFetch(f, { customerCode: 'cc' }).getCustomerCode()).resolves.toBe('cc')
 		expect(f).not.toHaveBeenCalled()
 	})
 
 	it('learns it from stored payloads, then the API, and caches it', async () => {
-		const f = vi.fn(async () =>
+		const f = vi.fn<typeof fetch>(async () =>
 			ok([{ preview: 'https://customer-zzz9.cloudflarestream.com/u/watch', uid: 'u' }]),
 		)
-		const p = provider(f)
+		const p = withFetch(f)
 		await expect(
 			p.getCustomerCode({
 				assetId: 'x',
@@ -249,14 +249,14 @@ describe('customer code discovery', () => {
 		).resolves.toBe('abc1')
 		expect(f).not.toHaveBeenCalled()
 
-		const p2 = provider(f)
+		const p2 = withFetch(f)
 		await expect(p2.getCustomerCode()).resolves.toBe('zzz9')
 		await expect(p2.getCustomerCode()).resolves.toBe('zzz9')
 		expect(f).toHaveBeenCalledTimes(1)
 	})
 
 	it('throws a helpful error when it cannot be discovered', async () => {
-		const p = provider(async () => ok([]))
-		await expect(p.getCustomerCode()).rejects.toThrow(/customerCode/)
+		const p = withFetch(async () => ok([]))
+		await expect(p.getCustomerCode()).rejects.toThrow(/customerCode/u)
 	})
 })

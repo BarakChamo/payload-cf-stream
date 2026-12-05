@@ -1,6 +1,8 @@
-import { generateKeyPairSync, verify } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
+import { generateKeyPair, verify } from 'node:crypto'
+import { promisify } from 'node:util'
 
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import {
 	decodeMuxToken,
@@ -8,24 +10,38 @@ import {
 	parseMuxSigningKey,
 	signMuxToken,
 } from '../../../src/providers/mux/signing.js'
+import { must, stub } from '../_helpers.js'
 
-const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
-const pkcs1 = privateKey.export({ format: 'pem', type: 'pkcs1' }).toString()
-const pkcs8 = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()
+const generateKeyPairAsync = promisify(generateKeyPair)
+
+let publicKey: KeyObject
+let pkcs1: string
+let pkcs8: string
 /** @description What Mux returns from POST /system/v1/signing-keys: a base64-encoded PEM. */
-const asMuxReturnsIt = Buffer.from(pkcs1).toString('base64')
+let asMuxReturnsIt: string
 
 const verifies = (token: string) => {
 	const [h, p, s] = token.split('.')
-	return verify('RSA-SHA256', Buffer.from(`${h}.${p}`), publicKey, Buffer.from(s!, 'base64url'))
+	return verify(
+		'RSA-SHA256',
+		Buffer.from(`${h}.${p}`),
+		publicKey,
+		Buffer.from(must(s, 'signature'), 'base64url'),
+	)
 }
 
 describe('signMuxToken', () => {
+	beforeAll(async () => {
+		const keys = await generateKeyPairAsync('rsa', { modulusLength: 2048 })
+		publicKey = keys.publicKey
+		pkcs1 = keys.privateKey.export({ format: 'pem', type: 'pkcs1' }).toString()
+		pkcs8 = keys.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()
+		asMuxReturnsIt = Buffer.from(pkcs1).toString('base64')
+	})
+
 	it('signs one RS256 token per audience, verifiable with the public key', () => {
-		for (const [type, aud] of Object.entries(MUX_AUDIENCES) as [
-			keyof typeof MUX_AUDIENCES,
-			string,
-		][]) {
+		for (const type of ['gif', 'storyboard', 'thumbnail', 'video'] as const) {
+			const aud = MUX_AUDIENCES[type]
 			const token = signMuxToken({
 				expiresIn: 600,
 				keyId: 'kid1',
@@ -36,10 +52,10 @@ describe('signMuxToken', () => {
 			})
 			expect(verifies(token)).toBe(true)
 			const { header, payload } = decodeMuxToken(token)
-			expect(header).toEqual({ alg: 'RS256', kid: 'kid1', typ: 'JWT' })
-			expect(payload).toEqual({ aud, exp: 1600, kid: 'kid1', sub: 'pb1' })
+			expect(header).toStrictEqual({ alg: 'RS256', kid: 'kid1', typ: 'JWT' })
+			expect(payload).toStrictEqual({ aud, exp: 1600, kid: 'kid1', sub: 'pb1' })
 		}
-		expect(MUX_AUDIENCES).toEqual({ gif: 'g', storyboard: 's', thumbnail: 't', video: 'v' })
+		expect(MUX_AUDIENCES).toStrictEqual({ gif: 'g', storyboard: 's', thumbnail: 't', video: 'v' })
 	})
 
 	it('puts image options and restrictions in the claims, never over the standard ones', () => {
@@ -58,7 +74,7 @@ describe('signMuxToken', () => {
 			privateKey: pkcs1,
 			type: 'thumbnail',
 		})
-		expect(decodeMuxToken(token).payload).toEqual({
+		expect(decodeMuxToken(token).payload).toStrictEqual({
 			aud: 't',
 			exp: 3600,
 			fit_mode: 'smartcrop',
@@ -87,20 +103,19 @@ describe('signMuxToken', () => {
 		},
 	)
 
-	it('validates its input', () => {
+	it('validates its input', async () => {
 		const base = { keyId: 'k', playbackId: 'p', privateKey: pkcs1, type: 'video' as const }
-		expect(() => signMuxToken({ ...base, playbackId: '' })).toThrow(/playbackId/)
-		expect(() => signMuxToken({ ...base, keyId: '' })).toThrow(/keyId/)
-		expect(() => signMuxToken({ ...base, expiresIn: 0 })).toThrow(/expiresIn/)
-		expect(() => signMuxToken({ ...base, type: 'drm' as never })).toThrow(/unknown token type/)
-		expect(() => parseMuxSigningKey('not a key')).toThrow(/PEM/)
-		const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-			.privateKey.export({ format: 'pem', type: 'pkcs8' })
-			.toString()
-		expect(() => parseMuxSigningKey(ec)).toThrow(/RSA/)
+		expect(() => signMuxToken({ ...base, playbackId: '' })).toThrow(/playbackId/u)
+		expect(() => signMuxToken({ ...base, keyId: '' })).toThrow(/keyId/u)
+		expect(() => signMuxToken({ ...base, expiresIn: 0 })).toThrow(/expiresIn/u)
+		expect(() => signMuxToken({ ...base, type: stub('drm') })).toThrow(/unknown token type/u)
+		expect(() => parseMuxSigningKey('not a key')).toThrow(/PEM/u)
+		const ecKeys = await generateKeyPairAsync('ec', { namedCurve: 'P-256' })
+		const ec = ecKeys.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()
+		expect(() => parseMuxSigningKey(ec)).toThrow(/RSA/u)
 	})
 
 	it('decodes tokens and rejects malformed ones', () => {
-		expect(() => decodeMuxToken('nope')).toThrow(/Malformed/)
+		expect(() => decodeMuxToken('nope')).toThrow(/Malformed/u)
 	})
 })

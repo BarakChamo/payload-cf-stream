@@ -24,13 +24,13 @@ describe('streamBaseUrl', () => {
 	})
 
 	it('throws without a code', () => {
-		expect(() => streamBaseUrl('  ')).toThrow(/customer code/)
+		expect(() => streamBaseUrl('  ')).toThrow(/customer code/u)
 	})
 })
 
 describe('playback URLs', () => {
 	it('builds the standard set', () => {
-		expect(buildPlaybackUrls(code, 'uid1')).toEqual({
+		expect(buildPlaybackUrls(code, 'uid1')).toStrictEqual({
 			dash: `${base}/uid1/manifest/video.mpd`,
 			hls: `${base}/uid1/manifest/video.m3u8`,
 			iframe: `${base}/uid1/iframe`,
@@ -74,9 +74,9 @@ describe('playback URLs', () => {
 	})
 
 	it('rejects ids that could alter the path', () => {
-		expect(() => buildPlaybackUrls(code, '../x')).toThrow(/Invalid/)
-		expect(() => buildPlaybackUrls(code, '')).toThrow(/Invalid/)
-		expect(() => buildPlaybackUrls(code, 'a?b')).toThrow(/Invalid/)
+		expect(() => buildPlaybackUrls(code, '../x')).toThrow(/Invalid/u)
+		expect(() => buildPlaybackUrls(code, '')).toThrow(/Invalid/u)
+		expect(() => buildPlaybackUrls(code, 'a?b')).toThrow(/Invalid/u)
 	})
 })
 

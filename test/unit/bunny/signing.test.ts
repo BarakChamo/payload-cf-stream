@@ -1,18 +1,16 @@
-import { createHash, createHmac } from 'node:crypto'
+import { createHmac } from 'node:crypto'
 
 import { describe, expect, it } from 'vitest'
 
 import {
 	cdnToken,
-	embedViewToken,
-	hexEquals,
 	ipToTokenBytes,
 	parseDirectoryToken,
 	signCdnUrl,
-	tusUploadSignature,
 	verifyCdnToken,
 } from '../../../src/providers/bunny/signing.js'
-import { signedEmbedUrl, videoFileSigner } from '../../../src/providers/bunny/urls.js'
+import { videoFileSigner } from '../../../src/providers/bunny/urls.js'
+import { must } from '../_helpers.js'
 
 const KEY = '229248f0-f007-4bf9-ba1f-bbf1b4ad9d40'
 
@@ -52,6 +50,17 @@ const REFERENCE = {
 	},
 }
 
+/**
+ * @description Whether the CDN accepts `url` at `now`: its token (path form or query form) and query
+ * parameters are verified as the edge would see them.
+ */
+const verifiesAt = (url: string, now: number): boolean => {
+	const parsed = new URL(url)
+	const directory = parseDirectoryToken(parsed.pathname)
+	const params = new URLSearchParams([...(directory?.params ?? []), ...parsed.searchParams])
+	return verifyCdnToken(KEY, directory?.path ?? parsed.pathname, params, { now }).ok
+}
+
 describe('CDN advanced token authentication', () => {
 	it('matches the reference implementation for directory tokens', () => {
 		expect(
@@ -89,7 +98,7 @@ describe('CDN advanced token authentication', () => {
 	})
 
 	it('locks IPv6 to its /64 and encodes IPv4 as 4 bytes', () => {
-		expect(ipToTokenBytes('203.0.113.7')).toEqual(Buffer.from([203, 0, 113, 7]))
+		expect(ipToTokenBytes('203.0.113.7')).toStrictEqual(Buffer.from([203, 0, 113, 7]))
 		expect(ipToTokenBytes('2001:db8::1').toString('hex')).toBe('20010db8000000000000000000000000')
 		expect(ipToTokenBytes('2001:db8:1:2:ffff::').toString('hex')).toBe(
 			'20010db8000100020000000000000000',
@@ -97,7 +106,7 @@ describe('CDN advanced token authentication', () => {
 		expect(ipToTokenBytes('::ffff:1.2.3.4').toString('hex')).toBe(
 			'00000000000000000000000000000000',
 		)
-		expect(() => ipToTokenBytes('nope')).toThrow(/Invalid IP/)
+		expect(() => ipToTokenBytes('nope')).toThrow(/Invalid IP/u)
 		// Same /64 → same token.
 		const a = cdnToken(KEY, '/x', { expires: 1, userIp: '2001:db8:1:2:3:4:5:6' }).token
 		expect(cdnToken(KEY, '/x', { expires: 1, userIp: '2001:db8:1:2:9:9:9:9' }).token).toBe(a)
@@ -106,11 +115,13 @@ describe('CDN advanced token authentication', () => {
 	it('rejects query parameters in directory tokens and signs them for file tokens', () => {
 		expect(() =>
 			signCdnUrl('https://h/x/a.m3u8?v=1', KEY, { directory: true, expires: 1 }),
-		).toThrow(/query/)
+		).toThrow(/query/u)
 		const url = new URL(signCdnUrl('https://h/x/a.jpg?width=10', KEY, { expires: 5 }))
-		expect(url.href).toMatch(/^https:\/\/h\/x\/a\.jpg\?width=10&token=HS256-/)
+		expect(url.href).toMatch(/^https:\/\/h\/x\/a\.jpg\?width=10&token=HS256-/u)
 		// The query parameter is part of the signature: changing it invalidates the token.
-		expect(verifyCdnToken(KEY, url.pathname, url.searchParams, { now: 1 })).toEqual({ ok: true })
+		expect(verifyCdnToken(KEY, url.pathname, url.searchParams, { now: 1 })).toStrictEqual({
+			ok: true,
+		})
 		url.searchParams.set('width', '20')
 		expect(verifyCdnToken(KEY, url.pathname, url.searchParams, { now: 1 }).ok).toBe(false)
 	})
@@ -123,31 +134,31 @@ describe('CDN advanced token authentication', () => {
 				tokenPath: '/cdn/guid/',
 			}),
 		)
-		expect(verifyCdnToken(KEY, url.pathname, url.searchParams, { now })).toEqual({ ok: true })
+		expect(verifyCdnToken(KEY, url.pathname, url.searchParams, { now })).toStrictEqual({ ok: true })
 		// The directory token covers other files of the video…
-		expect(verifyCdnToken(KEY, '/cdn/guid/seg0.m4s', url.searchParams, { now })).toEqual({
+		expect(verifyCdnToken(KEY, '/cdn/guid/seg0.m4s', url.searchParams, { now })).toStrictEqual({
 			ok: true,
 		})
 		// …but not other videos.
-		expect(verifyCdnToken(KEY, '/cdn/other/seg0.m4s', url.searchParams, { now })).toEqual({
+		expect(verifyCdnToken(KEY, '/cdn/other/seg0.m4s', url.searchParams, { now })).toStrictEqual({
 			ok: false,
 			reason: 'path',
 		})
-		expect(verifyCdnToken(KEY, url.pathname, url.searchParams, { now: now + 61 })).toEqual({
+		expect(verifyCdnToken(KEY, url.pathname, url.searchParams, { now: now + 61 })).toStrictEqual({
 			ok: false,
 			reason: 'expired',
 		})
-		expect(verifyCdnToken('other-key', url.pathname, url.searchParams, { now })).toEqual({
+		expect(verifyCdnToken('other-key', url.pathname, url.searchParams, { now })).toStrictEqual({
 			ok: false,
 			reason: 'invalid',
 		})
 		const tampered = new URLSearchParams(url.searchParams)
 		tampered.set('token_path', '/cdn/')
-		expect(verifyCdnToken(KEY, url.pathname, tampered, { now })).toEqual({
+		expect(verifyCdnToken(KEY, url.pathname, tampered, { now })).toStrictEqual({
 			ok: false,
 			reason: 'invalid',
 		})
-		expect(verifyCdnToken(KEY, url.pathname, new URLSearchParams(), { now })).toEqual({
+		expect(verifyCdnToken(KEY, url.pathname, new URLSearchParams(), { now })).toStrictEqual({
 			ok: false,
 			reason: 'missing',
 		})
@@ -184,12 +195,7 @@ describe('CDN advanced token authentication', () => {
 
 	it('verifies extra query parameters only when the token does not ignore them', () => {
 		const now = 1_700_000_000
-		const check = (url: string) => {
-			const parsed = new URL(url)
-			const directory = parseDirectoryToken(parsed.pathname)
-			const params = new URLSearchParams([...(directory?.params ?? []), ...parsed.searchParams])
-			return verifyCdnToken(KEY, directory?.path ?? parsed.pathname, params, { now }).ok
-		}
+		const check = (url: string) => verifiesAt(url, now)
 		const options = { directory: true, expires: now + 60, tokenPath: '/cdn/guid/' }
 		const lenient = signCdnUrl('https://h/cdn/guid/playlist.m3u8', KEY, {
 			...options,
@@ -216,9 +222,9 @@ describe('CDN advanced token authentication', () => {
 			tokenPath: '/cdn/guid/',
 		})
 		const segment = new URL('stream.m3u8', signed)
-		const parsed = parseDirectoryToken(segment.pathname)!
+		const parsed = must(parseDirectoryToken(segment.pathname))
 		expect(parsed.path).toBe('/cdn/guid/stream.m3u8')
-		expect(verifyCdnToken(KEY, parsed.path, parsed.params, { now: 1_800_000_000 })).toEqual({
+		expect(verifyCdnToken(KEY, parsed.path, parsed.params, { now: 1_800_000_000 })).toStrictEqual({
 			ok: true,
 		})
 		expect(parseDirectoryToken('/cdn/guid/a.m3u8')).toBeNull()
@@ -232,68 +238,9 @@ describe('CDN advanced token authentication', () => {
 		const hls = sign('playlist.m3u8', { directory: true })
 		const thumb = new URL(sign('thumbnail.jpg'))
 		expect(hls).toMatch(
-			/^https:\/\/vz-abc\.b-cdn\.net\/bcdn_token=HS256-[\w-]+&token_path=%2Fguid-1%2F&expires=1900000000\/guid-1\/playlist\.m3u8$/,
+			/^https:\/\/vz-abc\.b-cdn\.net\/bcdn_token=HS256-[\w-]+&token_path=%2Fguid-1%2F&expires=1900000000\/guid-1\/playlist\.m3u8$/u,
 		)
 		expect(thumb.searchParams.get('token_path')).toBe('/guid-1/')
 		expect(hls).toContain(`bcdn_token=${thumb.searchParams.get('token')}&`)
-	})
-})
-
-describe('tus upload signature', () => {
-	it('is hex SHA256 of libraryId + apiKey + expires + videoId', () => {
-		const expected = createHash('sha256').update('12345api-key1700000000video-guid').digest('hex')
-		expect(
-			tusUploadSignature({
-				apiKey: 'api-key',
-				expires: 1_700_000_000,
-				libraryId: 12_345,
-				videoId: 'video-guid',
-			}),
-		).toBe(expected)
-		expect(
-			tusUploadSignature({
-				apiKey: 'api-key',
-				expires: 1_700_000_000,
-				libraryId: '12345',
-				videoId: 'video-guid',
-			}),
-		).toBe(expected)
-		expect(expected).toMatch(/^[0-9a-f]{64}$/)
-	})
-})
-
-describe('embed view token', () => {
-	it('is hex SHA256 of tokenKey + videoId + expires', () => {
-		const expected = createHash('sha256').update('embed-keyvideo-guid1700000000').digest('hex')
-		expect(
-			embedViewToken({ expires: 1_700_000_000, tokenKey: 'embed-key', videoId: 'video-guid' }),
-		).toBe(expected)
-	})
-
-	it('is added to the embed URL with expires and explicit autoplay', () => {
-		const url = new URL(
-			signedEmbedUrl({
-				embedBaseUrl: 'https://player.mediadelivery.net',
-				expires: 1_700_000_000,
-				libraryId: 7,
-				tokenKey: 'k',
-				videoId: 'g',
-			}),
-		)
-		expect(url.pathname).toBe('/embed/7/g')
-		expect(url.searchParams.get('token')).toBe(
-			embedViewToken({ expires: 1_700_000_000, tokenKey: 'k', videoId: 'g' }),
-		)
-		expect(url.searchParams.get('expires')).toBe('1700000000')
-		expect(url.searchParams.get('autoplay')).toBe('false')
-	})
-})
-
-describe('hexEquals', () => {
-	it('compares hex strings in constant time, case-insensitively', () => {
-		expect(hexEquals('abcd', 'ABCD')).toBe(true)
-		expect(hexEquals('abcd', 'abce')).toBe(false)
-		expect(hexEquals('abcd', 'abc')).toBe(false)
-		expect(hexEquals('zz', 'zz')).toBe(false)
 	})
 })

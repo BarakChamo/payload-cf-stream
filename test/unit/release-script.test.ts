@@ -35,20 +35,20 @@ describe('releaseChangelog', () => {
 
 	it('refuses an empty Unreleased section', () => {
 		const released = releaseChangelog(changelog, '0.2.0', '2027-01-15')
-		expect(() => releaseChangelog(released, '0.2.1', '2027-01-16')).toThrow(/is empty/)
+		expect(() => releaseChangelog(released, '0.2.1', '2027-01-16')).toThrow(/is empty/u)
 	})
 
 	it('refuses a version that already has a section', () => {
 		expect(() => releaseChangelog(changelog, '0.1.1', '2027-01-15')).toThrow(
-			/already has a section/,
+			/already has a section/u,
 		)
 	})
 
 	it('refuses a missing Unreleased section and invalid versions', () => {
 		expect(() => releaseChangelog('# Changelog\n\n## 0.1.0 (x)\n\n- a\n', '0.2.0', 'd')).toThrow(
-			/no "## Unreleased"/,
+			/no "## Unreleased"/u,
 		)
-		expect(() => releaseChangelog(changelog, 'v0.2', 'd')).toThrow(/Not a semver/)
+		expect(() => releaseChangelog(changelog, 'v0.2', 'd')).toThrow(/Not a semver/u)
 	})
 })
 
@@ -58,6 +58,6 @@ describe('releaseNotes', () => {
 	})
 
 	it('does not match a version that only shares a prefix', () => {
-		expect(() => releaseNotes(changelog, '0.1')).toThrow(/no section/)
+		expect(() => releaseNotes(changelog, '0.1')).toThrow(/no section/u)
 	})
 })

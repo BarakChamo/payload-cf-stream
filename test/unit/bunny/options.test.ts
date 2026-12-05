@@ -13,6 +13,7 @@ import {
 	BunnyStreamProvider,
 } from '../../../src/providers/bunny/provider.js'
 import { embedUrl, iframeParams } from '../../../src/providers/bunny/urls.js'
+import { must } from '../_helpers.js'
 
 const base = { apiKey: 'k', cdnHostname: 'vz-1.b-cdn.net', libraryId: 42 }
 
@@ -39,14 +40,14 @@ describe('bunnyStream options', () => {
 	})
 
 	it('explains misconfiguration', () => {
-		expect(() => resolveBunnyOptions({ ...base, libraryId: '' })).toThrow(/libraryId.*required/)
-		expect(() => resolveBunnyOptions({ ...base, libraryId: 'abc' })).toThrow(/numeric/)
-		expect(() => resolveBunnyOptions({ ...base, apiKey: '' })).toThrow(/apiKey/)
-		expect(() => resolveBunnyOptions({ ...base, cdnHostname: '' })).toThrow(/cdnHostname/)
+		expect(() => resolveBunnyOptions({ ...base, libraryId: '' })).toThrow(/libraryId.*required/u)
+		expect(() => resolveBunnyOptions({ ...base, libraryId: 'abc' })).toThrow(/numeric/u)
+		expect(() => resolveBunnyOptions({ ...base, apiKey: '' })).toThrow(/apiKey/u)
+		expect(() => resolveBunnyOptions({ ...base, cdnHostname: '' })).toThrow(/cdnHostname/u)
 		expect(() => resolveBunnyOptions({ ...base, upload: { tusSignatureTtlSeconds: 60 } })).toThrow(
-			/3600/,
+			/3600/u,
 		)
-		expect(() => resolveBunnyOptions({ ...base, apiBaseUrl: 'not a url' })).toThrow(/apiBaseUrl/)
+		expect(() => resolveBunnyOptions({ ...base, apiBaseUrl: 'not a url' })).toThrow(/apiBaseUrl/u)
 	})
 
 	it('declares capabilities that match what it implements', () => {
@@ -78,7 +79,7 @@ describe('bunnyOptionsFromEnv', () => {
 				BUNNY_STREAM_TOKEN_KEY: 'embed',
 				BUNNY_STREAM_WEBHOOK_SECRET: 'ro',
 			}),
-		).toEqual({
+		).toStrictEqual({
 			apiKey: 'k',
 			cdnHostname: 'vz-1.b-cdn.net',
 			cdnTokenKey: 'cdn',
@@ -99,14 +100,14 @@ describe('bunnyOptionsFromEnv', () => {
 				CLOUDFLARE_STREAM_API_TOKEN: 't',
 			},
 		)
-		expect(options.providers.map((p) => p.id)).toEqual(['cloudflare', 'bunny'])
-		expect(options.providers[1]!.label).toBe('Bunny EU')
+		expect(options.providers.map((p) => p.id)).toStrictEqual(['cloudflare', 'bunny'])
+		expect(must(options.providers[1]).label).toBe('Bunny EU')
 	})
 })
 
 describe('Bunny player parameters', () => {
 	it('always sends autoplay explicitly', () => {
-		expect(iframeParams()).toEqual({ autoplay: 'false' })
+		expect(iframeParams()).toStrictEqual({ autoplay: 'false' })
 		expect(
 			iframeParams({
 				autoplay: true,
@@ -116,7 +117,7 @@ describe('Bunny player parameters', () => {
 				preload: false,
 				startTime: 90,
 			}),
-		).toEqual({
+		).toStrictEqual({
 			autoplay: 'true',
 			captions: 'en',
 			loop: 'true',
@@ -140,7 +141,7 @@ describe('Bunny player parameters', () => {
 			ready: true,
 			signed: true,
 		}
-		expect(IFRAME_PARAMS.bunny!({})).toMatchObject({ autoplay: 'false' })
+		expect(must(IFRAME_PARAMS.bunny)({})).toMatchObject({ autoplay: 'false' })
 		const url = new URL(
 			videoIframeSrc(source, {
 				autoplay: true,
@@ -150,7 +151,7 @@ describe('Bunny player parameters', () => {
 				startTime: 4,
 			}),
 		)
-		expect(Object.fromEntries(url.searchParams)).toEqual({
+		expect(Object.fromEntries(url.searchParams)).toStrictEqual({
 			autoplay: 'true',
 			captions: 'en',
 			expires: '1',

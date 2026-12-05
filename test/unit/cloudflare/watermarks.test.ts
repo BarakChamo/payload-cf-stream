@@ -7,6 +7,7 @@ import { cloudflareStream } from '../../../src/providers/cloudflare/provider.js'
 import type { CloudflareStreamProvider } from '../../../src/providers/cloudflare/provider.js'
 import { decodeTusMetadata } from '../../../src/providers/cloudflare/tus.js'
 import { FakeCloudflareStream } from '../../../src/testing/cloudflare.js'
+import { must, stub } from '../_helpers.js'
 
 const SPEC: WatermarkSpec = {
 	imageUrl: 'https://example.com/logo.png',
@@ -17,9 +18,20 @@ const SPEC: WatermarkSpec = {
 	scale: 20,
 }
 
+/** @description A fetch that records each request's `Upload-Metadata` header into `seen`. */
+const recordingUploadMetadata =
+	(seen: string[]): typeof fetch =>
+	async (input, init) => {
+		const value = stub<Record<string, string>>(init?.headers ?? {})['Upload-Metadata']
+		if (value !== undefined) {
+			seen.push(value)
+		}
+		return fetch(input, init)
+	}
+
 describe('watermarkSettings', () => {
 	it('maps a neutral watermark to profile settings (fractions, Cloudflare positions)', () => {
-		expect(watermarkSettings(SPEC)).toEqual({
+		expect(watermarkSettings(SPEC)).toStrictEqual({
 			name: 'Brand',
 			opacity: 0.75,
 			padding: 0.04,
@@ -44,9 +56,6 @@ describe('Cloudflare watermark profiles against the fake', () => {
 		fake = await new FakeCloudflareStream({ autoProcess: false }).start()
 	})
 
-	afterAll(async () => {
-		await fake.stop()
-	})
 	beforeEach(() => {
 		fake.reset()
 		provider = cloudflareStream({
@@ -55,6 +64,14 @@ describe('Cloudflare watermark profiles against the fake', () => {
 		})
 		client = provider.client
 	})
+
+	afterAll(async () => {
+		await fake.stop()
+	})
+
+	/** @description The fake's record of a video the provider created. */
+	const video = (assetId: null | string | undefined) =>
+		must(fake.videos.get(must(assetId, 'assetId')), `video ${String(assetId)}`)
 
 	it('creates profiles from a URL, with Cloudflare’s defaults, reads and deletes them', async () => {
 		const created = await client.createWatermark(SPEC.imageUrl, watermarkSettings(SPEC))
@@ -78,12 +95,12 @@ describe('Cloudflare watermark profiles against the fake', () => {
 	})
 
 	it('refuses what Cloudflare refuses: non-PNG images and out-of-range settings', async () => {
-		await expect(client.createWatermark('https://example.com/a.jpg')).rejects.toThrow(/Only PNG/)
-		await expect(client.createWatermark('ftp://example.com/a.png')).rejects.toThrow(/http/)
-		await expect(client.createWatermark(SPEC.imageUrl, { opacity: 2 })).rejects.toThrow(/opacity/)
-		await expect(
-			client.createWatermark(SPEC.imageUrl, { position: 'top' as never }),
-		).rejects.toThrow(/position/)
+		await expect(client.createWatermark('https://example.com/a.jpg')).rejects.toThrow(/Only PNG/u)
+		await expect(client.createWatermark('ftp://example.com/a.png')).rejects.toThrow(/http/u)
+		await expect(client.createWatermark(SPEC.imageUrl, { opacity: 2 })).rejects.toThrow(/opacity/u)
+		await expect(client.createWatermark(SPEC.imageUrl, stub({ position: 'top' }))).rejects.toThrow(
+			/position/u,
+		)
 	})
 
 	it('implements the profiles capability', async () => {
@@ -101,20 +118,20 @@ describe('Cloudflare watermark profiles against the fake', () => {
 		const settings = { signedPlayback: false, title: 'Clip', watermark }
 
 		const direct = await provider.createDirectUpload({ ...settings, size: 10 })
-		expect(fake.videos.get(direct.ref.assetId!)!.watermark).toMatchObject({
+		expect(video(direct.ref.assetId).watermark).toMatchObject({
 			position: 'lowerLeft',
 			uid,
 		})
 
 		const tus = await provider.createDirectUpload({ ...settings, size: 1000 })
 		expect(tus.protocol).toBe('tus')
-		expect(fake.videos.get(tus.ref.assetId!)!.watermark).toMatchObject({ uid })
+		expect(video(tus.ref.assetId).watermark).toMatchObject({ uid })
 
 		const imported = await provider.importFromUrl({ ...settings, url: 'https://example.com/v.mp4' })
-		expect(fake.videos.get(imported.assetId)!.watermark).toMatchObject({ uid })
+		expect(video(imported.assetId).watermark).toMatchObject({ uid })
 
 		const uploaded = await provider.uploadFile({ ...settings, file: new Uint8Array([1, 2, 3]) })
-		expect(fake.videos.get(uploaded.assetId)!.watermark).toMatchObject({ uid })
+		expect(video(uploaded.assetId).watermark).toMatchObject({ uid })
 	})
 
 	it('falls back to `upload.watermarkUID`, unless the upload asks for none', async () => {
@@ -123,28 +140,24 @@ describe('Cloudflare watermark profiles against the fake', () => {
 			size: 10,
 			title: 'Legacy',
 		})
-		expect(fake.videos.get(legacy.ref.assetId!)!.watermark).toMatchObject({ uid: 'legacy' })
+		expect(video(legacy.ref.assetId).watermark).toMatchObject({ uid: 'legacy' })
 		const none = await provider.createDirectUpload({
 			signedPlayback: false,
 			size: 10,
 			title: 'None',
 			watermark: null,
 		})
-		expect(fake.videos.get(none.ref.assetId!)!.watermark ?? null).toBeNull()
+		expect([null, undefined]).toContain(video(none.ref.assetId).watermark)
 		await expect(
 			provider.createDirectUpload({ signedPlayback: false, size: 10, title: 'x', watermark: SPEC }),
-		).rejects.toThrow(/no Cloudflare profile/)
+		).rejects.toThrow(/no Cloudflare profile/u)
 	})
 
 	it('sends the profile in tus metadata', async () => {
-		let metadata = ''
+		const metadata: string[] = []
 		const recording = cloudflareStream({
 			...fake.providerOptions,
-			fetch: async (input, init) => {
-				const headers = (init?.headers ?? {}) as Record<string, string>
-				metadata ||= headers['Upload-Metadata'] ?? ''
-				return fetch(input, init)
-			},
+			fetch: recordingUploadMetadata(metadata),
 			upload: { directUploadMaxBytes: 1 },
 		})
 		await recording.createDirectUpload({
@@ -153,6 +166,6 @@ describe('Cloudflare watermark profiles against the fake', () => {
 			title: 'Clip',
 			watermark: { ...SPEC, profileId: 'wm-1' },
 		})
-		expect(decodeTusMetadata(metadata).watermark).toBe('wm-1')
+		expect(decodeTusMetadata(must(metadata[0], 'Upload-Metadata')).watermark).toBe('wm-1')
 	})
 })

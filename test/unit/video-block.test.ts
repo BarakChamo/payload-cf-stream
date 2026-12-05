@@ -1,27 +1,48 @@
-import type { Block, Config, Field } from 'payload'
+import type { AccessArgs, Block, CollectionConfig, Config, Field } from 'payload'
 import { describe, expect, it } from 'vitest'
 
 import { videoBlock, videoBlockReferences } from '../../src/blocks.js'
 import { resolveOptions } from '../../src/options.js'
-import { videoPlugin } from '../../src/plugin.js'
 import { VideoService } from '../../src/service.js'
-import { StubProvider } from '../helpers/stubProvider.js'
+import type { VideoPluginOptions } from '../../src/types.js'
+import { payloadMajorVersion } from '../../src/utils/version.js'
+import { must, stub } from './_helpers.js'
+import { base, collection, pluginConfig } from './options-support.js'
 
-const base = { providers: [new StubProvider()] }
+type NamedField = Extract<Field, { name: string }>
 
-/** @description Names of data fields, looking through presentational row/collapsible fields. */
-const dataFields = (fields: Field[]): Field[] =>
-	fields.flatMap((f) =>
-		'name' in f ? [f] : 'fields' in f ? dataFields((f as { fields: Field[] }).fields) : [],
-	)
-const names = (block: Block) => dataFields(block.fields).map((f) => (f as { name: string }).name)
+/** @description Data fields, looking through presentational row/collapsible fields. */
+const dataFields = (fields: Field[]): NamedField[] =>
+	fields.flatMap((f): NamedField[] => {
+		if ('name' in f) {
+			return [f]
+		}
+		return 'fields' in f ? dataFields(f.fields) : []
+	})
+const names = (block: Block) => dataFields(block.fields).map((f) => f.name)
+
+const applyBlock = (options: Partial<VideoPluginOptions>, config: Partial<Config> = {}) =>
+	pluginConfig({ ...base, ...options }, { collections: [], ...config })
+
+const service = (playback: Parameters<typeof resolveOptions>[0]['playback'] = {}) =>
+	new VideoService(resolveOptions({ ...base, playback }))
+
+const videos = (options: Partial<VideoPluginOptions> = {}): CollectionConfig =>
+	collection(pluginConfig({ ...base, ...options }, { collections: [] }), 'videos')
+
+const args = (user: null | object, context: Record<string, unknown> = {}) =>
+	stub<AccessArgs>({ req: { context, user } })
+
+const readAccess = (c: CollectionConfig) => must(must(c.access, 'access').read, 'access.read')
+
+const payload3 = payloadMajorVersion() === 3
 
 describe('videoBlock', () => {
 	it('defines the video relationship, a caption and player settings', () => {
 		const block = videoBlock()
 		expect(block.slug).toBe('video')
 		expect(block.interfaceName).toBe('VideoBlock')
-		expect(names(block)).toEqual([
+		expect(names(block)).toStrictEqual([
 			'video',
 			'caption',
 			'autoplay',
@@ -32,13 +53,9 @@ describe('videoBlock', () => {
 			'aspectRatio',
 			'defaultTextTrack',
 		])
-		const video = dataFields(block.fields)[0] as {
-			relationTo: string
-			required: boolean
-			type: string
-		}
+		const video = dataFields(block.fields)[0]
 		expect(video).toMatchObject({ type: 'relationship', relationTo: 'videos', required: true })
-		expect(block.admin?.components?.Label).toEqual({
+		expect(block.admin?.components?.Label).toStrictEqual({
 			clientProps: { collectionSlug: 'videos' },
 			path: 'payload-video-streaming/client#VideoBlockLabel',
 		})
@@ -61,64 +78,53 @@ describe('videoBlock', () => {
 		expect(block.slug).toBe('heroVideo')
 		expect(block.interfaceName).toBe('HeroVideo')
 		expect(names(block).at(-1)).toBe('theme')
-		const byName = Object.fromEntries(
-			dataFields(block.fields).map((f) => [(f as { name: string }).name, f]),
-		) as Record<string, { defaultValue?: unknown; relationTo?: string }>
-		expect(byName.video!.relationTo).toBe('clips')
-		expect(byName.autoplay!.defaultValue).toBe(true)
-		expect(byName.muted!.defaultValue).toBe(true)
-		expect(byName.loop!.defaultValue).toBe(true)
-		expect(byName.controls!.defaultValue).toBe(false)
-		expect(byName.aspectRatio!.defaultValue).toBe('portrait')
+		const byName = new Map(dataFields(block.fields).map((f) => [f.name, f]))
+		expect(byName.get('video')).toHaveProperty('relationTo', 'clips')
+		expect(byName.get('autoplay')).toHaveProperty('defaultValue', true)
+		expect(byName.get('muted')).toHaveProperty('defaultValue', true)
+		expect(byName.get('loop')).toHaveProperty('defaultValue', true)
+		expect(byName.get('controls')).toHaveProperty('defaultValue', false)
+		expect(byName.get('aspectRatio')).toHaveProperty('defaultValue', 'portrait')
 	})
 })
 
 describe('videoBlockReferences', () => {
-	it('uses the shape of the installed Payload version', () => {
-		// The root workspace runs Payload 4 (`blocks` takes slugs); scripts/test-payload3.sh runs Payload 3.
-		const refs = videoBlockReferences('video', 'hero') as {
-			blockReferences?: string[]
-			blocks: unknown[]
-		}
-		if (refs.blockReferences) {
-			expect(refs).toEqual({ blockReferences: ['video', 'hero'], blocks: [] })
-		} else {
-			expect(refs).toEqual({ blocks: ['video', 'hero'] })
-		}
+	// The root workspace runs Payload 4 (`blocks` takes slugs); scripts/test-payload3.sh runs Payload 3.
+	it.runIf(payload3)('uses blockReferences on Payload 3', () => {
+		expect(videoBlockReferences('video', 'hero')).toStrictEqual({
+			blockReferences: ['video', 'hero'],
+			blocks: [],
+		})
+	})
+
+	it.skipIf(payload3)('puts the slugs in blocks on Payload 4', () => {
+		expect(videoBlockReferences('video', 'hero')).toStrictEqual({ blocks: ['video', 'hero'] })
 	})
 })
 
 describe('videoBlock plugin option', () => {
-	const apply = (
-		options: Partial<Parameters<typeof videoPlugin>[0]>,
-		config: Partial<Config> = {},
-	) => videoPlugin({ ...base, ...options })({ collections: [], ...config } as Config) as Config
-
 	it('does not register a block by default', () => {
-		expect(apply({}).blocks).toBeUndefined()
+		expect(applyBlock({}).blocks).toBeUndefined()
 	})
 
 	it('registers the block in config.blocks, keeping existing blocks', () => {
-		const config = apply(
+		const config = applyBlock(
 			{ collection: { slug: 'clips' }, videoBlock: { slug: 'clip' } },
 			{ blocks: [{ slug: 'hero', fields: [] }] },
 		)
-		expect(config.blocks?.map((b) => b.slug)).toEqual(['hero', 'clip'])
-		const video = dataFields(config.blocks![1]!.fields)[0] as { relationTo: string }
-		expect(video.relationTo).toBe('clips')
+		expect(config.blocks?.map((b) => b.slug)).toStrictEqual(['hero', 'clip'])
+		const clip = must(must(config.blocks)[1])
+		expect(dataFields(clip.fields)[0]).toHaveProperty('relationTo', 'clips')
 	})
 
 	it('rejects a slug that already exists', () => {
-		expect(() => apply({ videoBlock: true }, { blocks: [{ slug: 'video', fields: [] }] })).toThrow(
-			/already exists/,
-		)
+		expect(() =>
+			applyBlock({ videoBlock: true }, { blocks: [{ slug: 'video', fields: [] }] }),
+		).toThrow(/already exists/u)
 	})
 })
 
 describe('playback token lifetime', () => {
-	const service = (playback: Parameters<typeof resolveOptions>[0]['playback'] = {}) =>
-		new VideoService(resolveOptions({ ...base, playback }))
-
 	it('outlasts the video by default (duration × 2 + 10 minutes)', () => {
 		expect(service().tokenLifetime({ duration: null })).toBe(3600)
 		expect(service().tokenLifetime({ duration: 600 })).toBe(3600)
@@ -152,55 +158,57 @@ describe('playback token lifetime', () => {
 
 	it('validates the option', () => {
 		expect(() => resolveOptions({ ...base, playback: { coverDuration: { factor: 0.5 } } })).toThrow(
-			/coverDuration/,
+			/coverDuration/u,
 		)
 		expect(() =>
 			resolveOptions({ ...base, playback: { coverDuration: { marginSeconds: -1 } } }),
-		).toThrow(/coverDuration/)
-		expect(resolveOptions(base).playback.coverDuration).toEqual({ factor: 2, marginSeconds: 600 })
+		).toThrow(/coverDuration/u)
+		expect(resolveOptions(base).playback.coverDuration).toStrictEqual({
+			factor: 2,
+			marginSeconds: 600,
+		})
 	})
 })
 
+const readTitleX = () => ({ title: { equals: 'x' } })
+const noUpdate = () => false
+
 describe('collection.access option', () => {
-	const videos = (options: Partial<Parameters<typeof videoPlugin>[0]> = {}) =>
-		(
-			videoPlugin({ ...base, ...options })({ collections: [] } as unknown as Config) as Config
-		).collections!.find((c) => c.slug === 'videos')!
-
-	const args = (user: null | object, context: Record<string, unknown> = {}) =>
-		({ req: { context, user } }) as never
-
 	it("keeps Payload's default read access (logged-in users), plus embedded videos", async () => {
-		const read = videos().access!.read!
-		await expect(read(args({ id: 1 }))).resolves.toBe(true)
-		await expect(read(args(null))).resolves.toBe(false)
-		const embedded = await read(
+		const readVideos = readAccess(videos())
+		await expect(readVideos(args({ id: 1 }))).resolves.toBe(true)
+		await expect(readVideos(args(null))).resolves.toBe(false)
+		const embedded = await readVideos(
 			args(null, { 'payload-video-streaming:embedded:videos': new Set([7]) }),
 		)
 		expect(embedded).toMatchObject({ and: [{ id: { in: [7] } }, expect.anything()] })
 	})
 
 	it('passes access functions through to the collection', async () => {
-		const read = () => ({ title: { equals: 'x' } })
-		const update = () => false
-		const collection = videos({ collection: { access: { read, update } } })
-		await expect(collection.access!.read!(args(null))).resolves.toEqual({ title: { equals: 'x' } })
-		expect(collection.access?.update).toBe(update)
+		const videosCollection = videos({
+			collection: { access: { read: readTitleX, update: noUpdate } },
+		})
+		await expect(readAccess(videosCollection)(args(null))).resolves.toStrictEqual({
+			title: { equals: 'x' },
+		})
+		expect(videosCollection.access?.update).toBe(noUpdate)
 		expect(
-			videos({ collection: { access: { read, update } }, playback: { embedded: false } }).access
-				?.read,
-		).toBe(read)
+			videos({
+				collection: { access: { read: readTitleX, update: noUpdate } },
+				playback: { embedded: false },
+			}).access?.read,
+		).toBe(readTitleX)
 		expect(videos({ playback: { embedded: false } }).access?.read).toBeUndefined()
 	})
 
 	it('runs before collection.override, which can still change it', () => {
-		const collection = videos({
+		const videosCollection = videos({
 			collection: {
 				access: { read: () => true },
 				override: (c) => ({ ...c, access: { ...c.access, delete: () => false } }),
 			},
 		})
-		expect(collection.access?.read).toBeTypeOf('function')
-		expect(collection.access?.delete).toBeTypeOf('function')
+		expect(videosCollection.access?.read).toBeTypeOf('function')
+		expect(videosCollection.access?.delete).toBeTypeOf('function')
 	})
 })

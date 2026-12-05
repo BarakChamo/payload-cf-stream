@@ -7,6 +7,7 @@ import { Video, VideoBlock } from '../../src/frontend/Video.js'
 import type { VideoPlayerProps } from '../../src/frontend/VideoIframe.js'
 import { VideoIframe } from '../../src/frontend/VideoIframe.js'
 import type { VideoPlayback } from '../../src/types.js'
+import { must } from './_helpers.js'
 
 const base = 'https://customer-abc.cloudflarestream.com'
 const playback = (extra: Partial<VideoPlayback> = {}): VideoPlayback => ({
@@ -28,16 +29,20 @@ const playback = (extra: Partial<VideoPlayback> = {}): VideoPlayback => ({
 const video = { height: 1080, id: 1, playback: playback(), title: 'Launch', width: 1920 }
 
 /** @description A "custom player": anything that takes a source and renders markup. */
-const NativePlayer = ({ options, source, title }: VideoPlayerProps) => (
-	<video
-		aria-label={title}
-		autoPlay={options.autoplay}
-		data-player="native"
-		muted={options.muted}
-		poster={source.poster}
-		src={source.hls}
-	/>
-)
+function NativePlayer({ options, source, title }: VideoPlayerProps) {
+	return (
+		<video
+			aria-label={title}
+			autoPlay={options.autoplay}
+			data-player="native"
+			muted={options.muted}
+			poster={source.poster}
+			src={source.hls}
+		>
+			<track kind="captions" />
+		</video>
+	)
+}
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el)
 
@@ -46,7 +51,7 @@ describe('VideoIframe', () => {
 		const out = html(
 			<VideoIframe
 				options={{ autoplay: true, startTime: 3 }}
-				source={getVideoSource(video)!}
+				source={must(getVideoSource(video))}
 				title="Launch"
 			/>,
 		)
@@ -138,13 +143,13 @@ describe('VideoBlock', () => {
 describe('videoJSXConverters', () => {
 	it('converts Lexical block nodes with the default or a custom slug', () => {
 		const { blocks } = videoJSXConverters()
-		expect(Object.keys(blocks)).toEqual(['video'])
+		expect(Object.keys(blocks)).toStrictEqual(['video'])
 		expect(
-			html(<>{blocks.video!({ node: { fields: { blockType: 'video', video } } })}</>),
+			html(<>{must(blocks.video)({ node: { fields: { blockType: 'video', video } } })}</>),
 		).toContain('<iframe')
 
 		const custom = videoJSXConverters({ slug: 'clip', player: NativePlayer })
-		expect(html(<>{custom.blocks.clip!({ node: { fields: { video } } })}</>)).toContain(
+		expect(html(<>{must(custom.blocks.clip)({ node: { fields: { video } } })}</>)).toContain(
 			'data-player="native"',
 		)
 	})
@@ -152,7 +157,7 @@ describe('videoJSXConverters', () => {
 
 describe('iframe options per provider', () => {
 	it('leaves the iframe URL of providers without an option table untouched', () => {
-		const source = { ...getVideoSource(video)!, provider: 'unknown' }
+		const source = { ...must(getVideoSource(video)), provider: 'unknown' }
 		expect(
 			html(<VideoIframe options={{ autoplay: true, startTime: 3 }} source={source} title="x" />),
 		).toContain(`src="${base}/uid1/iframe"`)

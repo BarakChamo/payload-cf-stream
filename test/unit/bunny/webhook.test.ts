@@ -10,6 +10,7 @@ import {
 	parseBunnyDate,
 	verifyBunnyWebhook,
 } from '../../../src/providers/bunny/webhook.js'
+import { must } from '../_helpers.js'
 
 const SECRET = 'read-only-key'
 const body = JSON.stringify({
@@ -33,16 +34,18 @@ describe('verifyBunnyWebhook', () => {
 		})
 		expect(
 			verifyBunnyWebhook({ headers: new Headers(headers), rawBody: body, secret: SECRET }),
-		).toEqual({ ok: true })
+		).toStrictEqual({ ok: true })
 		// Plain objects with any header case work too.
 		const mixedCase = {
 			'X-BunnyStream-Signature': expected.toUpperCase(),
 			'X-BunnyStream-Signature-Algorithm': 'HMAC-SHA256',
 			'X-BunnyStream-Signature-Version': 'V1',
 		}
-		expect(verifyBunnyWebhook({ headers: mixedCase, rawBody: body, secret: SECRET })).toEqual({
-			ok: true,
-		})
+		expect(verifyBunnyWebhook({ headers: mixedCase, rawBody: body, secret: SECRET })).toStrictEqual(
+			{
+				ok: true,
+			},
+		)
 		// Bunny's docs: the version and algorithm headers are required.
 		expect(
 			verifyBunnyWebhook({
@@ -50,7 +53,7 @@ describe('verifyBunnyWebhook', () => {
 				rawBody: body,
 				secret: SECRET,
 			}),
-		).toEqual({
+		).toStrictEqual({
 			ok: false,
 			reason: 'missing_header',
 		})
@@ -58,7 +61,7 @@ describe('verifyBunnyWebhook', () => {
 
 	it('rejects tampered bodies, wrong secrets and missing or unknown headers', () => {
 		const headers = bunnyWebhookHeaders(SECRET, body)
-		expect(verifyBunnyWebhook({ headers, rawBody: `${body} `, secret: SECRET })).toEqual({
+		expect(verifyBunnyWebhook({ headers, rawBody: `${body} `, secret: SECRET })).toStrictEqual({
 			ok: false,
 			reason: 'invalid_signature',
 		})
@@ -69,11 +72,11 @@ describe('verifyBunnyWebhook', () => {
 				secret: SECRET,
 			}).ok,
 		).toBe(false)
-		expect(verifyBunnyWebhook({ headers, rawBody: body, secret: 'other' })).toEqual({
+		expect(verifyBunnyWebhook({ headers, rawBody: body, secret: 'other' })).toStrictEqual({
 			ok: false,
 			reason: 'invalid_signature',
 		})
-		expect(verifyBunnyWebhook({ headers: {}, rawBody: body, secret: SECRET })).toEqual({
+		expect(verifyBunnyWebhook({ headers: {}, rawBody: body, secret: SECRET })).toStrictEqual({
 			ok: false,
 			reason: 'missing_header',
 		})
@@ -83,14 +86,14 @@ describe('verifyBunnyWebhook', () => {
 				rawBody: body,
 				secret: SECRET,
 			}),
-		).toEqual({ ok: false, reason: 'unsupported_version' })
+		).toStrictEqual({ ok: false, reason: 'unsupported_version' })
 		expect(
 			verifyBunnyWebhook({
 				headers: { ...headers, 'x-bunnystream-signature-algorithm': 'md5' },
 				rawBody: body,
 				secret: SECRET,
 			}),
-		).toEqual({ ok: false, reason: 'unsupported_algorithm' })
+		).toStrictEqual({ ok: false, reason: 'unsupported_algorithm' })
 		expect(
 			verifyBunnyWebhook({
 				headers: { 'x-bunnystream-signature': 'not-hex' },
@@ -111,6 +114,17 @@ describe('Bunny dates', () => {
 	})
 })
 
+/** @description A Bunny webhook body for video `g` of library 424242, with `overrides` applied. */
+const webhookPayload = (overrides: object = {}) =>
+	JSON.stringify({
+		EventId: 'e',
+		Status: 3,
+		Timestamp: new Date().toISOString(),
+		VideoGuid: 'g',
+		VideoLibraryId: 424_242,
+		...overrides,
+	})
+
 describe('provider webhook handling', () => {
 	const provider = bunnyStream({
 		apiKey: 'k',
@@ -118,20 +132,13 @@ describe('provider webhook handling', () => {
 		libraryId: 424_242,
 		webhookSecret: SECRET,
 	})
+	const webhook = must(provider.webhook, 'provider.webhook')
 	const handle = async (raw: string, secret = SECRET) =>
-		provider.webhook!.handle({
+		webhook.handle({
 			headers: new Headers(bunnyWebhookHeaders(secret, raw)),
 			rawBody: raw,
 		})
-	const payload = (overrides: object = {}) =>
-		JSON.stringify({
-			EventId: 'e',
-			Status: 3,
-			Timestamp: new Date().toISOString(),
-			VideoGuid: 'g',
-			VideoLibraryId: 424_242,
-			...overrides,
-		})
+	const payload = webhookPayload
 
 	it('is only enabled with a secret', () => {
 		expect(bunnyStream({ apiKey: 'k', cdnHostname: 'h', libraryId: 1 }).webhook).toBeUndefined()
@@ -142,12 +149,12 @@ describe('provider webhook handling', () => {
 	})
 
 	it('turns a notification into a re-fetch of the video, keyed by EventId', async () => {
-		await expect(handle(payload())).resolves.toEqual({
+		await expect(handle(payload())).resolves.toStrictEqual({
 			events: [{ eventId: 'e', ref: { assetId: 'g' } }],
 			ok: true,
 		})
 		// No asset in the event: the core reads the current state from the API (robust to ordering).
-		await expect(handle(payload({ EventId: undefined, Status: 9 }))).resolves.toEqual({
+		await expect(handle(payload({ EventId: undefined, Status: 9 }))).resolves.toStrictEqual({
 			events: [{ ref: { assetId: 'g' } }],
 			ok: true,
 		})
@@ -166,8 +173,11 @@ describe('provider webhook handling', () => {
 			reason: 'stale notification',
 			status: 400,
 		})
-		await expect(handle(payload({ VideoLibraryId: 1 }))).resolves.toEqual({ events: [], ok: true })
-		await expect(handle(payload({ IsLiveStreamWebhook: true }))).resolves.toEqual({
+		await expect(handle(payload({ VideoLibraryId: 1 }))).resolves.toStrictEqual({
+			events: [],
+			ok: true,
+		})
+		await expect(handle(payload({ IsLiveStreamWebhook: true }))).resolves.toStrictEqual({
 			events: [],
 			ok: true,
 		})
@@ -181,11 +191,8 @@ describe('provider webhook handling', () => {
 			webhook: { secret: SECRET, toleranceSeconds: 0 },
 		})
 		const raw = payload({ Timestamp: '2001-01-01T00:00:00' })
-		await expect(
-			lenient.webhook!.handle({
-				headers: new Headers(bunnyWebhookHeaders(SECRET, raw)),
-				rawBody: raw,
-			}),
-		).resolves.toMatchObject({ ok: true })
+		const headers = new Headers(bunnyWebhookHeaders(SECRET, raw))
+		const result = must(lenient.webhook, 'lenient.webhook').handle({ headers, rawBody: raw })
+		await expect(result).resolves.toMatchObject({ ok: true })
 	})
 })

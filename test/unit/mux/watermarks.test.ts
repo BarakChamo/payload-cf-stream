@@ -5,6 +5,7 @@ import { muxOverlayInput } from '../../../src/providers/mux/mapping.js'
 import { muxVideo } from '../../../src/providers/mux/provider.js'
 import type { MuxVideoProvider } from '../../../src/providers/mux/provider.js'
 import { FakeMux } from '../../../src/testing/mux.js'
+import { must } from '../_helpers.js'
 
 const SPEC: WatermarkSpec = {
 	imageUrl: 'https://example.com/logo.png',
@@ -17,7 +18,7 @@ const SPEC: WatermarkSpec = {
 
 describe('muxOverlayInput', () => {
 	it('maps a neutral watermark to an overlay input (percentages, alignments)', () => {
-		expect(muxOverlayInput(SPEC)).toEqual({
+		expect(muxOverlayInput(SPEC)).toStrictEqual({
 			overlay_settings: {
 				horizontal_align: 'left',
 				horizontal_margin: '4%',
@@ -55,33 +56,37 @@ describe('Mux overlays against the fake', () => {
 		fake = await new FakeMux({ autoProcess: false }).start()
 	})
 
-	afterAll(async () => {
-		await fake.stop()
-	})
 	beforeEach(() => {
 		fake.reset()
 		mux = muxVideo(fake.providerOptions)
 	})
 
+	afterAll(async () => {
+		await fake.stop()
+	})
+
 	const settings = { signedPlayback: false, title: 'Clip', watermark: SPEC }
+	const newAssetSettings = (uploadId: null | string | undefined) => {
+		const upload = must(fake.uploads.get(must(uploadId, 'upload id')), 'upload')
+		return must(upload.new_asset_settings, 'new_asset_settings')
+	}
 
 	it('declares overlay watermarks, without profiles', () => {
 		expect(mux.capabilities.watermarks).toBe('overlay')
-		expect((mux as { watermarks?: unknown }).watermarks).toBeUndefined()
+		const watermarks: unknown = Reflect.get(mux, 'watermarks')
+		expect(watermarks).toBeUndefined()
 	})
 
 	it('puts the overlay in the upload’s new asset settings, and the asset gets it', async () => {
 		const upload = await mux.createDirectUpload({ ...settings, size: 10 })
-		expect(fake.uploads.get(upload.ref.uploadId!)!.new_asset_settings!.inputs).toEqual([
-			muxOverlayInput(SPEC),
-		])
+		expect(newAssetSettings(upload.ref.uploadId).inputs).toStrictEqual([muxOverlayInput(SPEC)])
 		const { assetId } = fake.simulateUpload(upload.ref)
-		expect(fake.overlays.get(assetId)).toEqual([muxOverlayInput(SPEC)])
+		expect(fake.overlays.get(assetId)).toStrictEqual([muxOverlayInput(SPEC)])
 	})
 
 	it('adds the overlay after the video input of an import', async () => {
 		const asset = await mux.importFromUrl({ ...settings, url: 'https://example.com/v.mp4' })
-		expect(fake.overlays.get(asset.assetId)).toEqual([muxOverlayInput(SPEC)])
+		expect(fake.overlays.get(asset.assetId)).toStrictEqual([muxOverlayInput(SPEC)])
 		const plain = await mux.importFromUrl({
 			signedPlayback: false,
 			title: 'Plain',
@@ -97,7 +102,7 @@ describe('Mux overlays against the fake', () => {
 			title: 'None',
 			watermark: null,
 		})
-		expect(fake.uploads.get(upload.ref.uploadId!)!.new_asset_settings!.inputs).toBeUndefined()
+		expect(newAssetSettings(upload.ref.uploadId).inputs).toBeUndefined()
 		const res = await fetch(`${fake.url}/video/v1/assets`, {
 			body: JSON.stringify({
 				inputs: [

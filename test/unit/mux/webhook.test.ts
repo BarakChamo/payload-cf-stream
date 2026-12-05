@@ -10,6 +10,7 @@ import {
 	parseMuxSignatureHeader,
 	verifyMuxWebhookSignature,
 } from '../../../src/providers/mux/webhook.js'
+import { stub } from '../_helpers.js'
 
 const SECRET = 'whsec'
 const BODY = JSON.stringify({
@@ -20,7 +21,7 @@ const BODY = JSON.stringify({
 const NOW = 1_700_000_000
 
 describe('Mux webhook signatures', () => {
-	it('computes v1 as HMAC-SHA256(secret, `${t}.${body}`) in hex', () => {
+	it(`computes v1 as HMAC-SHA256(secret, \`\${t}.\${body}\`) in hex`, () => {
 		expect(computeMuxSignature(SECRET, NOW, BODY)).toBe(
 			createHmac('sha256', SECRET).update(`${NOW}.${BODY}`).digest('hex'),
 		)
@@ -33,14 +34,14 @@ describe('Mux webhook signatures', () => {
 		const header = createMuxSignatureHeader(SECRET, BODY, NOW)
 		expect(
 			verifyMuxWebhookSignature({ header, now: NOW + 10, rawBody: BODY, secret: SECRET }),
-		).toEqual({ ok: true, timestamp: NOW })
+		).toStrictEqual({ ok: true, timestamp: NOW })
 	})
 
 	it('rejects tampered bodies, wrong secrets and garbage signatures', () => {
 		const header = createMuxSignatureHeader(SECRET, BODY, NOW)
 		expect(
 			verifyMuxWebhookSignature({ header, now: NOW, rawBody: `${BODY} `, secret: SECRET }),
-		).toEqual({ ok: false, reason: 'invalid_signature' })
+		).toStrictEqual({ ok: false, reason: 'invalid_signature' })
 		expect(
 			verifyMuxWebhookSignature({ header, now: NOW, rawBody: BODY, secret: 'other' }),
 		).toMatchObject({ reason: 'invalid_signature' })
@@ -76,10 +77,10 @@ describe('Mux webhook signatures', () => {
 		const header = createMuxSignatureHeader(SECRET, BODY, NOW)
 		expect(
 			verifyMuxWebhookSignature({ header, now: NOW + 301, rawBody: BODY, secret: SECRET }),
-		).toEqual({ ok: false, reason: 'stale' })
+		).toStrictEqual({ ok: false, reason: 'stale' })
 		expect(
 			verifyMuxWebhookSignature({ header, now: NOW - 301, rawBody: BODY, secret: SECRET }),
-		).toEqual({ ok: false, reason: 'stale' })
+		).toStrictEqual({ ok: false, reason: 'stale' })
 		expect(
 			verifyMuxWebhookSignature({ header, now: NOW + 300, rawBody: BODY, secret: SECRET }).ok,
 		).toBe(true)
@@ -97,7 +98,7 @@ describe('Mux webhook signatures', () => {
 	it('accepts any of several v1 signatures (secret rotation) and ignores other schemes', () => {
 		const good = computeMuxSignature(SECRET, NOW, BODY)
 		const header = `t=${NOW}, v0=${'0'.repeat(64)}, v1=${'f'.repeat(64)}, v1=${good}`
-		expect(parseMuxSignatureHeader(header)).toEqual({
+		expect(parseMuxSignatureHeader(header)).toStrictEqual({
 			signatures: ['f'.repeat(64), good],
 			timestamp: NOW,
 		})
@@ -107,7 +108,9 @@ describe('Mux webhook signatures', () => {
 	})
 
 	it('reports missing and malformed headers', () => {
-		expect(verifyMuxWebhookSignature({ header: null, rawBody: BODY, secret: SECRET })).toEqual({
+		expect(
+			verifyMuxWebhookSignature({ header: null, rawBody: BODY, secret: SECRET }),
+		).toStrictEqual({
 			ok: false,
 			reason: 'missing_header',
 		})
@@ -118,9 +121,13 @@ describe('Mux webhook signatures', () => {
 			't=soon,v1=abc',
 			`time=${NOW},sig1=abc`,
 		]) {
-			expect(verifyMuxWebhookSignature({ header, rawBody: BODY, secret: SECRET }), header).toEqual({
-				ok: false,
-				reason: 'malformed_header',
+			// The header rides along so a failure names the case.
+			expect({
+				header,
+				result: verifyMuxWebhookSignature({ header, rawBody: BODY, secret: SECRET }),
+			}).toStrictEqual({
+				header,
+				result: { ok: false, reason: 'malformed_header' },
 			})
 		}
 	})
@@ -143,37 +150,41 @@ describe('muxEventRef', () => {
 			muxEventRef(
 				event('video.upload.asset_created', { asset_id: 'a1', id: 'u1', status: 'asset_created' }),
 			),
-		).toEqual({ assetId: 'a1', uploadId: 'u1' })
-		expect(muxEventRef(event('video.upload.cancelled', { id: 'u1', status: 'cancelled' }))).toEqual(
-			{ uploadId: 'u1' },
-		)
-		expect(muxEventRef(event('video.upload.errored', {}, { id: 'u2', type: 'upload' }))).toEqual({
+		).toStrictEqual({ assetId: 'a1', uploadId: 'u1' })
+		expect(
+			muxEventRef(event('video.upload.cancelled', { id: 'u1', status: 'cancelled' })),
+		).toStrictEqual({ uploadId: 'u1' })
+		expect(
+			muxEventRef(event('video.upload.errored', {}, { id: 'u2', type: 'upload' })),
+		).toStrictEqual({
 			uploadId: 'u2',
 		})
 	})
 
 	it('links asset events by asset id, and by upload id for documents still waiting on their upload', () => {
-		expect(muxEventRef(event('video.asset.ready', { id: 'a1', upload_id: 'u1' }))).toEqual({
+		expect(muxEventRef(event('video.asset.ready', { id: 'a1', upload_id: 'u1' }))).toStrictEqual({
 			assetId: 'a1',
 			uploadId: 'u1',
 		})
-		expect(muxEventRef(event('video.asset.errored', { id: 'a1' }))).toEqual({ assetId: 'a1' })
-		expect(muxEventRef(event('video.asset.updated', { id: 'a1' }))).toEqual({ assetId: 'a1' })
+		expect(muxEventRef(event('video.asset.errored', { id: 'a1' }))).toStrictEqual({ assetId: 'a1' })
+		expect(muxEventRef(event('video.asset.updated', { id: 'a1' }))).toStrictEqual({ assetId: 'a1' })
 	})
 
 	it('links track and static rendition events by their asset', () => {
-		expect(muxEventRef(event('video.asset.track.ready', { asset_id: 'a1', id: 't1' }))).toEqual({
+		expect(
+			muxEventRef(event('video.asset.track.ready', { asset_id: 'a1', id: 't1' })),
+		).toStrictEqual({
 			assetId: 'a1',
 		})
 		expect(
 			muxEventRef(
 				event('video.asset.static_rendition.ready', { id: 'r1' }, { id: 'a2', type: 'asset' }),
 			),
-		).toEqual({ assetId: 'a2' })
+		).toStrictEqual({ assetId: 'a2' })
 	})
 
 	it('resolves deleted assets, so the document is marked missing', () => {
-		expect(muxEventRef(event('video.asset.deleted', { id: 'a1' }))).toEqual({ assetId: 'a1' })
+		expect(muxEventRef(event('video.asset.deleted', { id: 'a1' }))).toStrictEqual({ assetId: 'a1' })
 	})
 
 	it('ignores events the plugin has no use for', () => {
@@ -185,6 +196,6 @@ describe('muxEventRef', () => {
 		expect(muxEventRef(event('video.live_stream.active', { id: 'l1' }))).toBeNull()
 		expect(muxEventRef(event('video.asset.ready', {}))).toBeNull()
 		expect(muxEventRef(event('video.upload.created', {}))).toBeNull()
-		expect(muxEventRef({ type: 'video.asset.ready' } as MuxWebhookEvent)).toBeNull()
+		expect(muxEventRef(stub<MuxWebhookEvent>({ type: 'video.asset.ready' }))).toBeNull()
 	})
 })

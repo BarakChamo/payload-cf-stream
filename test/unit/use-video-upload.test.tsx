@@ -1,37 +1,41 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { PluginApi } from '../../src/components/api.js'
+import { useVideoUpload } from '../../src/components/useVideoUpload.js'
 import type { CreateUploadResult } from '../../src/types.js'
+import { must, stub } from './_helpers.js'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-
-const uploads: Record<string, unknown>[] = []
+const uploads = vi.hoisted((): Record<string, unknown>[] => [])
 vi.mock('tus-js-client', () => ({
 	Upload: class {
-		constructor(
+		public readonly abort = vi.fn<() => void>()
+		private readonly options: Record<string, unknown> & { onSuccess: () => void }
+		public constructor(
 			_file: unknown,
-			private readonly options: Record<string, unknown> & { onSuccess: () => void },
+			options: Record<string, unknown> & { onSuccess: () => void },
 		) {
+			this.options = options
 			uploads.push(options)
 		}
-		abort() {}
-		start() {
+		public start() {
 			this.options.onSuccess()
 		}
 	},
 }))
 
-const { useVideoUpload } = await import('../../src/components/useVideoUpload.js')
+beforeAll(() => {
+	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+})
 
 const run = async (upload: CreateUploadResult['upload']) => {
-	const api = {
+	const api = stub<PluginApi>({
 		createUpload: async () => ({ id: 1, provider: 'bunny', upload }),
-	} as unknown as PluginApi
+	})
 	let hook!: ReturnType<typeof useVideoUpload>
-	const Probe = () => {
+	function Probe() {
 		hook = useVideoUpload(api)
 		return null
 	}
@@ -45,7 +49,7 @@ const run = async (upload: CreateUploadResult['upload']) => {
 	await act(async () => {
 		root.unmount()
 	})
-	return uploads.at(-1)!
+	return must(uploads.at(-1), 'tus upload options')
 }
 
 describe('useVideoUpload (tus)', () => {

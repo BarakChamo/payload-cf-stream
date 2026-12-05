@@ -4,6 +4,7 @@ import { isProviderError, ProviderError, UnsupportedFeatureError } from '../../s
 import type { VideoProvider } from '../../src/core/provider.js'
 import { ProviderRegistry, validateProvider } from '../../src/core/registry.js'
 import { STUB_CAPABILITIES, StubProvider } from '../helpers/stubProvider.js'
+import { stub } from './_helpers.js'
 
 const withCaps = (
 	caps: Partial<VideoProvider['capabilities']>,
@@ -19,10 +20,10 @@ describe('validateProvider', () => {
 	})
 
 	it.each([
-		[{ id: 'bad id!' }, /invalid provider id/],
+		[{ id: 'bad id!' }, /invalid provider id/u],
 		[
 			{ capabilities: { ...STUB_CAPABILITIES, uploadProtocols: [] } },
-			/at least one upload protocol/,
+			/at least one upload protocol/u,
 		],
 	])('rejects malformed providers %#', (extra, error) => {
 		expect(() => {
@@ -39,14 +40,14 @@ describe('validateProvider', () => {
 		['downloads', { downloads: { managed: 'video', types: ['default'] } }],
 	] as const)('rejects a declared but missing %s capability', (name, caps) => {
 		expect(() => {
-			validateProvider(withCaps(caps as never))
-		}).toThrow(new RegExp(`declares the ${name}.*does not implement`))
+			validateProvider(withCaps(caps))
+		}).toThrow(new RegExp(`declares the ${name}.*does not implement`, 'u'))
 	})
 
 	it('rejects implemented but undeclared features and mismatched caption actions', () => {
 		expect(() => {
-			validateProvider(withCaps({}, { importFromUrl: async () => ({}) as never }))
-		}).toThrow(/does not declare the importFromUrl capability but implements it/)
+			validateProvider(withCaps({}, { importFromUrl: async () => stub<never>({}) }))
+		}).toThrow(/does not declare the importFromUrl capability but implements it/u)
 		const captions = {
 			list: async () => [],
 			remove: async () => {},
@@ -54,7 +55,7 @@ describe('validateProvider', () => {
 		}
 		expect(() => {
 			validateProvider(withCaps({ captions: { generate: true, upload: true } }, { captions }))
-		}).toThrow(/captions.generate/)
+		}).toThrow(/captions.generate/u)
 		expect(() => {
 			validateProvider(withCaps({ captions: { generate: false, upload: true } }, { captions }))
 		}).not.toThrow()
@@ -65,12 +66,12 @@ describe('validateProvider', () => {
 					{ webhook: { handle: async () => ({ events: [], ok: true }) } },
 				),
 			)
-		}).toThrow(/webhooks capability/)
+		}).toThrow(/webhooks capability/u)
 	})
 
 	it('checks audio track actions against the implementation', () => {
 		const audioTracks = {
-			add: async () => ({}) as never,
+			add: async () => stub<never>({}),
 			list: async () => [],
 			remove: async () => {},
 		}
@@ -80,18 +81,18 @@ describe('validateProvider', () => {
 		}).not.toThrow()
 		expect(() => {
 			validateProvider(withCaps({ audioTracks: { ...caps, rename: true } }, { audioTracks }))
-		}).toThrow(/audioTracks.update/)
+		}).toThrow(/audioTracks.update/u)
 		expect(() => {
 			validateProvider(
 				withCaps(
 					{ audioTracks: caps },
-					{ audioTracks: { ...audioTracks, update: async () => ({}) as never } },
+					{ audioTracks: { ...audioTracks, update: async () => stub<never>({}) } },
 				),
 			)
-		}).toThrow(/audioTracks.update/)
+		}).toThrow(/audioTracks.update/u)
 		expect(() => {
 			validateProvider(withCaps({}, { audioTracks }))
-		}).toThrow(/does not declare the audioTracks capability/)
+		}).toThrow(/does not declare the audioTracks capability/u)
 	})
 
 	it('checks stats against the implementation, including library stats', () => {
@@ -100,14 +101,14 @@ describe('validateProvider', () => {
 		}).not.toThrow()
 		const caps = { granularities: ['day'], historyDays: 30, library: true, metrics: ['views'] }
 		expect(() => {
-			validateProvider(withCaps({ stats: caps } as never))
-		}).toThrow(/declares the stats.*does not implement/)
-		const videoOnly = { stats: { video: async () => ({}) as never } }
+			validateProvider(withCaps({ stats: stub(caps) }))
+		}).toThrow(/declares the stats.*does not implement/u)
+		const videoOnly = { stats: { video: async () => stub<never>({}) } }
 		expect(() => {
-			validateProvider(withCaps({ stats: caps } as never, videoOnly))
-		}).toThrow(/stats.library/)
+			validateProvider(withCaps({ stats: stub(caps) }, videoOnly))
+		}).toThrow(/stats.library/u)
 		expect(() => {
-			validateProvider(withCaps({ stats: { ...caps, library: false } } as never, videoOnly))
+			validateProvider(withCaps({ stats: stub({ ...caps, library: false }) }, videoOnly))
 		}).not.toThrow()
 	})
 
@@ -134,14 +135,10 @@ describe('ProviderRegistry', () => {
 	it('explains unknown providers (HTTP 501)', () => {
 		const registry = new ProviderRegistry([new StubProvider({ id: 'a' })])
 		expect(() => registry.get('mux')).toThrow(
-			/"mux" is not configured. Add it to `providers` \(configured: "a"\)/,
+			/"mux" is not configured. Add it to `providers` \(configured: "a"\)/u,
 		)
-		try {
-			registry.get('mux')
-		} catch (error) {
-			expect((error as { status?: number }).status).toBe(501)
-		}
-		expect(() => new ProviderRegistry([]).get()).toThrow(/No video provider is configured/)
+		expect(() => registry.get('mux')).toThrow(expect.objectContaining({ status: 501 }))
+		expect(() => new ProviderRegistry([]).get()).toThrow(/No video provider is configured/u)
 	})
 
 	it('gates features with UnsupportedFeatureError (501)', () => {

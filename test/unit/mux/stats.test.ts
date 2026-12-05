@@ -21,6 +21,8 @@ import type {
 	MuxMetricOverall,
 	MuxMetricTimeseries,
 } from '../../../src/providers/mux/types.js'
+import { must } from '../_helpers.js'
+import { instanceOf } from './_helpers.js'
 
 const query = (granularity: 'day' | 'hour' = 'day'): StatsQuery =>
 	granularity === 'day'
@@ -100,12 +102,12 @@ const heatmap: MuxEngagementHeatmap = {
 
 describe('Mux stats mapping', () => {
 	it('turns the exclusive range into an inclusive timeframe in epoch seconds', () => {
-		expect(muxTimeframe(query())).toEqual([1_796_083_200, 1_796_342_399])
-		expect(muxTimeframe(query('hour'))).toEqual([1_796_367_600, 1_796_378_399])
+		expect(muxTimeframe(query())).toStrictEqual([1_796_083_200, 1_796_342_399])
+		expect(muxTimeframe(query('hour'))).toStrictEqual([1_796_367_600, 1_796_378_399])
 	})
 
 	it('reads timeseries rows keyed like the core’s buckets', () => {
-		expect([...muxTimeseriesValues(viewsSeries.data)]).toEqual([
+		expect([...muxTimeseriesValues(viewsSeries.data)]).toStrictEqual([
 			['2026-12-01T00:00:00.000Z', 12],
 			['2026-12-02T00:00:00.000Z', 0],
 			['2026-12-03T00:00:00.000Z', 3],
@@ -121,25 +123,25 @@ describe('Mux stats mapping', () => {
 			uniqueViewers: unique,
 			views: viewsSeries,
 		})
-		expect(stats.totals).toEqual({ uniqueViewers: 6, views: 15, watchTimeSeconds: 450 })
-		expect(stats.series).toEqual([
+		expect(stats.totals).toStrictEqual({ uniqueViewers: 6, views: 15, watchTimeSeconds: 450 })
+		expect(stats.series).toStrictEqual([
 			{ t: '2026-12-01T00:00:00.000Z', views: 12, watchTimeSeconds: 360 },
 			{ t: '2026-12-02T00:00:00.000Z', views: 0, watchTimeSeconds: 0 },
 			{ t: '2026-12-03T00:00:00.000Z', views: 3, watchTimeSeconds: 90 },
 		])
-		expect(stats.countries).toEqual([
+		expect(stats.countries).toStrictEqual([
 			{ country: 'US', views: 12, watchTimeSeconds: 360 },
 			{ country: 'GB', views: 3, watchTimeSeconds: 90 },
 		])
-		expect(stats.retention).toEqual([0.42, 0.55, 0.61, 0.58, 0.47])
+		expect(stats.retention).toStrictEqual([0.42, 0.55, 0.61, 0.58, 0.47])
 		expect(stats).toMatchObject({
 			from: '2026-12-01T00:00:00.000Z',
 			granularity: 'day',
 			to: '2026-12-04T00:00:00.000Z',
 		})
-		expect(stats.definitions.views).toMatch(/Mux Data SDK/)
-		expect(stats.definitions.watchTime).toMatch(/Playing time/)
-		expect(stats.definitions.uniqueViewers).toMatch(/viewer/)
+		expect(stats.definitions.views).toMatch(/Mux Data SDK/u)
+		expect(stats.definitions.watchTime).toMatch(/Playing time/u)
+		expect(stats.definitions.uniqueViewers).toMatch(/viewer/u)
 	})
 
 	it('reports an account without views as zeros, with every bucket and no retention', () => {
@@ -150,7 +152,10 @@ describe('Mux stats mapping', () => {
 		}
 		const stats = muxStatsResult(query(), {
 			countries: { data: [], total_row_count: 0 },
-			heatmap: { data: { asset_id: 'a', heatmap: Array(100).fill(0) }, total_row_count: null },
+			heatmap: {
+				data: { asset_id: 'a', heatmap: Array.from({ length: 100 }, () => 0) },
+				total_row_count: null,
+			},
 			playingTime: empty,
 			uniqueViewers: {
 				data: {
@@ -163,15 +168,15 @@ describe('Mux stats mapping', () => {
 			},
 			views: empty,
 		})
-		expect(stats.totals).toEqual({ uniqueViewers: 0, views: 0, watchTimeSeconds: 0 })
+		expect(stats.totals).toStrictEqual({ uniqueViewers: 0, views: 0, watchTimeSeconds: 0 })
 		expect(stats.series).toHaveLength(3)
-		expect(stats.countries).toEqual([])
+		expect(stats.countries).toStrictEqual([])
 		expect(stats).not.toHaveProperty('retention')
 	})
 
 	it('normalises heatmaps to 0–1, in either documented shape', () => {
-		expect(muxRetention({ heatmap: [2, 1, 0.5] })).toEqual([1, 0.5, 0.25])
-		expect(muxRetention({ total_views: 1024, value: [0.9, 0.3] })).toEqual([0.9, 0.3])
+		expect(muxRetention({ heatmap: [2, 1, 0.5] })).toStrictEqual([1, 0.5, 0.25])
+		expect(muxRetention({ total_views: 1024, value: [0.9, 0.3] })).toStrictEqual([0.9, 0.3])
 		expect(muxRetention({ heatmap: [] })).toBeUndefined()
 		expect(muxRetention({ heatmap: [0.5], total_views: 0 })).toBeUndefined()
 		expect(muxRetention(undefined)).toBeUndefined()
@@ -184,7 +189,7 @@ describe('Mux stats mapping', () => {
 				{ field: 'FR', total_playing_time: 9000, views: 1 },
 				{ field: 'Unknown', views: 5 },
 			]),
-		).toEqual([
+		).toStrictEqual([
 			{ country: 'FR', views: 1, watchTimeSeconds: 9 },
 			{ country: 'US', views: 1, watchTimeSeconds: 1 },
 		])
@@ -192,55 +197,61 @@ describe('Mux stats mapping', () => {
 
 	it('explains a token without Mux Data access', () => {
 		for (const status of [401, 403]) {
-			const err = muxDataAccessError(
+			const returned = muxDataAccessError(
 				new MuxError('nope', status, { messages: ['Unauthorized request'], type: 'unauthorized' }),
-			) as MuxError
-			expect(err).toBeInstanceOf(MuxError)
+			)
+			expect(returned).toBeInstanceOf(MuxError)
+			const err = instanceOf(returned, MuxError)
 			expect(err.status).toBe(403)
-			expect(err.message).toMatch(/"Mux Data" read permission/)
-			expect(err.message).toMatch(/create a new one/)
+			expect(err.message).toMatch(/"Mux Data" read permission/u)
+			expect(err.message).toMatch(/create a new one/u)
 		}
 		const other = new MuxError('rate limited', 429)
 		expect(muxDataAccessError(other)).toBe(other)
 	})
 })
 
-describe('createMuxStats', () => {
-	const setup = (respond: (url: URL) => Response) => {
-		const urls: URL[] = []
-		const fetchMock = async (input: RequestInfo | URL) => {
-			const url = new URL(String(input))
-			urls.push(url)
-			return respond(url)
-		}
-		const client = new MuxClient({
-			fetch: fetchMock,
-			maxRetries: 0,
-			tokenId: 'id',
-			tokenSecret: 'secret',
-		})
-		return { stats: createMuxStats(client), urls }
+const setup = (respond: (url: URL) => Response) => {
+	const urls: URL[] = []
+	const fetchMock = async (input: RequestInfo | URL) => {
+		const url = new URL(input instanceof Request ? input.url : input)
+		urls.push(url)
+		return respond(url)
 	}
-	const ok = (body: unknown) => Response.json(body)
-	const answer = (url: URL): Response => {
-		if (url.pathname.includes('/heatmap')) {
-			return ok(heatmap)
-		}
-		if (url.pathname.endsWith('/breakdown')) {
-			return ok(countries)
-		}
-		if (url.pathname.endsWith('/overall')) {
-			return ok(unique)
-		}
-		return ok(url.pathname.includes('/playing_time/') ? playingSeries : viewsSeries)
+	const client = new MuxClient({
+		fetch: fetchMock,
+		maxRetries: 0,
+		tokenId: 'id',
+		tokenSecret: 'secret',
+	})
+	return { stats: createMuxStats(client), urls }
+}
+const ok = (body: unknown) => Response.json(body)
+const answer = (url: URL): Response => {
+	if (url.pathname.includes('/heatmap')) {
+		return ok(heatmap)
 	}
+	if (url.pathname.endsWith('/breakdown')) {
+		return ok(countries)
+	}
+	if (url.pathname.endsWith('/overall')) {
+		return ok(unique)
+	}
+	return ok(url.pathname.includes('/playing_time/') ? playingSeries : viewsSeries)
+}
 
+const answerWithoutHeatmap = (url: URL): Response =>
+	url.pathname.includes('/heatmap')
+		? Response.json({ error: { messages: ['Not Found'], type: 'not_found' } }, { status: 404 })
+		: answer(url)
+
+describe('createMuxStats', () => {
 	it('asks for one video with an asset filter, the timeframe and explicit buckets, in five calls', async () => {
 		const { stats, urls } = setup(answer)
 		const result = await stats.video({ assetId: 'asset1' }, query())
-		expect(result.totals).toEqual({ uniqueViewers: 6, views: 15, watchTimeSeconds: 450 })
+		expect(result.totals).toStrictEqual({ uniqueViewers: 6, views: 15, watchTimeSeconds: 450 })
 		expect(result.retention).toHaveLength(5)
-		expect(urls.map((u) => u.pathname)).toEqual([
+		expect(urls.map((u) => u.pathname)).toStrictEqual([
 			'/data/v1/metrics/views/timeseries',
 			'/data/v1/metrics/playing_time/timeseries',
 			'/data/v1/metrics/unique_viewers/overall',
@@ -248,13 +259,13 @@ describe('createMuxStats', () => {
 			'/data/v1/engagement/assets/asset1/heatmap',
 		])
 		for (const url of urls) {
-			expect(url.searchParams.getAll('timeframe[]')).toEqual(['1796083200', '1796342399'])
+			expect(url.searchParams.getAll('timeframe[]')).toStrictEqual(['1796083200', '1796342399'])
 		}
 		for (const url of urls.slice(0, 4)) {
-			expect(url.searchParams.getAll('filters[]')).toEqual(['asset_id:asset1'])
+			expect(url.searchParams.getAll('filters[]')).toStrictEqual(['asset_id:asset1'])
 		}
-		expect(urls[0]!.searchParams.get('group_by')).toBe('day')
-		expect(urls[3]!.searchParams.get('group_by')).toBe('country')
+		expect(must(urls[0]).searchParams.get('group_by')).toBe('day')
+		expect(must(urls[3]).searchParams.get('group_by')).toBe('country')
 	})
 
 	it('asks for the library without filters or heatmap, by hour', async () => {
@@ -262,15 +273,11 @@ describe('createMuxStats', () => {
 		await stats.library(query('hour'))
 		expect(urls).toHaveLength(4)
 		expect(urls.every((u) => !u.searchParams.has('filters[]'))).toBe(true)
-		expect(urls[1]!.searchParams.get('group_by')).toBe('hour')
+		expect(must(urls[1]).searchParams.get('group_by')).toBe('hour')
 	})
 
 	it('leaves retention out when the heatmap is unavailable', async () => {
-		const { stats } = setup((url) =>
-			url.pathname.includes('/heatmap')
-				? Response.json({ error: { messages: ['Not Found'], type: 'not_found' } }, { status: 404 })
-				: answer(url),
-		)
+		const { stats } = setup(answerWithoutHeatmap)
 		const result = await stats.video({ assetId: 'asset1' }, query())
 		expect(result).not.toHaveProperty('retention')
 		expect(result.totals.views).toBe(15)
@@ -285,7 +292,7 @@ describe('createMuxStats', () => {
 		)
 		await expect(stats.library(query())).rejects.toMatchObject({ provider: 'mux', status: 403 })
 		await expect(stats.video({ assetId: 'a' }, query())).rejects.toThrow(
-			/"Mux Data" read permission/,
+			/"Mux Data" read permission/u,
 		)
 	})
 })

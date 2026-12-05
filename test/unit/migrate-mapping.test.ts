@@ -1,3 +1,4 @@
+import type { Field } from 'payload'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -6,6 +7,9 @@ import {
 	mapCfStreamDoc,
 	mapCfStreamFields,
 } from '../../src/migrate/cfStream.js'
+
+const status = (doc: object) => mapCfStreamFields({ id: 1, streamUID: 'u', ...doc }).status
+const names = (fields: Field[]) => fields.map((f) => ('name' in f ? f.name : undefined))
 
 describe('mapCfStreamDoc', () => {
 	it('maps every renamed field (§6 of the plan)', () => {
@@ -21,7 +25,7 @@ describe('mapCfStreamDoc', () => {
 				streamUID: 'u1',
 				thumbnailTimestampPct: 0.5,
 			}),
-		).toEqual({
+		).toStrictEqual({
 			assetId: 'u1',
 			progress: 40,
 			provider: 'cloudflare',
@@ -34,7 +38,6 @@ describe('mapCfStreamDoc', () => {
 	})
 
 	it('maps every legacy status, keeps neutral ones and falls back to the stored payload', () => {
-		const status = (doc: object) => mapCfStreamFields({ id: 1, streamUID: 'u', ...doc }).status
 		expect(
 			[
 				'pendingupload',
@@ -45,7 +48,7 @@ describe('mapCfStreamDoc', () => {
 				'ready',
 				'error',
 			].map((s) => status({ status: s })),
-		).toEqual(['waiting', 'queued', 'queued', 'processing', 'processing', 'ready', 'error'])
+		).toStrictEqual(['waiting', 'queued', 'queued', 'processing', 'processing', 'ready', 'error'])
 		expect(status({ status: 'ready' })).toBe('ready')
 		expect(status({ status: 'waiting' })).toBe('waiting')
 		expect(status({ cloudflare: { status: { state: 'pendingupload' } } })).toBe('waiting')
@@ -75,8 +78,7 @@ describe('mapCfStreamDoc', () => {
 	})
 
 	it('describes the legacy schema for reading old data', () => {
-		const names = (fields: { name?: string }[]) => fields.map((f) => f.name)
-		expect(names(cfStreamLegacyFields() as { name?: string }[])).toEqual([
+		expect(names(cfStreamLegacyFields())).toStrictEqual([
 			'streamUID',
 			'encodingProgress',
 			'requireSignedURLs',
@@ -86,7 +88,7 @@ describe('mapCfStreamDoc', () => {
 		])
 		const legacy = cfStreamLegacyCollection()
 		expect(legacy.slug).toBe('cf-stream-videos')
-		expect(names(legacy.fields as { name?: string }[])).toEqual(
+		expect(names(legacy.fields)).toStrictEqual(
 			expect.arrayContaining(['streamUID', 'status', 'captions', 'downloads', 'cloudflare']),
 		)
 		expect(cfStreamLegacyCollection({ slug: 'old-videos' }).slug).toBe('old-videos')

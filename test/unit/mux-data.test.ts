@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import type { MuxEmbed } from '../../src/frontend/muxData.js'
 import { monitorMuxData, muxDataMetadata } from '../../src/frontend/muxData.js'
 import type { VideoSource } from '../../src/frontend/source.js'
 import { getVideoSource } from '../../src/frontend/source.js'
+import { must, stub } from './_helpers.js'
 
 const source: VideoSource = {
 	assetId: 'asset1',
@@ -21,7 +23,7 @@ const source: VideoSource = {
 
 describe('muxDataMetadata', () => {
 	it('describes the video for Mux Data', () => {
-		expect(muxDataMetadata(source, {}, 1000)).toEqual({
+		expect(muxDataMetadata(source, {}, 1000)).toStrictEqual({
 			env_key: 'env1',
 			player_init_time: 1000,
 			player_name: 'payload-video-streaming',
@@ -40,7 +42,7 @@ describe('muxDataMetadata', () => {
 			muxDataEnvKey: undefined,
 			title: undefined,
 		}
-		expect(muxDataMetadata(bare, {}, 5)).toEqual({
+		expect(muxDataMetadata(bare, {}, 5)).toStrictEqual({
 			player_init_time: 5,
 			player_name: 'payload-video-streaming',
 			video_id: 'asset1',
@@ -67,14 +69,22 @@ describe('muxDataMetadata', () => {
 
 describe('monitorMuxData', () => {
 	it('monitors the element, with hls.js when given, and stops it', () => {
-		const monitor = vi.fn()
-		const destroy = vi.fn()
-		const video = { mux: { destroy } } as unknown as HTMLMediaElement
-		class Hls {}
+		const monitor = vi.fn<MuxEmbed['monitor']>()
+		const destroy = vi.fn<() => void>()
+		const video = stub<HTMLMediaElement>({ mux: { destroy } })
+
+		class Hls {
+			public readonly name = 'hls.js'
+		}
 		const hls = new Hls()
 		const stop = monitorMuxData({ monitor, utils: { now: () => 42 } }, video, source, { hls, Hls })
+		const data: unknown = expect.objectContaining({
+			env_key: 'env1',
+			player_init_time: 42,
+			video_id: '7',
+		})
 		expect(monitor).toHaveBeenCalledWith(video, {
-			data: expect.objectContaining({ env_key: 'env1', player_init_time: 42, video_id: '7' }),
+			data,
 			debug: false,
 			Hls,
 			hlsjs: hls,
@@ -84,14 +94,18 @@ describe('monitorMuxData', () => {
 	})
 
 	it('monitors a native player without hls.js options, and stopping is safe without a monitor', () => {
-		const monitor = vi.fn()
-		const video = {} as HTMLMediaElement
+		const monitor = vi.fn<MuxEmbed['monitor']>()
+		const video = stub<HTMLMediaElement>({})
 		const stop = monitorMuxData({ monitor }, video, source, { debug: true })
-		expect(monitor.mock.calls[0]![1]).toEqual({ data: expect.any(Object), debug: true })
+		const anyData: unknown = expect.any(Object)
+		expect(must(monitor.mock.calls[0], 'monitor call')[1]).toStrictEqual({
+			data: anyData,
+			debug: true,
+		})
 		expect(() => {
 			stop()
 		}).not.toThrow()
-		const destroyMonitor = vi.fn()
+		const destroyMonitor = vi.fn<NonNullable<MuxEmbed['destroyMonitor']>>()
 		monitorMuxData({ destroyMonitor, monitor }, video, source)()
 		expect(destroyMonitor).toHaveBeenCalledWith(video)
 	})

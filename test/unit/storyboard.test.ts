@@ -11,6 +11,7 @@ import {
 } from '../../src/core/storyboard.js'
 import { storedPoster } from '../../src/service.js'
 import { StubProvider } from '../helpers/stubProvider.js'
+import { stub } from './_helpers.js'
 
 describe('storyboard tracks', () => {
 	it('spaces cues 2 s apart for short videos and keeps long ones near 100 cues', () => {
@@ -31,11 +32,11 @@ describe('storyboard tracks', () => {
 			asked.push(s)
 			return `https://cdn.example/frame.jpg?time=${s}s`
 		})
-		expect(asked).toEqual([1, 3, 4.9])
+		expect(asked).toStrictEqual([1, 3, 4.9])
 		expect(vtt.startsWith('WEBVTT\n\n')).toBe(true)
 		expect(vtt).toContain('00:00:04.000 --> 00:00:05.000\nhttps://cdn.example/frame.jpg?time=4.9s')
 		const cues = parseStoryboardVtt(vtt)
-		expect(cues.map((c) => [c.start, c.end])).toEqual([
+		expect(cues.map((c) => [c.start, c.end])).toStrictEqual([
 			[0, 2],
 			[2, 4],
 			[4, 5],
@@ -46,7 +47,7 @@ describe('storyboard tracks', () => {
 		const text =
 			'WEBVTT\r\n\r\n1\r\n00:00.000 --> 00:01.000\r\nsprite.jpg#xywh=0,0,160,90\r\n\r\n00:01.000 --> 00:02.500 align:start\r\nsprite.jpg#xywh=160,0,160,90\r\n'
 		const cues = parseStoryboardVtt(text, 'https://image.example/abc/storyboard.vtt?token=t')
-		expect(cues).toEqual([
+		expect(cues).toStrictEqual([
 			{
 				end: 1,
 				start: 0,
@@ -73,21 +74,25 @@ describe('storyboard tracks', () => {
 
 describe('posters', () => {
 	it('maps the document to the poster providers receive', () => {
-		expect(storedPoster({ thumbnailTime: 4 })).toEqual({ choice: null, mode: 'frame', time: 4 })
-		expect(storedPoster({ poster: { choice: 2, mode: 'frame' } })).toEqual({
+		expect(storedPoster({ thumbnailTime: 4 })).toStrictEqual({
+			choice: null,
+			mode: 'frame',
+			time: 4,
+		})
+		expect(storedPoster({ poster: { choice: 2, mode: 'frame' } })).toStrictEqual({
 			choice: 2,
 			mode: 'frame',
 			time: null,
 		})
-		expect(storedPoster({ poster: { clipStart: 2, mode: 'animated' } })).toEqual({
+		expect(storedPoster({ poster: { clipStart: 2, mode: 'animated' } })).toStrictEqual({
 			clip: { duration: 3, start: 2 },
 			mode: 'animated',
 		})
-		expect(storedPoster({ poster: { mode: 'animated' }, thumbnailTime: 7 })).toEqual({
+		expect(storedPoster({ poster: { mode: 'animated' }, thumbnailTime: 7 })).toStrictEqual({
 			clip: { duration: 3, start: 7 },
 			mode: 'animated',
 		})
-		expect(storedPoster({ poster: { imageUrl: 'https://x/y.jpg', mode: 'image' } })).toEqual({
+		expect(storedPoster({ poster: { imageUrl: 'https://x/y.jpg', mode: 'image' } })).toStrictEqual({
 			imageUrl: 'https://x/y.jpg',
 			mode: 'image',
 		})
@@ -100,7 +105,7 @@ describe('posters', () => {
 
 	it('defaults poster capabilities from thumbnailTime', () => {
 		const base = new StubProvider().capabilities
-		expect(posterCapabilities({ ...base, thumbnailTime: true })).toEqual({
+		expect(posterCapabilities({ ...base, thumbnailTime: true })).toStrictEqual({
 			animatedPoster: false,
 			posterFrame: 'time',
 			storyboard: false,
@@ -112,17 +117,17 @@ describe('posters', () => {
 
 	it('requires the methods behind the declared poster capabilities', () => {
 		const provider = new StubProvider()
-		const choices = Object.assign(Object.create(provider), {
+		const choices = Object.assign(stub<StubProvider>(Object.create(provider)), {
 			capabilities: { ...provider.capabilities, posterFrame: 'choices' },
 		})
 		expect(() => {
 			validateProvider(choices)
-		}).toThrow(/posterChoices/)
-		const generated = Object.assign(Object.create(provider), {
+		}).toThrow(/posterChoices/u)
+		const generated = Object.assign(stub<StubProvider>(Object.create(provider)), {
 			capabilities: { ...provider.capabilities, storyboard: 'generated' },
 		})
 		expect(() => {
 			validateProvider(generated)
-		}).toThrow(/frameUrl/)
+		}).toThrow(/frameUrl/u)
 	})
 })

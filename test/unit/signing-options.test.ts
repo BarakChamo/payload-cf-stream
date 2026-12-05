@@ -30,7 +30,7 @@ describe('signedPlayback: one setting per provider', () => {
 
 	it('needs a signing key on Mux, and token keys on Bunny', () => {
 		expect(() => resolveMuxOptions({ ...mux, signedPlayback: true })).toThrow(
-			/needs a `signingKey`/,
+			/needs a `signingKey`/u,
 		)
 		expect(() =>
 			resolveMuxOptions({
@@ -39,7 +39,7 @@ describe('signedPlayback: one setting per provider', () => {
 				signingKey: { keyId: 'k', privateKey: 'p' },
 			}),
 		).not.toThrow()
-		expect(() => resolveBunnyOptions({ ...bunny, signedPlayback: true })).toThrow(/token keys/)
+		expect(() => resolveBunnyOptions({ ...bunny, signedPlayback: true })).toThrow(/token keys/u)
 		// Bunny: on by default when a token key is set (the library uses token authentication), and can be turned off.
 		expect(bunnyStream({ ...bunny, cdnTokenKey: 'x' }).signsPlayback).toBe(true)
 		expect(bunnyStream({ ...bunny, cdnTokenKey: 'x', signedPlayback: false }).signsPlayback).toBe(
