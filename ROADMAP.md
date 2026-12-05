@@ -8,9 +8,7 @@ Sizes are rough: **S** is about a day, **M** a few days, **L** a week or more. E
 
 Cloudflare Stream, Mux and Bunny Stream are supported (see the README's feature table and [docs/providers](./docs/providers)). Items below were first written for Cloudflare; each one notes where Mux and Bunny differ, and work on any of them covers every provider that supports the feature:
 
-- **Watermarks:** Cloudflare watermark profiles, Mux `overlay_settings` per asset, Bunny library-wide watermark settings.
 - **Clipping:** Cloudflare `/stream/clip`, Mux clips from `mux://assets/{id}` with start/end times; Bunny has none.
-- **Viewing stats:** Cloudflare GraphQL analytics, Bunny statistics endpoints (`/library/{id}/statistics?videoGuid=`, `/videos/{id}/heatmap`), Mux Data API engagement per asset.
 - **Live video:** Cloudflare Stream Live, Mux live streams, Bunny live — to be planned for all three together.
 - **Chapters and AI metadata:** Mux chapters text tracks plus Robots jobs (`generate-chapters`, `summarize`); Bunny `chapters` on the video plus `POST /videos/{id}/smart` (title, description, chapters). Cloudflare has neither. Editors review generated text before it's published, like generated captions.
 - **Single-provider options:** Bunny `enabledResolutions` at upload. (Cloudflare's upload `expiry` and `scheduledDeletion` are options already: `upload.expiryMinutes`, `upload.scheduledDeletionDays`.)
@@ -24,37 +22,18 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | --- | --- | --- | --- |
 | [Thumbnail features](https://github.com/BarakChamo/payload-video-streaming/issues/1) | Editor experience, frontend | M | Animated GIFs, thumbnail variants, poster wiring, frame-URL API ([#1](https://github.com/BarakChamo/payload-video-streaming/issues/1)) |
 | Chapters and AI metadata | Content | M | Mux and Bunny |
-| [Viewing stats](#viewing-stats) | Insight | M | Needs the Account Analytics token permission |
 | [Storage and lifecycle](#storage-and-lifecycle) | Insight | S | The storage-usage API call already exists in the client |
-| [Orphan cleanup](#orphan-cleanup) | Platform | S–M | Finds and deletes provider videos no document references |
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
-| [Watermark profiles](#watermark-profiles) | Editing | M | Today only a watermark ID can be passed at upload ([#3](https://github.com/BarakChamo/payload-video-streaming/issues/3)) |
 | [Localized captions](#localized-captions) | Content | M | Map Payload locales to caption languages |
 | [Live video](#stream-live) | Live video | L | Live inputs, recordings, restreaming, across all three providers |
 | [Multi-tenant provider selection](#multi-tenant-provider-selection) | Platform | M | Several accounts can be configured already; this picks one per tenant |
 
 ## Insight
 
-### Viewing stats
-
-Minutes viewed and view counts per video, over a selectable period, shown in the video's sidebar and optionally as a column in the list view.
-- **Cloudflare:** the GraphQL Analytics API dataset `streamMinutesViewedAdaptiveGroups`, filtered by video `uid`. The API token needs the **Account Analytics** read permission.
-- **Plugin:** a cached server endpoint, so the token stays on the server, and a small chart in the admin. If the token lacks the permission, the admin shows a clear message instead of failing.
-
 ### Storage and lifecycle
 
 - A storage dashboard showing minutes stored against your plan limit (`GET /stream/storage-usage`, already wrapped by the client).
 - An editable `scheduledDeletion` date per video. Cloudflare requires it to be at least 30 days after upload, and clips don't inherit it.
-
-### Orphan cleanup
-
-Deleting a document deletes its provider video, but when that provider call fails (an outage, a revoked token), the document is gone and the video stays, referenced by nothing. Videos uploaded straight to the provider, or left from documents deleted with `deleteFromProvider: false`, end up the same way.
-
-- **Find:** page through each provider's videos (`listAssets`, already used by `adoptExisting()`) and report the ones no document references by asset id, including `replacedAssetId`. Filter by `creator`, so videos other apps put in a shared account aren't touched.
-- **Review, then delete:** a dry run by default, listing what would be deleted (id, title, created date, size or duration). Deleting needs an explicit confirmation, and skips videos newer than a grace period, so uploads in progress aren't removed.
-- **Where:** a server API call (`getVideo(payload).cleanupOrphans({ dryRun, olderThanDays, creator })`), a CLI command (`npx payload-video-streaming orphans`), and an optional jobs task. The admin could show the count with a review screen for users with unrestricted `delete` access.
-- **Failed deletes:** log the provider video so the next cleanup run picks it up, rather than retrying inside the delete request.
-- **Providers:** Cloudflare, Mux and Bunny all list and delete videos. Mux uploads that never became assets expire on their own.
 
 ## Editing
 
@@ -63,12 +42,6 @@ Deleting a document deletes its provider video, but when that provider call fail
 Choose a start and end time in the admin to create a new video document from part of an existing one.
 - **Cloudflare:** `POST /stream/clip` with `clippedFromVideoUID`, `startTimeSeconds` and `endTimeSeconds`, plus an optional `watermark.uid`.
 - **Plugin:** a "Create clip" action. The new document is linked to its source and settles to ready through the existing webhook and sync paths.
-
-### Watermark profiles
-
-Manage watermark profiles (image, opacity, padding, scale, position) in the admin, choose one per upload, and set a default in the plugin options.
-- **Cloudflare:** `GET`/`POST /stream/watermarks` and `GET`/`DELETE /stream/watermarks/{id}`. It's unconfirmed whether profiles can be created from a URL as well as by file upload.
-- **Plugin:** a small `video-watermarks` collection, or a field in the plugin settings.
 
 ## Content and frontend
 
@@ -101,7 +74,12 @@ Several providers (including two Cloudflare accounts, with different `id`s) can 
 
 ## Done
 
-- **Extra audio tracks** ([#4](https://github.com/BarakChamo/payload-video-streaming/issues/4)): dubs and other languages on Cloudflare (rename, default) and Mux (rename), from a URL or an upload collection, with an "Audio tracks" panel ([docs](./docs/audio-tracks.md)). Bunny has no per-video audio API. Possible later: Cloudflare's direct file upload (`POST /stream/{id}/audio`, up to 200 MB) for files that aren't online yet.
+- **Extra audio tracks** ([#4](https://github.com/BarakChamo/payload-video-streaming/issues/4), 0.6.0): dubs and other languages on Cloudflare (rename, default) and Mux (rename), from a URL or an upload collection, with an "Audio tracks" panel ([docs](./docs/audio-tracks.md)). Bunny has no per-video audio API. Possible later: Cloudflare's direct file upload (`POST /stream/{id}/audio`, up to 200 MB) for files that aren't online yet.
+- **Watermark profiles** ([#3](https://github.com/BarakChamo/payload-video-streaming/issues/3), 0.6.0): a `video-watermarks` collection, a watermark choice per upload and a default (`watermarks`), as Cloudflare watermark profiles and Mux overlays; Bunny's watermark stays a library setting ([docs](./docs/watermarks.md)).
+- **Viewing stats** (0.5.0; Mux Data in your own player 0.6.0): views, watch time, unique viewers, countries and retention per video and library-wide from all three providers, with a cached server API and REST endpoint, and a per-video panel of tables in the admin ([docs](./docs/stats.md)). `monitorMuxData` reports plays in your own player to Mux Data.
+  - Possible next steps, each opt-in: a views column in the list view, a library stats page, more metrics (devices, quality of experience), CSV export and custom date ranges.
+- **Orphan cleanup** (0.6.0): finds provider videos no document references and deletes them after a dry run, from the CLI (`npx payload-video-streaming orphans`), the server API (`cleanupOrphans()`) or an opt-in jobs task, with a grace period and a creator filter for shared accounts. Failed provider deletes are recorded and retried by the next run ([docs](./docs/orphans.md)).
+  - Still open: an admin count and review screen for users with unrestricted `delete` access.
 - **Admin translations** (0.4.0): every admin string goes through Payload's i18n under the `payload-video-streaming` namespace; English ships, and your config's translations override it ([docs](./docs/i18n.md)).
 - **Review hardening** (0.3.0–0.4.0): signed playback as one setting per provider, the admin UI on Payload's design tokens and components, embedded videos limited to player fields, field access in endpoint responses, provider endpoint access, and fixes from a review against each provider's docs (see the [changelog](./CHANGELOG.md)).
 - **Posters and seek previews:** the poster picker (frames, animated clips, Bunny's thumbnails, images) and WebVTT storyboards for any player (Mux's own, generated for Cloudflare and, since 0.4.0, Bunny).

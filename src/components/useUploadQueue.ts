@@ -28,6 +28,8 @@ export type UploadQueueOptions = {
   onUploaded?: (result: CreateUploadResult, file: File) => void
   /** Provider id for the new documents. Default: the plugin's default provider. */
   provider?: string
+  /** Watermark for the new documents: an id, or `null` for none. Default: the plugin's default. */
+  watermark?: null | number | string
 }
 
 let nextKey = 0
@@ -36,7 +38,7 @@ let nextKey = 0
  * Uploads several files, `concurrency` at a time, each to its own new document (titled after the
  * file). Every item can be paused, resumed, cancelled and retried on its own.
  */
-export const useUploadQueue = (api: PluginApi, { concurrency = 3, onUploaded, provider }: UploadQueueOptions = {}) => {
+export const useUploadQueue = (api: PluginApi, { concurrency = 3, onUploaded, provider, watermark }: UploadQueueOptions = {}) => {
   const [items, setItems] = useState<QueuedUpload[]>([])
   const controllers = useRef(new Map<string, VideoUploadController>())
   const onUploadedRef = useRef(onUploaded)
@@ -51,7 +53,7 @@ export const useUploadQueue = (api: PluginApi, { concurrency = 3, onUploaded, pr
       const controller = uploadVideoFile(
         api,
         item.file,
-        { provider },
+        { provider, watermark },
         {
           onCreated: (result) => patch(item.key, { result }),
           onProgress: (loaded, total) => patch(item.key, { loaded, total }),
@@ -73,7 +75,7 @@ export const useUploadQueue = (api: PluginApi, { concurrency = 3, onUploaded, pr
       )
       void controller.done.catch(() => undefined).finally(() => controllers.current.delete(item.key))
     },
-    [api, patch, provider],
+    [api, patch, provider, watermark],
   )
 
   // Start queued items while fewer than `concurrency` are running (paused uploads keep their slot).

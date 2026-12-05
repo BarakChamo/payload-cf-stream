@@ -29,6 +29,7 @@ export const validateProvider = (provider: VideoProvider): void => {
     ['audioTracks', Boolean(caps.audioTracks), Boolean(provider.audioTracks)],
     ['downloads (managed per video)', caps.downloads !== false && caps.downloads.managed === 'video', Boolean(provider.downloads)],
     ['stats', Boolean(caps.stats), Boolean(provider.stats)],
+    ['watermark profiles', caps.watermarks === 'profiles', Boolean(provider.watermarks)],
   ]
   for (const [name, declared, implemented] of pairs) {
     if (declared !== implemented) {

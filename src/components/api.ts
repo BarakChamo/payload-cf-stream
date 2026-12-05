@@ -89,7 +89,16 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
     captions: (id: number | string) => call<{ captions: CaptionTrack[] }>(`/${id}/captions`),
     createDownload: (id: number | string, type: DownloadType) =>
       call<{ downloads: Downloads }>(`/${id}/downloads`, { body: JSON.stringify({ type }), method: 'POST' }),
-    createUpload: (body: { filename: string; id?: number | string; provider?: string; size: number; title?: string; type?: string }) =>
+    createUpload: (body: {
+      filename: string
+      id?: number | string
+      provider?: string
+      size: number
+      title?: string
+      type?: string
+      /** A watermark id, `null` for none; omitted: the default. */
+      watermark?: null | number | string
+    }) =>
       call<CreateUploadResult>('/upload', { body: JSON.stringify(body), method: 'POST' }),
     deleteCaption: (id: number | string, language: string) =>
       call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}`, { method: 'DELETE' }),
@@ -100,8 +109,8 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
     get: (id: number | string) => call<VideoDoc>(`/${id}?depth=0`),
     generateCaption: (id: number | string, language: string) =>
       call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}/generate`, { method: 'POST' }),
-    importFromUrl: (url: string, title?: string, provider?: string) =>
-      call<{ doc: VideoDoc }>('/import', { body: JSON.stringify({ provider, title, url }), method: 'POST' }),
+    importFromUrl: (url: string, title?: string, provider?: string, watermark?: null | number | string) =>
+      call<{ doc: VideoDoc }>('/import', { body: JSON.stringify({ provider, title, url, watermark }), method: 'POST' }),
     playback: (id: number | string) => read<VideoPlayback>(`/${id}/playback`),
     /** Generated thumbnails editors can choose as the poster (providers with `posterFrame: 'choices'`). */
     posterChoices: (id: number | string) => read<{ choices: string[] }>(`/${id}/poster-choices`),
@@ -113,6 +122,8 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
       read<VideoStatsResult>(`/${id}/stats${statsQuery(options)}`),
     sync: (id: number | string) => call<{ doc: VideoDoc }>(`/${id}/sync`, { method: 'POST' }),
     webhookStatus: () => read<{ providers: WebhookStatus[] }>('/webhooks/status'),
+    /** The watermarks uploaders may choose, and the default's id (`watermarks` option). */
+    watermarks: () => read<{ default: null | number | string; watermarks: { id: number | string; name: string }[] }>('/watermarks/options'),
     uploadCaption: (id: number | string, language: string, file: File) => {
       const form = new FormData()
       form.append('file', file, file.name)

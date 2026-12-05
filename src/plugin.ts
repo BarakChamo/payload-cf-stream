@@ -4,12 +4,16 @@ import { deepMergeSimple } from 'payload/shared'
 
 import type { SyncPendingResult, VideoPluginOptions } from './types.js'
 
+/** Output of the orphan cleanup jobs task (the orphans themselves are logged). */
+type CleanupOrphansSummary = { deleted: number; dryRun: boolean; failed: number; found: number; recent: number; scanned: number }
+
 import { videoBlock } from './blocks.js'
 import { buildVideosCollection } from './collection.js'
 import { embeddedVideoIds } from './fields.js'
 import { resolveOptions } from './options.js'
 import { SERVICE_KEY, VideoService } from './service.js'
 import { translations } from './translations/index.js'
+import { buildWatermarksCollection } from './watermarks.js'
 
 /**
  * Video streaming for Payload CMS (v3 and v4).
@@ -43,6 +47,15 @@ export const videoPlugin =
       collection = withEmbeddedReads(collection, options)
     }
     collections.push(collection)
+    // Registered even when disabled, like the videos collection: it's part of the schema.
+    if (options.watermarks) {
+      if (collections.some((c) => c.slug === options.watermarks!.slug)) {
+        throw new Error(
+          `[payload-video-streaming] a collection with slug "${options.watermarks.slug}" already exists. Set \`watermarks.slug\` to use a different slug.`,
+        )
+      }
+      collections.push(buildWatermarksCollection(service, options.watermarks, enabled))
+    }
     config.collections = collections
 
     if (pluginOptions.videoBlock) {
@@ -76,12 +89,39 @@ export const videoPlugin =
       }
       config.jobs = { ...config.jobs, tasks: [...(config.jobs?.tasks ?? []), syncTask as unknown as TaskConfig] }
     }
-    if (enabled && task?.autoRun && task.cron && config.jobs) {
-      const jobs = config.jobs
-      const entry = { cron: task.cron, queue: task.queue }
-      const existing = jobs.autoRun
-      jobs.autoRun =
-        typeof existing === 'function' ? async (payload) => [...(await existing(payload)), entry] : [...(existing ?? []), entry]
+    const orphanTask = options.orphans.task
+    if (orphanTask) {
+      const cleanupTask: TaskConfig<{ input: object; output: CleanupOrphansSummary }> = {
+        slug: orphanTask.slug,
+        handler: async ({ req }) => {
+          if (!enabled) {
+            return { output: { deleted: 0, dryRun: orphanTask.dryRun, failed: 0, found: 0, recent: 0, scanned: 0 } }
+          }
+          const { orphans, ...result } = await service.cleanupOrphans({ dryRun: orphanTask.dryRun, req })
+          for (const o of orphans) {
+            req.payload.logger.info(
+              `[payload-video-streaming] orphan ${o.provider}:${o.assetId} "${o.title ?? ''}" (${o.reason}): ${o.deleted ? 'deleted' : o.deleteError ? `delete failed: ${o.deleteError}` : 'would be deleted'}`,
+            )
+          }
+          return {
+            output: { deleted: result.deleted, dryRun: result.dryRun, failed: result.failed, found: orphans.length, recent: result.recent, scanned: result.scanned },
+          }
+        },
+        label: 'Videos: clean up orphaned provider videos',
+        retries: 0,
+        ...(enabled && orphanTask.schedule ? { schedule: orphanTask.schedule } : {}),
+      }
+      config.jobs = { ...config.jobs, tasks: [...(config.jobs?.tasks ?? []), cleanupTask as unknown as TaskConfig] }
+    }
+
+    for (const scheduled of [task, orphanTask]) {
+      if (enabled && scheduled?.autoRun && scheduled.cron && config.jobs) {
+        const jobs = config.jobs
+        const entry = { cron: scheduled.cron, queue: scheduled.queue }
+        const existing = jobs.autoRun
+        jobs.autoRun =
+          typeof existing === 'function' ? async (payload) => [...(await existing(payload)), entry] : [...(existing ?? []), entry]
+      }
     }
 
     const sourceCollection = options.audioTracks.sourceCollection

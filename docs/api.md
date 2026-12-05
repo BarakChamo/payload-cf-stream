@@ -30,8 +30,9 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/upload` | `{ size, filename?, title?, id?, provider?, type? }` → `{ id, provider, assetId?, upload }`. Signing follows the provider's `signedPlayback` setting. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
-| `POST` | `/import` | `{ url, title?, provider? }` → `{ doc }`: the provider fetches the video from the URL |
+| `POST` | `/upload` | `{ size, filename?, title?, id?, provider?, type?, watermark? }` → `{ id, provider, assetId?, upload }`. Signing follows the provider's `signedPlayback` setting. Creates or replaces the document; `upload` says where and how the browser sends the file (see below) |
+| `POST` | `/import` | `{ url, title?, provider?, watermark? }` → `{ doc }`: the provider fetches the video from the URL. `watermark` (here and in `/upload`): a watermark id, or `null` for none; omitted, the default. See [Watermarks](./watermarks.md) |
+| `GET` | `/watermarks/options` | With `watermarks`: `{ watermarks: [{ id, name }], default }`, the watermarks the caller may choose. Needs `create` or `update` access |
 | `POST` | `/webhook/:provider` | Webhook receiver for that provider (signature-verified, no session needed). 404 when the provider has no webhook secret configured. See [Webhooks](./webhooks.md) |
 | `GET` | `/webhooks/status` | Per provider: whether webhooks are configured, the URL to register, setup steps, and the last delivery and rejection. Needs unrestricted `update` access |
 | `GET` | `/:id/playback` | Playback URLs, with a signed token when needed. Query: `expiresIn`, `downloadable` |
@@ -134,6 +135,7 @@ await videos.createUpload({ size, filename, provider: 'cloudflare' })   // a bro
 await videos.sync(id)                           // refresh from the provider
 await videos.syncPending({ limit: 50 })         // refresh everything still processing → { checked, missing, failed }
 await videos.adoptExisting({ creator })         // create documents for untracked assets → { created, skipped }
+await videos.cleanupOrphans({ olderThanDays: 7 }) // provider videos no document references (dry run; dryRun: false deletes), see Orphan cleanup
 await videos.applySigning()                     // after changing a provider's signedPlayback → { updated, failed }
 await videos.webhookStatus(req, 'https://example.com') // per provider: URL to register, setup, last delivery/rejection
 await videos.stats(id, { range: '30d' })       // viewing stats from the provider (cached), see Viewing stats
@@ -172,6 +174,7 @@ Providers implement the `VideoProvider` interface exported from the package root
   - `capabilities.animatedPoster`: `clip` or `preview`;
   - `capabilities.storyboard`: `native`, or `generated` with `frameUrl()` (one frame per cue) or `storyboardVtt()` (the provider writes the track, e.g. over sprite sheets);
   - `playback()` receives the editor's poster in `asset.poster`.
+- watermarks: `capabilities.watermarks` (`overlay`, or `profiles` with `watermarks.createProfile()` and `deleteProfile()`); uploads get `watermark` in their settings. See [Watermarks](./watermarks.md#custom-providers).
 
 Providers can add endpoints (`endpoints`), mounted under `/providers/:provider/…`. Each one's `access` says who may call it: `update` (the default) for callers who may update videos, `read` for those who may read them, or `public` for anyone, e.g. a callback from the provider, which then has to authenticate the request itself.
 

@@ -232,4 +232,44 @@ describe.skipIf(!enabled)('live Mux', () => {
       await ctx.cleanup()
     }
   })
+
+  it('burns a watermark into an upload as an overlay input', async () => {
+    const watermarkUrl =
+      process.env.VIDEO_LIVE_WATERMARK_URL || 'https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png'
+    const ctx = await setupMuxPayload({
+      pluginOptions: { upload: { creator: () => CREATOR }, watermarks: true },
+      providerOptions: { ...options, apiBaseUrl: undefined, delivery: undefined },
+    })
+    try {
+      const watermark = (await ctx.payload.create({
+        collection: 'video-watermarks' as never,
+        data: { margin: 3, name: 'payload-video-streaming-test watermark', opacity: 70, position: 'bottom-right', scale: 20, url: watermarkUrl } as never,
+        overrideAccess: true,
+      })) as unknown as { id: number | string }
+      const doc = await getVideo(ctx.payload).uploadFile({ data: { title: 'live watermark' }, file: LARGE, filename: 'wm.mp4', watermark: watermark.id })
+      assets.add(doc.assetId!)
+      expect(doc.watermark).toBe(watermark.id)
+      const asset = await waitReady(doc.assetId!)
+      // Mux doesn't return inputs on the asset; the upload it came from keeps them (normalized).
+      const upload = await client.getUpload(asset.upload_id!)
+      expect(upload.new_asset_settings?.inputs).toEqual([
+        {
+          overlay_settings: {
+            horizontal_align: 'right',
+            horizontal_margin: expect.stringMatching(/^3(\.0+)?%$/),
+            opacity: expect.stringMatching(/^70(\.0+)?%$/),
+            vertical_align: 'bottom',
+            vertical_margin: expect.stringMatching(/^3(\.0+)?%$/),
+            width: expect.stringMatching(/^20(\.0+)?%$/),
+          },
+          url: watermarkUrl,
+        },
+      ])
+      await ctx.payload.delete({ id: doc.id, collection: SLUG, overrideAccess: true })
+      await expect(client.getAsset(doc.assetId!)).rejects.toMatchObject({ status: 404 })
+      assets.delete(doc.assetId!)
+    } finally {
+      await ctx.cleanup()
+    }
+  })
 })

@@ -9,6 +9,7 @@ import type { VideoStatus } from '../core/status.js'
 import type { MuxVideoOptions } from '../providers/mux/options.js'
 import type {
   MuxAsset,
+  MuxInput,
   MuxMp4Support,
   MuxNewAssetSettings,
   MuxPlaybackId,
@@ -134,6 +135,8 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
   }
 
   readonly assets = new Map<string, MuxAsset>()
+  /** The overlay (watermark) inputs each asset was created with. Mux doesn't return them on the asset. */
+  readonly overlays = new Map<string, MuxInput[]>()
   readonly provider = 'mux'
   /** Every request received (for assertions). */
   readonly requests: FakeRequestLog[] = []
@@ -223,6 +226,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 
   reset(): void {
     this.assets.clear()
+    this.overlays.clear()
     this.uploads.clear()
     this.requests.length = 0
     this.trackSources.length = 0
@@ -427,6 +431,10 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
       video_quality: settings.video_quality ?? 'basic',
     }
     this.assets.set(id, asset)
+    const overlays = (settings.inputs ?? []).filter((input) => input.overlay_settings)
+    if (overlays.length) {
+      this.overlays.set(id, overlays)
+    }
     return asset
   }
 
@@ -444,6 +452,30 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
       { duration: asset.duration, id: `${asset.id}-audio`, language_code: 'en', primary: true, status: 'ready', type: 'audio' },
       ...others,
     ]
+  }
+
+  /** Mux's checks of overlay inputs: an image URL, valid alignments, percentages or pixels. */
+  private invalidOverlay(inputs: unknown): null | string {
+    const size = /^-?\d+(\.\d+)?(%|px)$/
+    const valid: Record<string, (v: string) => boolean> = {
+      height: (v) => size.test(v),
+      horizontal_align: (v) => ['left', 'center', 'right'].includes(v),
+      horizontal_margin: (v) => size.test(v),
+      opacity: (v) => /^\d+(\.\d+)?%$/.test(v),
+      vertical_align: (v) => ['top', 'middle', 'bottom'].includes(v),
+      vertical_margin: (v) => size.test(v),
+      width: (v) => size.test(v),
+    }
+    for (const { overlay_settings: overlay, url } of Array.isArray(inputs) ? (inputs as MuxInput[]) : []) {
+      if (overlay && !/^https?:\/\//.test(url ?? '')) {
+        return 'An overlay input needs an image url'
+      }
+      const bad = Object.entries(overlay ?? {}).find(([key, value]) => !valid[key]?.(String(value)))
+      if (bad) {
+        return `overlay_settings.${bad[0]} is invalid`
+      }
+    }
+    return null
   }
 
   private schedule(fn: () => void, delay: number) {
@@ -908,6 +940,10 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
         if (typeof body.cors_origin !== 'string' || !body.cors_origin) {
           return json(res, 400, muxError('invalid_parameters', 'cors_origin is required'))
         }
+        const invalid = this.invalidOverlay(body.new_asset_settings?.inputs)
+        if (invalid) {
+          return json(res, 400, muxError('invalid_parameters', invalid))
+        }
         const id = newId()
         const upload: FakeUpload = {
           cors_origin: body.cors_origin,
@@ -948,6 +984,10 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
         const input = Array.isArray(body.inputs) ? (body.inputs[0] as undefined | { url?: string }) : undefined
         if (!input?.url) {
           return json(res, 400, muxError('invalid_parameters', 'inputs[0].url is required'))
+        }
+        const invalid = this.invalidOverlay(body.inputs)
+        if (invalid) {
+          return json(res, 400, muxError('invalid_parameters', invalid))
         }
         const asset = this.newAsset(body as MuxNewAssetSettings)
         this.ingest(asset)

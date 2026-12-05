@@ -2,7 +2,74 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { CLI_USAGE, parseFakeArgs, parseMigrateArgs } from '../../src/bin/args.js'
+import { CLI_USAGE, parseFakeArgs, parseMigrateArgs, parseOrphansArgs } from '../../src/bin/args.js'
+import { formatOrphans } from '../../src/bin/orphans.js'
+
+describe('orphans arguments', () => {
+  it('is a dry run with the plugin defaults unless told otherwise', () => {
+    expect(parseOrphansArgs([])).toEqual({ config: undefined, creator: undefined, delete: false, json: false, olderThanDays: undefined, provider: undefined })
+    expect(parseOrphansArgs(['--delete', '--older-than', '0', '--creator', 'site', '--provider', 'mux', '--json', '--config', 'c.ts'])).toEqual({
+      config: 'c.ts',
+      creator: 'site',
+      delete: true,
+      json: true,
+      olderThanDays: 0,
+      provider: 'mux',
+    })
+    expect(parseOrphansArgs(['--all-creators']).creator).toBeNull()
+  })
+
+  it('rejects bad values', () => {
+    expect(() => parseOrphansArgs(['--older-than', '-1'])).toThrow(/--older-than/)
+    expect(() => parseOrphansArgs(['--older-than', ''])).toThrow(/--older-than/)
+    expect(() => parseOrphansArgs(['--creator', 'a', '--all-creators'])).toThrow(/either/)
+    expect(() => parseOrphansArgs(['--creator', ' '])).toThrow(/--creator/)
+    expect(() => parseOrphansArgs(['--yes'])).toThrow()
+  })
+})
+
+describe('orphans output', () => {
+  const base = { creator: 'site', deleted: 0, dryRun: true, failed: 0, olderThanDays: 7, orphans: [], providers: ['cloudflare'], recent: 0, scanned: 3 }
+  const orphan = {
+    assetId: 'abc',
+    createdAt: '2025-01-01T00:00:00.000Z',
+    creator: 'site',
+    deleted: false,
+    duration: 75,
+    provider: 'cloudflare',
+    reason: 'unreferenced' as const,
+    size: 1536,
+    status: 'ready',
+    title: 'Intro',
+  }
+
+  it('lists what would be deleted, with details', () => {
+    const lines = formatOrphans({ ...base, orphans: [orphan], recent: 2 })
+    expect(lines[0]).toBe('Checked 3 video(s) on cloudflare (creator "site", older than 7 day(s)).')
+    expect(lines).toContain('Skipped 2 unreferenced video(s) newer than 7 day(s).')
+    expect(lines).toContain('  cloudflare  abc  "Intro"  created 2025-01-01, 1.5 KB, 1:15, creator site')
+    expect(lines.at(-1)).toMatch(/^Dry run/)
+  })
+
+  it('reports deletes, failures and a missing creator filter', () => {
+    const lines = formatOrphans({
+      ...base,
+      creator: null,
+      deleted: 1,
+      dryRun: false,
+      failed: 1,
+      orphans: [
+        { ...orphan, deleted: true },
+        { ...orphan, assetId: 'def', creator: null, deleteError: 'HTTP 500', duration: null, reason: 'failedDelete', size: null },
+      ],
+    })
+    expect(lines).toContain('  cloudflare  abc  "Intro"  created 2025-01-01, 1.5 KB, 1:15, creator site deleted')
+    expect(lines).toContain('  cloudflare  def  "Intro"  created 2025-01-01, delete failed earlier NOT deleted: HTTP 500')
+    expect(lines).toContain('Deleted 1, failed 1.')
+    expect(lines.at(-1)).toMatch(/No creator filter/)
+    expect(formatOrphans(base)).toContain('No orphaned videos.')
+  })
+})
 
 const root = path.resolve(import.meta.dirname, '../..')
 

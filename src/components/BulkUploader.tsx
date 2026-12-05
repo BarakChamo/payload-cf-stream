@@ -21,6 +21,8 @@ export type BulkUploaderProps = {
   onClose?: () => void
   /** Provider id for the new documents. */
   provider?: string
+  /** Watermark for the new documents: an id, or `null` for none. Default: the plugin's default. */
+  watermark?: null | number | string
 }
 
 const TONE: Record<QueuedUpload['status'], 'error' | 'muted' | 'success' | 'warning'> = {
@@ -42,8 +44,8 @@ const STATUS: Record<QueuedUpload['status'], VideoTranslationKey> = {
 }
 
 /** Several files at once: a queue with per-file progress, pause, cancel and retry. */
-export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, docHref, initialFiles, onClose, provider }) => {
-  const queue = useUploadQueue(api, { concurrency, provider })
+export const BulkUploader: React.FC<BulkUploaderProps> = ({ api, concurrency, docHref, initialFiles, onClose, provider, watermark }) => {
+  const queue = useUploadQueue(api, { concurrency, provider, watermark })
   const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)

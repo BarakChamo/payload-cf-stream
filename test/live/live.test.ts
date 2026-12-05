@@ -433,3 +433,62 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
     created.delete(direct.uid)
   })
 })
+
+/** A public PNG the providers can download (override with VIDEO_LIVE_WATERMARK_URL). */
+const WATERMARK_URL =
+  process.env.VIDEO_LIVE_WATERMARK_URL || 'https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png'
+
+describe.skipIf(!enabled)('live watermarks (Payload + real Cloudflare)', () => {
+  let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
+  const profiles = new Set<string>()
+
+  beforeAll(async () => {
+    client ??= new StreamClient({ accountId: accountId!, apiToken: apiToken! })
+    ctx = await setupCloudflarePayload({
+      pluginOptions: { upload: { creator: () => CREATOR }, watermarks: true },
+      providerOptions: { accountId: accountId!, apiBaseUrl: undefined, apiToken: apiToken!, deliveryBaseUrl: undefined, upload: { maxDurationSeconds: 60 } },
+    })
+  })
+  afterAll(async () => {
+    await ctx?.cleanup()
+    for (const uid of created) {
+      await client.deleteVideo(uid).catch(() => undefined)
+    }
+    for (const uid of profiles) {
+      await client.deleteWatermark(uid).catch(() => undefined)
+    }
+  })
+
+  it('a watermark becomes a Cloudflare profile, is burned into an upload, and is deleted with its document', async () => {
+    const res = await ctx.api('POST', '/video-watermarks', {
+      as: 'editor',
+      body: { margin: 3, name: 'payload-video-streaming-test watermark', opacity: 70, position: 'bottom-right', scale: 20, url: WATERMARK_URL },
+    })
+    expect(res.status).toBe(201)
+    const watermark = ((await res.json()) as any).doc
+    const uid = watermark.profiles.cloudflare.id as string
+    profiles.add(uid)
+    expect(await client.getWatermark(uid)).toMatchObject({ downloadedFrom: WATERMARK_URL, opacity: 0.7, padding: 0.03, position: 'lowerRight', scale: 0.2 })
+
+    const doc = await getVideo(ctx.payload).uploadFile({
+      data: { title: 'payload-video-streaming live: watermark' },
+      file: SMALL,
+      filename: 'wm.mp4',
+      watermark: watermark.id,
+    })
+    created.add(doc.assetId!)
+    expect(doc.watermark).toBe(watermark.id)
+    const video = await waitReady(doc.assetId!)
+    expect(video.watermark).toMatchObject({ position: 'lowerRight', uid })
+
+    // Deleting the profile leaves the encoded video as it is.
+    expect((await ctx.api('DELETE', `/video-watermarks/${watermark.id}`, { as: 'editor' })).status).toBe(200)
+    await expect(client.getWatermark(uid)).rejects.toMatchObject({ isNotFound: true })
+    profiles.delete(uid)
+    expect((await client.getVideo(doc.assetId!)).readyToStream).toBe(true)
+
+    expect((await ctx.api('DELETE', `/${SLUG}/${doc.id}`, { as: 'admin' })).status).toBe(200)
+    await expect(client.getVideo(doc.assetId!)).rejects.toMatchObject({ isNotFound: true })
+    created.delete(doc.assetId!)
+  })
+})

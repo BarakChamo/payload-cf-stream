@@ -18,7 +18,7 @@ import { VIDEO_STATUSES } from './core/status.js'
 import { buildEndpoints } from './endpoints/index.js'
 import { SKIP_SYNC_CONTEXT_KEY } from './service.js'
 import { i18nLabel as l, type LooseT, STATUS_KEYS, translate } from './translations/index.js'
-import { absoluteUrl } from './utils/request.js'
+import { resolveImageUrl } from './utils/imageUrl.js'
 import { payloadMajorVersion } from './utils/version.js'
 
 const PKG = 'payload-video-streaming'
@@ -26,9 +26,13 @@ const PKG = 'payload-video-streaming'
 const readOnly = { readOnly: true } as const
 
 /** Props the admin components need: the collection and what each configured provider supports. */
-export const adminClientProps = (service: VideoService): { collectionSlug: string; defaultProvider?: string; providers: ClientProviderInfo[] } => ({
+export const adminClientProps = (
+  service: VideoService,
+): { collectionSlug: string; defaultProvider?: string; providers: ClientProviderInfo[]; watermarks: boolean } => ({
   collectionSlug: service.collectionSlug,
   defaultProvider: service.providers.defaultId,
+  // Uploaders offer a watermark choice (for providers that support watermarks).
+  watermarks: Boolean(service.options.watermarks),
   // The admin sees stats and audio tracks only where they're served (plugin options), not just where the provider has them.
   providers: service.providers.all.map((p) => {
     const info = clientProviderInfo(p)
@@ -130,24 +134,10 @@ const moderationField = (moderation: ResolvedModeration): Field => {
  */
 const resolvePosterImage = async (service: VideoService, poster: VideoDoc['poster'], req: PayloadRequest): Promise<null | string> => {
   const imageCollection = service.options.poster.imageCollection
-  const image = poster?.image
-  if (!imageCollection || !image || poster?.mode !== 'image') {
+  if (!imageCollection || poster?.mode !== 'image') {
     return null
   }
-  const media = (typeof image === 'object'
-    ? image
-    : await req.payload
-        .findByID({
-          id: image,
-          collection: imageCollection as never,
-          depth: 0,
-          // An editor may only use images they can read; internal writes (no user) aren't limited.
-          overrideAccess: !req.user,
-          req,
-          ...(req.user ? { user: req.user } : {}),
-        })
-        .catch(() => null)) as null | { url?: null | string }
-  return media?.url ? (absoluteUrl(media.url, req) ?? media.url) : null
+  return resolveImageUrl(imageCollection, poster.image, req)
 }
 
 /** The provider's poster support for a document (the default provider for new documents). */
@@ -372,6 +362,19 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
       index: true,
       label: l('payload-video-streaming:fieldProvider'),
     },
+    ...(service.options.watermarks
+      ? ([
+          {
+            name: 'watermark',
+            type: 'relationship',
+            // Set by the plugin when the video is uploaded: the watermark is part of the encoded video.
+            access: { create: () => false, update: () => false },
+            admin: { ...readOnly, description: l('payload-video-streaming:descWatermark'), position: 'sidebar' },
+            label: l('payload-video-streaming:fieldWatermark'),
+            relationTo: service.options.watermarks.slug,
+          },
+        ] as Field[])
+      : []),
     ...(service.options.ownership ? [ownerField(service.options.ownership)] : []),
     ...(service.options.moderation ? [moderationField(service.options.moderation)] : []),
     {
@@ -646,7 +649,7 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
     }
     const provider = service.providerFor(video)
     if (video.replacedAssetId) {
-      await provider.deleteAsset({ assetId: video.replacedAssetId }).catch(() => undefined)
+      await provider.deleteAsset({ assetId: video.replacedAssetId }).catch((err: unknown) => service.recordFailedDelete(provider, video.replacedAssetId!, err, req))
     }
     if (!video.assetId) {
       // An upload that never became an asset (two-step providers such as Mux): cancel it.
@@ -670,7 +673,9 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
     try {
       await provider.deleteAsset({ assetId: video.assetId, playbackId: video.playbackId, uploadId: video.uploadId })
     } catch (err) {
-      req.payload.logger.error({ err, msg: `[${PKG}] failed to delete ${provider.label} video ${video.assetId}` })
+      // Not retried here: the next `cleanupOrphans()` run deletes it.
+      req.payload.logger.error({ err, msg: `[${PKG}] failed to delete ${provider.label} video ${video.assetId}; the next orphan cleanup deletes it` })
+      await service.recordFailedDelete(provider, video.assetId, err, req)
     }
     return doc
   }

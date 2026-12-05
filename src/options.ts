@@ -1,4 +1,8 @@
-import type { ResolvedVideoOptions, VideoPluginOptions } from './types.js'
+import type { TaskConfig } from 'payload'
+
+import type { ResolvedVideoOptions, ResolvedWatermarks, VideoPluginOptions } from './types.js'
+
+import { DEFAULT_WATERMARKS_SLUG } from './types.js'
 import { STATS_ADMIN_SECTIONS, STATS_RANGES } from './core/stats.js'
 
 import { ProviderRegistry } from './core/registry.js'
@@ -13,6 +17,24 @@ const fail = (message: string): never => {
 }
 
 const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i
+
+type TaskOption = { autoRun?: boolean; cron?: string; queue?: string; schedule?: TaskConfig['schedule']; slug?: string }
+
+/** The schedule settings shared by the plugin's jobs tasks (`syncPendingTask`, `orphans.task`). */
+const resolveTask = (name: string, config: TaskOption, defaultSlug: string) => {
+  const cron = config.cron?.trim() || undefined
+  if (cron && ![5, 6].includes(cron.split(/\s+/).length)) {
+    fail(`\`${name}.cron\` must be a cron expression with 5 fields (or 6 with seconds)`)
+  }
+  const queue = config.queue?.trim() || 'videos'
+  return {
+    autoRun: Boolean(cron) && config.autoRun !== false,
+    cron,
+    queue,
+    schedule: config.schedule ?? (cron ? [{ cron, queue }] : undefined),
+    slug: config.slug || defaultSlug,
+  }
+}
 
 /**
  * Validates options and fills defaults. Throws descriptive errors for misconfiguration.
@@ -92,21 +114,26 @@ export const resolveOptions = (
   if (taskOption && !(Number.isInteger(batchSize) && batchSize >= 1)) {
     fail('`syncPendingTask.batchSize` must be a positive integer')
   }
-  const cron = taskConfig.cron?.trim() || undefined
-  if (taskOption && cron && ![5, 6].includes(cron.split(/\s+/).length)) {
-    fail('`syncPendingTask.cron` must be a cron expression with 5 fields (or 6 with seconds)')
+  const syncPendingTask = taskOption ? { ...resolveTask('syncPendingTask', taskConfig, 'videoSyncPending'), batchSize } : undefined
+
+  const orphanOptions = options.orphans ?? {}
+  const olderThanDays = orphanOptions.olderThanDays ?? 7
+  if (!(Number.isFinite(olderThanDays) && olderThanDays >= 0)) {
+    fail('`orphans.olderThanDays` must be a number of days (0 or more)')
   }
-  const queue = taskConfig.queue?.trim() || 'videos'
-  const syncPendingTask = taskOption
-    ? {
-        autoRun: Boolean(cron) && taskConfig.autoRun !== false,
-        batchSize,
-        cron,
-        queue,
-        schedule: taskConfig.schedule ?? (cron ? [{ cron, queue }] : undefined),
-        slug: taskConfig.slug || 'videoSyncPending',
-      }
-    : undefined
+  const orphanCreator = orphanOptions.creator
+  if (orphanCreator !== undefined && orphanCreator !== false && (typeof orphanCreator !== 'string' || !orphanCreator.trim())) {
+    fail('`orphans.creator` must be a non-empty string, or `false` to consider every video')
+  }
+  const orphanTaskOption = orphanOptions.task
+  const orphanTaskConfig = typeof orphanTaskOption === 'object' ? orphanTaskOption : {}
+  const orphans: ResolvedVideoOptions['orphans'] = {
+    ...(orphanCreator !== undefined ? { creator: orphanCreator } : {}),
+    olderThanDays,
+    ...(orphanTaskOption
+      ? { task: { ...resolveTask('orphans.task', orphanTaskConfig, 'videoCleanupOrphans'), dryRun: orphanTaskConfig.dryRun !== false } }
+      : {}),
+  }
 
   const adminUserSlug = context.adminUserSlug || 'users'
   const isAdminUser = ({ req }: { req: { user?: null | { collection?: string } } }) =>
@@ -157,6 +184,39 @@ export const resolveOptions = (
   if (validate !== undefined && typeof validate !== 'function') {
     fail('`upload.validate` must be a function')
   }
+  const watermarksOption = options.watermarks
+  let watermarks: ResolvedWatermarks | undefined
+  if (watermarksOption) {
+    const config = watermarksOption === true ? {} : watermarksOption
+    if (typeof config !== 'object') {
+      fail('`watermarks` must be true, false or an object')
+    }
+    const watermarksSlug = config.slug ?? DEFAULT_WATERMARKS_SLUG
+    if (!/^[a-z0-9-_]+$/i.test(watermarksSlug)) {
+      fail(`invalid \`watermarks.slug\` "${watermarksSlug}"`)
+    }
+    if (watermarksSlug === slug) {
+      fail('`watermarks.slug` must differ from the videos collection slug')
+    }
+    if (config.default !== undefined && (typeof config.default !== 'string' || !config.default.trim())) {
+      fail('`watermarks.default` must be the name of a watermark')
+    }
+    if (config.imageCollection !== undefined && (typeof config.imageCollection !== 'string' || !config.imageCollection)) {
+      fail('`watermarks.imageCollection` must be the slug of an upload collection')
+    }
+    if (config.override !== undefined && typeof config.override !== 'function') {
+      fail('`watermarks.override` must be a function')
+    }
+    watermarks = {
+      access: config.access,
+      adminGroup: config.adminGroup ?? options.collection?.adminGroup,
+      default: config.default?.trim(),
+      imageCollection: config.imageCollection ?? (options.poster?.imageCollection || undefined),
+      override: config.override,
+      slug: watermarksSlug,
+    }
+  }
+
   for (const [name, hook] of Object.entries(options.hooks ?? {})) {
     if (hook !== undefined && typeof hook !== 'function') {
       fail(`\`hooks.${name}\` must be a function`)
@@ -196,6 +256,7 @@ export const resolveOptions = (
       ...(statsOptions?.providers ? { providers: statsOptions.providers } : {}),
     },
     moderation,
+    orphans,
     ownership,
     playback: {
       coverDuration,
@@ -216,5 +277,6 @@ export const resolveOptions = (
       thumbnailTime,
       validate,
     },
+    watermarks,
   }
 }

@@ -100,6 +100,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | Extra audio tracks | no | Bunny has no per-video audio track API. With the library's **Multi-audio track support** on, Bunny plays the audio streams of the uploaded file. See [Audio tracks](../audio-tracks.md) |
 | AI captions | yes | Bunny transcription, ISO 639-1 target languages. The track is named `<lang>-auto` |
 | Downloads | per library | MP4 fallback (`play_720p.mp4`…). Playback includes `downloadMp4` when the video has one. The admin shows "managed in your library settings" |
+| Watermarks | per library | Bunny's watermark is a library setting (your library → Encoding) for every video encoded afterwards. The plugin has no per-video watermark for Bunny and never changes library settings; the uploader shows no watermark choice. See [Watermarks](../watermarks.md) |
 | Webhooks | yes | Optional; see below |
 | `adoptExisting()` | yes | Pages through the library, 1000 videos per request. `creator` filters by the creator meta tag the plugin writes |
 | Metadata | meta tags | `meta` is stored as Bunny meta tags, plus a `creator` tag |
@@ -216,6 +217,7 @@ The live suite (`test/live/bunny.test.ts`, 7 tests) passed against a real librar
 - Seek sprites (2026-12-04, by hand): for 150 s 1280×720, 6 s 640×480 and 25 s 360×640 videos, the sheets measured 1800×1008 (×3), 1800×1350 and 1800×3198; frame *k* showed second 2*k* (*k* under 10 s); the frame count equalled `thumbnailCount`; every tile of the generated track fell inside its sheet. The CDN needs a `Referer` with "Block direct URL file access" on, as for other files.
 - Viewing stats (2026-12-04, by hand, two short test videos deleted afterwards): the response shape (`viewsChart` and `watchTimeChart` keyed by bucket start such as `2026-12-04T00:00:00Z`, `countryViewCounts` and `countryWatchTime` keyed by alpha-2 code, `engagementScore` `-1` without enough data), watch time in seconds, `dateTo` as an inclusive day, the one-year limit, `404` for an unknown `videoGuid`, heatmaps (`{"heatmap":{"0":100}}` for a 4 s video, `{"heatmap":{}}` without views), and no views from hls.js playing the CDN playlist.
 - Webhooks (2026-12-04, `test/live/webhook-delivery-bunny.test.ts`): with the library's Webhook URL set, notifications signed with the **Read-Only API key** (`X-BunnyStream-Signature`, `v1`, `hmac-sha256`) verified, and moved a tus upload to `ready` alone.
+- Orphan cleanup (2026-12-05, `test/live/orphans-bunny.test.ts`): paging the library filtered by the `creator` meta tag found only the run's own videos; the dry run listed the unreferenced one with its creation date, size and duration and kept the tracked one; `dryRun: false` deleted it; a delete that failed when its document was deleted was retried by the next run. The video list can take a few seconds to include a video just imported with `/videos/fetch` (the grace period covers it).
 
 Still unverified (the test library has no token authentication configured):
 

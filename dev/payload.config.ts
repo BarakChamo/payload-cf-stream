@@ -75,6 +75,8 @@ const memberUploads = {
   poster: { imageCollection: 'media' },
   // Editors can upload dubs to the media collection (public, so the provider can download them).
   audioTracks: { sourceCollection: 'media' },
+  // Watermark profiles (images from `media` too, or a public URL), chosen when uploading.
+  watermarks: true,
 } satisfies Partial<VideoPluginOptions>
 
 // Lets the E2E suite force resumable (tus) uploads with small files.

@@ -16,11 +16,11 @@ import { fileURLToPath } from 'node:url'
 export const DEV_ONLY_PROVIDER_PACKAGES = ['cloudflare', '@mux/ts'] as const
 
 /**
- * Unpacked size budget in bytes, about 25% above the size when it was set. Raise it deliberately.
- * Last set when source maps were dropped from the build (they were over half the package and pointed
- * at sources that aren't published): 0.89 MB unpacked.
+ * Unpacked size budget in bytes, about 15–25% above the size when it was set. Raise it deliberately.
+ * Last set for watermarks, orphan cleanup and audio tracks (0.6.0): 1.13 MB unpacked, all compiled
+ * code (providers, admin components, fakes; no source maps since 0.4.0).
  */
-export const UNPACKED_SIZE_BUDGET = 1_100_000
+export const UNPACKED_SIZE_BUDGET = 1_300_000
 
 export type DistFile = { content: string; path: string }
 export type ForbiddenImport = { path: string; specifier: string }

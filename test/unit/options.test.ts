@@ -130,6 +130,52 @@ describe('videoPlugin jobs wiring', () => {
     expect(config.jobs?.tasks?.[0]?.schedule).toBeUndefined()
     expect(config.jobs?.autoRun).toBeUndefined()
   })
+
+  it('registers the orphan cleanup task only when asked, next to the sync task', () => {
+    expect(tasksOf(apply({ orphans: { olderThanDays: 3 } }))).toEqual([])
+    const config = apply({ orphans: { task: { cron: '0 3 * * 0' } }, syncPendingTask: { cron: '*/5 * * * *' } })
+    expect(tasksOf(config)).toEqual(['videoSyncPending', 'videoCleanupOrphans'])
+    expect(config.jobs!.tasks!.find((t) => t.slug === 'videoCleanupOrphans')!.schedule).toEqual([{ cron: '0 3 * * 0', queue: 'videos' }])
+    expect(config.jobs!.autoRun).toEqual([
+      { cron: '*/5 * * * *', queue: 'videos' },
+      { cron: '0 3 * * 0', queue: 'videos' },
+    ])
+    const disabled = apply({ disabled: true, orphans: { task: { cron: '0 3 * * 0' } }, providers: [] })
+    expect(tasksOf(disabled)).toEqual(['videoCleanupOrphans'])
+    expect(disabled.jobs?.autoRun).toBeUndefined()
+  })
+})
+
+describe('orphan cleanup options', () => {
+  it('defaults to a 7-day grace period, no creator and no task', () => {
+    expect(resolveOptions(base).orphans).toEqual({ olderThanDays: 7 })
+  })
+
+  it('resolves the creator, grace period and task', () => {
+    expect(resolveOptions({ ...base, orphans: { creator: 'my-site', olderThanDays: 0 } }).orphans).toEqual({ creator: 'my-site', olderThanDays: 0 })
+    expect(resolveOptions({ ...base, orphans: { creator: false } }).orphans.creator).toBe(false)
+    expect(resolveOptions({ ...base, orphans: { task: true } }).orphans.task).toEqual({
+      autoRun: false,
+      cron: undefined,
+      dryRun: true,
+      queue: 'videos',
+      schedule: undefined,
+      slug: 'videoCleanupOrphans',
+    })
+    expect(
+      resolveOptions({ ...base, orphans: { task: { autoRun: false, cron: '0 3 * * *', dryRun: false, queue: 'nightly', slug: 'orphans' } } }).orphans.task,
+    ).toEqual({ autoRun: false, cron: '0 3 * * *', dryRun: false, queue: 'nightly', schedule: [{ cron: '0 3 * * *', queue: 'nightly' }], slug: 'orphans' })
+  })
+
+  it.each([
+    [{ olderThanDays: -1 }, /olderThanDays/],
+    [{ olderThanDays: Number.NaN }, /olderThanDays/],
+    [{ creator: '' }, /orphans.creator/],
+    [{ creator: 42 }, /orphans.creator/],
+    [{ task: { cron: 'weekly' } }, /orphans.task.cron/],
+  ])('rejects invalid orphans option %#', (orphans, error) => {
+    expect(() => resolveOptions({ ...base, orphans: orphans as never })).toThrow(error)
+  })
 })
 
 describe('member upload options', () => {
@@ -281,5 +327,65 @@ describe('stats options', () => {
     expect(paths({})).toEqual(expect.arrayContaining(['/:id/stats', '/stats/library']))
     expect(paths({ stats: false })).not.toEqual(expect.arrayContaining(['/:id/stats']))
     expect(paths({ stats: false })).not.toContain('/stats/library')
+  })
+})
+
+describe('watermark options', () => {
+  const plugin = (options: object) => videoPlugin({ ...base, ...options })({} as Config) as Config
+  const collection = (config: Config, slug: string) => config.collections?.find((c) => c.slug === slug)
+  const names = (fields: { name?: string; type: string }[]) => fields.map((f) => f.name ?? f.type)
+  const paths = (config: Config) => (collection(config, 'videos')!.endpoints || []).map((e) => e.path)
+
+  it('are off by default: no collection, field or endpoint', () => {
+    expect(resolveOptions(base).watermarks).toBeUndefined()
+    const config = plugin({})
+    expect(collection(config, 'video-watermarks')).toBeUndefined()
+    expect(names(collection(config, 'videos')!.fields as never)).not.toContain('watermark')
+    expect(paths(config)).not.toContain('/watermarks/options')
+  })
+
+  it('fill defaults from the rest of the options', () => {
+    expect(resolveOptions({ ...base, watermarks: true }).watermarks).toEqual({ slug: 'video-watermarks' })
+    expect(
+      resolveOptions({ ...base, collection: { adminGroup: 'Media' }, poster: { imageCollection: 'media' }, watermarks: { default: ' Brand ' } }).watermarks,
+    ).toEqual({ adminGroup: 'Media', default: 'Brand', imageCollection: 'media', slug: 'video-watermarks' })
+  })
+
+  it('add the collection, the read-only video field and the options endpoint', () => {
+    const config = plugin({ watermarks: { access: { read: () => true }, slug: 'logos' } })
+    const watermarks = collection(config, 'logos')!
+    expect(names(watermarks.fields as never)).toEqual(['name', 'url', 'position', 'row', 'imageUrl', 'profiles'])
+    expect(Object.keys(watermarks.access!).sort()).toEqual(['create', 'delete', 'read', 'update'])
+    expect(watermarks.access!.read!({} as never)).toBe(true)
+    const field = collection(config, 'videos')!.fields.find((f) => 'name' in f && f.name === 'watermark') as unknown as {
+      access: { update: () => boolean }
+      relationTo: string
+    }
+    expect(field.relationTo).toBe('logos')
+    expect(field.access.update()).toBe(false)
+    expect(paths(config)).toContain('/watermarks/options')
+  })
+
+  it('take an image collection and an override', () => {
+    const config = plugin({ watermarks: { imageCollection: 'media', override: (c: object) => ({ ...c, custom: { yes: true } }) } })
+    const watermarks = collection(config, 'video-watermarks')!
+    expect(names(watermarks.fields as never)).toContain('image')
+    expect(watermarks.custom).toEqual({ yes: true })
+  })
+
+  it('keep the collection when the plugin is disabled, without hooks', () => {
+    expect(collection(plugin({ disabled: true, watermarks: true }), 'video-watermarks')!.hooks).toEqual({})
+  })
+
+  it('reject bad values and clashing slugs', () => {
+    expect(() => resolveOptions({ ...base, watermarks: { slug: 'bad slug' } })).toThrow(/watermarks.slug/)
+    expect(() => resolveOptions({ ...base, watermarks: { slug: 'videos' } })).toThrow(/must differ/)
+    expect(() => resolveOptions({ ...base, watermarks: { default: '' } })).toThrow(/watermarks.default/)
+    expect(() => resolveOptions({ ...base, watermarks: { imageCollection: '' } })).toThrow(/imageCollection/)
+    expect(() => resolveOptions({ ...base, watermarks: { override: 'x' as never } })).toThrow(/override/)
+    expect(() => resolveOptions({ ...base, watermarks: 'yes' as never })).toThrow(/true, false or an object/)
+    expect(() => videoPlugin({ ...base, watermarks: true })({ collections: [{ slug: 'video-watermarks', fields: [] }] } as unknown as Config)).toThrow(
+      /"video-watermarks" already exists/,
+    )
   })
 })

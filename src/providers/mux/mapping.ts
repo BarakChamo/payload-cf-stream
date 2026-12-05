@@ -1,6 +1,17 @@
-import type { AudioTrack, CaptionTrack, Downloads, DownloadState, DownloadType, NeutralAsset } from '../../core/provider.js'
+import type { AudioTrack, CaptionTrack, Downloads, DownloadState, DownloadType, NeutralAsset, WatermarkPosition, WatermarkSpec } from '../../core/provider.js'
 import type { VideoStatus } from '../../core/status.js'
-import type { MuxAsset, MuxAssetStatus, MuxMp4Support, MuxPlaybackId, MuxStaticRendition, MuxTrack, MuxUpload, MuxUploadStatus } from './types.js'
+import type {
+  MuxAsset,
+  MuxAssetStatus,
+  MuxInput,
+  MuxMp4Support,
+  MuxOverlaySettings,
+  MuxPlaybackId,
+  MuxStaticRendition,
+  MuxTrack,
+  MuxUpload,
+  MuxUploadStatus,
+} from './types.js'
 
 /** Mux asset states → neutral statuses. Mux has no separate "queued" state. */
 export const MUX_ASSET_STATUS_MAP: Record<MuxAssetStatus, VideoStatus> = {
@@ -84,6 +95,7 @@ export const muxAssetToNeutral = (asset: MuxAsset): NeutralAsset => {
     status,
     thumbnailTime: typeof asset.thumbnail_time === 'number' ? asset.thumbnail_time : null,
     title: asset.meta?.title ?? null,
+    uploadId: asset.upload_id ?? null,
     width: positive(video?.max_width),
   }
 }
@@ -204,4 +216,24 @@ export const muxDownloadsToNeutral = (asset: MuxAsset, urlFor: (file: string) =>
     }
   }
   return out
+}
+
+const OVERLAY_ALIGN: Record<WatermarkPosition, Pick<MuxOverlaySettings, 'horizontal_align' | 'vertical_align'>> = {
+  'bottom-left': { horizontal_align: 'left', vertical_align: 'bottom' },
+  'bottom-right': { horizontal_align: 'right', vertical_align: 'bottom' },
+  center: { horizontal_align: 'center', vertical_align: 'middle' },
+  'top-left': { horizontal_align: 'left', vertical_align: 'top' },
+  'top-right': { horizontal_align: 'right', vertical_align: 'top' },
+}
+
+const percent = (value: number) => `${Math.round(Math.min(Math.max(value, 0), 100) * 100) / 100}%`
+
+/** A neutral watermark as a Mux overlay input (`inputs[]` entry with `overlay_settings`). */
+export const muxOverlayInput = (spec: WatermarkSpec): MuxInput => {
+  const align = OVERLAY_ALIGN[spec.position] ?? OVERLAY_ALIGN['top-right']
+  const margin = percent(spec.position === 'center' ? 0 : spec.margin)
+  return {
+    overlay_settings: { ...align, horizontal_margin: margin, opacity: percent(spec.opacity), vertical_margin: margin, width: percent(spec.scale) },
+    url: spec.imageUrl,
+  }
 }
