@@ -11,7 +11,6 @@ Cloudflare Stream, Mux and Bunny Stream are supported (see the README's feature 
 - **Watermarks:** Cloudflare watermark profiles, Mux `overlay_settings` per asset, Bunny library-wide watermark settings.
 - **Extra audio tracks:** Cloudflare audio tracks API, Mux audio `tracks`, Bunny library-level multi-audio.
 - **Clipping:** Cloudflare `/stream/clip`, Mux clips from `mux://assets/{id}` with start/end times; Bunny has none.
-- **Viewing stats:** Cloudflare GraphQL analytics, Bunny statistics endpoints (`/library/{id}/statistics?videoGuid=`, `/videos/{id}/heatmap`), Mux Data API engagement per asset.
 - **Live video:** Cloudflare Stream Live, Mux live streams, Bunny live — to be planned for all three together.
 - **Chapters and AI metadata:** Mux chapters text tracks plus Robots jobs (`generate-chapters`, `summarize`); Bunny `chapters` on the video plus `POST /videos/{id}/smart` (title, description, chapters). Cloudflare has neither. Editors review generated text before it's published, like generated captions.
 - **Single-provider options:** Bunny `enabledResolutions` at upload. (Cloudflare's upload `expiry` and `scheduledDeletion` are options already: `upload.expiryMinutes`, `upload.scheduledDeletionDays`.)
@@ -25,7 +24,6 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | --- | --- | --- | --- |
 | [Thumbnail features](https://github.com/BarakChamo/payload-video-streaming/issues/1) | Editor experience, frontend | M | Animated GIFs, thumbnail variants, poster wiring, frame-URL API ([#1](https://github.com/BarakChamo/payload-video-streaming/issues/1)) |
 | Chapters and AI metadata | Content | M | Mux and Bunny |
-| [Viewing stats](#viewing-stats) | Insight | M | Needs the Account Analytics token permission |
 | [Storage and lifecycle](#storage-and-lifecycle) | Insight | S | The storage-usage API call already exists in the client |
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
 | [Extra audio tracks](#extra-audio-tracks) | Editing | M | Dubs and other languages ([#4](https://github.com/BarakChamo/payload-video-streaming/issues/4)) |
@@ -35,12 +33,6 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | [Multi-tenant provider selection](#multi-tenant-provider-selection) | Platform | M | Several accounts can be configured already; this picks one per tenant |
 
 ## Insight
-
-### Viewing stats
-
-Minutes viewed and view counts per video, over a selectable period, shown in the video's sidebar and optionally as a column in the list view.
-- **Cloudflare:** the GraphQL Analytics API dataset `streamMinutesViewedAdaptiveGroups`, filtered by video `uid`. The API token needs the **Account Analytics** read permission.
-- **Plugin:** a cached server endpoint, so the token stays on the server, and a small chart in the admin. If the token lacks the permission, the admin shows a clear message instead of failing.
 
 ### Storage and lifecycle
 
@@ -98,6 +90,8 @@ Several providers (including two Cloudflare accounts, with different `id`s) can 
 
 ## Done
 
+- **Viewing stats** (0.5.0, Mux Data in your own player unreleased): views, watch time, unique viewers, countries and retention per video and library-wide from all three providers, with a cached server API and REST endpoint, and a per-video panel of tables in the admin ([docs](./docs/stats.md)). `monitorMuxData` reports plays in your own player to Mux Data.
+  - Possible next steps, each opt-in: a views column in the list view, a library stats page, more metrics (devices, quality of experience), CSV export and custom date ranges.
 - **Orphan cleanup** (unreleased): finds provider videos no document references and deletes them after a dry run, from the CLI (`npx payload-video-streaming orphans`), the server API (`cleanupOrphans()`) or an opt-in jobs task, with a grace period and a creator filter for shared accounts. Failed provider deletes are recorded and retried by the next run ([docs](./docs/orphans.md)).
   - Still open: an admin count and review screen for users with unrestricted `delete` access.
 

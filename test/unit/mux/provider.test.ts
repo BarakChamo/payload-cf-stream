@@ -69,6 +69,7 @@ describe('environment variables', () => {
       webhook: { secret: 'wh' },
     })
     expect(muxOptionsFromEnv({ MUX_TOKEN_ID: 'id', MUX_TOKEN_SECRET: 's', MUX_VIDEO_QUALITY: 'ultra' })).not.toHaveProperty('upload')
+    expect(muxOptionsFromEnv({ MUX_DATA_ENV_KEY: 'env1', MUX_TOKEN_ID: 'id', MUX_TOKEN_SECRET: 's' })).toMatchObject({ data: { envKey: 'env1' } })
   })
 
   it('configures Mux in videoOptionsFromEnv, next to Cloudflare', () => {
@@ -201,6 +202,17 @@ describe('MuxVideoProvider against the fake', () => {
     expect(await mux.playback(stored, { allowNetwork: true, expiresIn: 60, sign: false })).toEqual({ signed: false, urls: null })
     const keyless = muxVideo(fake.providerOptions)
     expect(await keyless.playback(stored, { allowNetwork: true, expiresIn: 60, sign: true })).toEqual({ signed: false, urls: null })
+  })
+
+  it('adds the Mux Data environment key to playback when configured', async () => {
+    const { assetId, playbackId } = fake.addAsset()
+    const stored = { assetId, playbackId, signedPlayback: false }
+    const opts = { allowNetwork: true, expiresIn: 60, sign: true }
+    expect(await mux.playback(stored, opts)).not.toHaveProperty('muxDataEnvKey')
+    const withData = muxVideo({ ...fake.providerOptions, ...fake.localSigningOptions(), data: { envKey: ' env1 ' } })
+    expect(await withData.playback(stored, opts)).toMatchObject({ muxDataEnvKey: 'env1', signed: false })
+    const signed = fake.addAsset({ signedPlayback: true })
+    expect(await withData.playback({ ...signed, signedPlayback: true }, opts)).toMatchObject({ muxDataEnvKey: 'env1', signed: true })
   })
 
   it('finds the playback id from stored provider data, or the API when allowed', async () => {

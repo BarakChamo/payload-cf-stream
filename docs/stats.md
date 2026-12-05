@@ -118,7 +118,7 @@ A metric the provider doesn't report is left out, never reported as `0`.
 | History | 91 days (Cloudflare keeps 92) | 100 days | 1 year |
 | Library totals | ✔ | ✔ | ✔ |
 | Extra setup | an API token with **Account Analytics: Read** (`analyticsToken`) | a token with **Mux Data** read access, and Mux Data in your player | none |
-| Counts any player | ✔ | only players running a Mux Data SDK | only Bunny's player (not documented; hls.js on the CDN playlist counted nothing in a test) |
+| Counts any player | ✔ | only players running a Mux Data SDK (Mux Player has one; `monitorMuxData` adds `mux-embed` to yours) | only Bunny's player (not documented; hls.js on the CDN playlist counted nothing in a test) |
 
 Details, setup and limits are in each provider's guide: [Cloudflare](./providers/cloudflare.md#viewing-stats), [Mux](./providers/mux.md#viewing-stats), [Bunny](./providers/bunny.md#viewing-stats). These are as documented by the providers in December 2026; check their docs for changes.
 

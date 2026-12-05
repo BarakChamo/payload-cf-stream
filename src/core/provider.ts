@@ -233,6 +233,8 @@ export type PlaybackUrls = {
 export type PlaybackResult = {
   /** ISO timestamp when the signed token expires. */
   expiresAt?: string
+  /** Mux Data environment key (public) for players that report to Mux Data with `mux-embed`. */
+  muxDataEnvKey?: string
   /** True when the URLs contain a signed token. */
   signed: boolean
   token?: string

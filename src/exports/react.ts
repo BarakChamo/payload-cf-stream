@@ -38,6 +38,9 @@ export { useUploadQueue } from '../components/useUploadQueue.js'
 export type { QueuedUpload, QueuedUploadStatus, UploadQueueOptions } from '../components/useUploadQueue.js'
 export { useVideoUpload } from '../components/useVideoUpload.js'
 export type { UploadState } from '../components/useVideoUpload.js'
+// Mux Data for your own player (pass in `mux-embed`).
+export type { MuxDataOptions, MuxEmbed } from '../frontend/muxData.js'
+export { monitorMuxData, muxDataMetadata } from '../frontend/muxData.js'
 // Seek-preview thumbnails (WebVTT thumbnails tracks), for players without built-in support.
 export type { StoryboardCue } from '../core/storyboard.js'
 export { parseStoryboardVtt, storyboardCueAt } from '../core/storyboard.js'

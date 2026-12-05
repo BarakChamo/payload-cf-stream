@@ -59,6 +59,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `MUX_UPLOAD_TIMEOUT_SECONDS` | `upload.timeoutSeconds` |
 | `MUX_TEST_ASSETS` (`1`/`true`) | `upload.test` |
 | `MUX_PLAYBACK_RESTRICTION_ID` | `playback.playbackRestrictionId` |
+| `MUX_DATA_ENV_KEY` | `data.envKey` (public Mux Data environment key, for `monitorMuxData`) |
 
 **Bunny Stream** (configured when `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` are set; `bunnyOptionsFromEnv()` from `payload-video-streaming/bunny`):
 

@@ -31,6 +31,7 @@ const stripUndefined = <T extends object>(o: T): T =>
  * | `MUX_UPLOAD_TIMEOUT_SECONDS` | `upload.timeoutSeconds` |
  * | `MUX_TEST_ASSETS` (`1`/`true`) | `upload.test` |
  * | `MUX_PLAYBACK_RESTRICTION_ID` | `playback.playbackRestrictionId` |
+ * | `MUX_DATA_ENV_KEY` | `data.envKey` |
  */
 export const muxOptionsFromEnv = (env: Env = process.env): MuxVideoOptions | null => {
   if (!env.MUX_TOKEN_ID) {
@@ -51,6 +52,7 @@ export const muxOptionsFromEnv = (env: Env = process.env): MuxVideoOptions | nul
   const privateKey = env.MUX_SIGNING_KEY_PRIVATE
   return stripUndefined({
     apiBaseUrl: env.MUX_API_BASE_URL || undefined,
+    data: env.MUX_DATA_ENV_KEY ? { envKey: env.MUX_DATA_ENV_KEY } : undefined,
     playback: env.MUX_PLAYBACK_RESTRICTION_ID ? { playbackRestrictionId: env.MUX_PLAYBACK_RESTRICTION_ID } : undefined,
     signedPlayback: envFlag(env.MUX_SIGNED_PLAYBACK),
     signingKey: keyId && privateKey ? { keyId, privateKey } : undefined,
