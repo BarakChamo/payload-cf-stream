@@ -9,14 +9,15 @@ import {
 	setupTestPayload,
 	SKIP_SYNC,
 	SLUG,
-	type TestContext,
 } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let ctx: TestContext
 
 beforeAll(async () => {
 	ctx = await setupTestPayload({ pluginOptions: { orphans: { task: true } } })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -111,7 +112,7 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('cleanupOrphans', () => {
 			const result = await api.cleanupOrphans()
 			expect(result.creator).toBe('site-a')
 			expect(ids(result)).toEqual([mine.assetId])
-			// null: every creator, whatever the default.
+			// Null: every creator, whatever the default.
 			expect(ids(await api.cleanupOrphans({ creator: null }))).toHaveLength(2)
 			options.orphans.creator = false
 			expect(ids(await api.cleanupOrphans())).toHaveLength(2)
@@ -122,10 +123,10 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('cleanupOrphans', () => {
 		const previous = options.upload.creator
 		options.upload.creator = (req: { user?: unknown }) => (req.user ? 'per-user' : 'site-a')
 		try {
-			expect(await api.orphanCreator()).toBe('site-a')
+			await expect(api.orphanCreator()).resolves.toBe('site-a')
 			expect(ids(await api.cleanupOrphans())).toEqual([mine.assetId])
 			options.upload.creator = (req: { user?: { id: string } }) => req.user!.id
-			expect(await api.orphanCreator()).toBeUndefined()
+			await expect(api.orphanCreator()).resolves.toBeUndefined()
 		} finally {
 			options.upload.creator = previous
 		}
@@ -157,17 +158,17 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('cleanupOrphans', () => {
 			spy.mockRestore()
 		}
 		expect(ctx.fake.hasAsset(assetId)).toBe(true)
-		expect(await failedRecords()).toHaveLength(1)
+		await expect(failedRecords()).resolves.toHaveLength(1)
 
 		// Brand new and with another creator, yet included.
 		const dry = await api.cleanupOrphans({ creator: 'nobody' })
 		expect(dry.orphans).toEqual([expect.objectContaining({ assetId, reason: 'failedDelete' })])
-		expect(await failedRecords()).toHaveLength(1)
+		await expect(failedRecords()).resolves.toHaveLength(1)
 
 		const done = await api.cleanupOrphans({ creator: 'nobody', dryRun: false })
 		expect(done.deleted).toBe(1)
 		expect(ctx.fake.hasAsset(assetId)).toBe(false)
-		expect(await failedRecords()).toEqual([])
+		await expect(failedRecords()).resolves.toEqual([])
 	})
 
 	it('keeps a failed delete recorded until it succeeds, and forgets one that is gone or referenced again', async () => {
@@ -199,11 +200,13 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('cleanupOrphans', () => {
 		} finally {
 			spy.mockRestore()
 		}
-		expect(await failedRecords()).toEqual([`${FAILED_PREFIX}${ctx.providerId}:${stuck.assetId}`])
+		await expect(failedRecords()).resolves.toEqual([
+			`${FAILED_PREFIX}${ctx.providerId}:${stuck.assetId}`,
+		])
 		expect(ctx.fake.hasAsset(revived.assetId)).toBe(true)
 
 		expect((await api.cleanupOrphans({ dryRun: false })).deleted).toBe(1)
-		expect(await failedRecords()).toEqual([])
+		await expect(failedRecords()).resolves.toEqual([])
 	})
 
 	it('pages through large libraries', async () => {
@@ -236,7 +239,7 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('cleanupOrphans', () => {
 			await jobs.queue({ input: {}, overrideAccess: true, task: 'videoCleanupOrphans' })
 			await jobs.run({ overrideAccess: true })
 			expect(cleanup).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true }))
-			expect(await cleanup.mock.results[0]!.value).toMatchObject({
+			await expect(cleanup.mock.results[0]!.value).resolves.toMatchObject({
 				deleted: 0,
 				orphans: [{ assetId: orphan.assetId }],
 			})
@@ -257,13 +260,13 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('cleanupOrphans', () => {
 			payload: ctx.payload,
 		}
 
-		expect(await runOrphans([], io)).toBe(0)
+		await expect(runOrphans([], io)).resolves.toBe(0)
 		expect(lines.join('\n')).toContain(orphan.assetId)
 		expect(lines.join('\n')).toContain('Dry run: nothing was deleted')
 		expect(ctx.fake.hasAsset(orphan.assetId)).toBe(true)
 
 		lines.length = 0
-		expect(await runOrphans(['--json', '--creator', 'nobody'], io)).toBe(0)
+		await expect(runOrphans(['--json', '--creator', 'nobody'], io)).resolves.toBe(0)
 		expect(JSON.parse(lines.join('\n'))).toMatchObject({
 			creator: 'nobody',
 			dryRun: true,
@@ -271,12 +274,12 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('cleanupOrphans', () => {
 		})
 
 		lines.length = 0
-		expect(await runOrphans(['--delete', '--older-than', '30'], io)).toBe(0)
+		await expect(runOrphans(['--delete', '--older-than', '30'], io)).resolves.toBe(0)
 		expect(lines.join('\n')).toContain('Deleted 1, failed 0.')
 		expect(ctx.fake.hasAsset(orphan.assetId)).toBe(false)
 
 		lines.length = 0
-		expect(await runOrphans(['--older-than', 'soon'], io)).toBe(1)
+		await expect(runOrphans(['--older-than', 'soon'], io)).resolves.toBe(1)
 		expect(lines[0]).toMatch(/^ERR --older-than/)
 	})
 })

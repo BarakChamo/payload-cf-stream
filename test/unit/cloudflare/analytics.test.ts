@@ -159,7 +159,7 @@ describe('StreamAnalytics', () => {
 		)
 		const analytics = new StreamAnalytics({
 			accountId: 'acc',
-			fetch: fetchMock as typeof fetch,
+			fetch: fetchMock,
 			token: 'analytics',
 			url: 'https://x/graphql',
 		})

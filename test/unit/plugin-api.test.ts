@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createPluginApi, VideoApiError } from '../../src/components/api.js'
 
-type Call = {
+interface Call {
 	body?: BodyInit | null
 	credentials?: RequestCredentials
 	headers: Record<string, string>
@@ -38,58 +38,63 @@ describe('createPluginApi (admin REST client)', () => {
 	it.each([
 		[
 			'addAudioTrack',
-			() => api.addAudioTrack(1, { label: 'Dub', url: 'https://x/a.m4a' }),
+			async () => api.addAudioTrack(1, { label: 'Dub', url: 'https://x/a.m4a' }),
 			'POST',
 			'/api/videos/1/audio-tracks',
 		],
-		['audioTracks', () => api.audioTracks(1), 'GET', '/api/videos/1/audio-tracks'],
+		['audioTracks', async () => api.audioTracks(1), 'GET', '/api/videos/1/audio-tracks'],
 		[
 			'deleteAudioTrack',
-			() => api.deleteAudioTrack(1, 't 1'),
+			async () => api.deleteAudioTrack(1, 't 1'),
 			'DELETE',
 			'/api/videos/1/audio-tracks/t%201',
 		],
 		[
 			'updateAudioTrack',
-			() => api.updateAudioTrack(1, 't1', { default: true }),
+			async () => api.updateAudioTrack(1, 't1', { default: true }),
 			'PATCH',
 			'/api/videos/1/audio-tracks/t1',
 		],
-		['captions', () => api.captions(1), 'GET', '/api/videos/1/captions'],
-		['createDownload', () => api.createDownload(1, 'audio'), 'POST', '/api/videos/1/downloads'],
+		['captions', async () => api.captions(1), 'GET', '/api/videos/1/captions'],
+		[
+			'createDownload',
+			async () => api.createDownload(1, 'audio'),
+			'POST',
+			'/api/videos/1/downloads',
+		],
 		[
 			'createUpload',
-			() => api.createUpload({ filename: 'a.mp4', provider: 'cloudflare', size: 1 }),
+			async () => api.createUpload({ filename: 'a.mp4', provider: 'cloudflare', size: 1 }),
 			'POST',
 			'/api/videos/upload',
 		],
 		[
 			'deleteCaption',
-			() => api.deleteCaption(1, 'pt-BR'),
+			async () => api.deleteCaption(1, 'pt-BR'),
 			'DELETE',
 			'/api/videos/1/captions/pt-BR',
 		],
 		[
 			'deleteDownload',
-			() => api.deleteDownload(1, 'default'),
+			async () => api.deleteDownload(1, 'default'),
 			'DELETE',
 			'/api/videos/1/downloads/default',
 		],
-		['downloads', () => api.downloads(1), 'GET', '/api/videos/1/downloads'],
+		['downloads', async () => api.downloads(1), 'GET', '/api/videos/1/downloads'],
 		[
 			'generateCaption',
-			() => api.generateCaption(1, 'en'),
+			async () => api.generateCaption(1, 'en'),
 			'POST',
 			'/api/videos/1/captions/en/generate',
 		],
 		[
 			'importFromUrl',
-			() => api.importFromUrl('https://x/y.mp4', 'T'),
+			async () => api.importFromUrl('https://x/y.mp4', 'T'),
 			'POST',
 			'/api/videos/import',
 		],
-		['playback', () => api.playback(1), 'GET', '/api/videos/1/playback'],
-		['sync', () => api.sync(1), 'POST', '/api/videos/1/sync'],
+		['playback', async () => api.playback(1), 'GET', '/api/videos/1/playback'],
+		['sync', async () => api.sync(1), 'POST', '/api/videos/1/sync'],
 	] as const)('%s → %s %s', async (_name, run, method, url) => {
 		const calls = mockFetch()
 		await run()
@@ -133,7 +138,7 @@ describe('createPluginApi (admin REST client)', () => {
 		mockFetch(403, { errors: [{ message: 'Nope' }] })
 		await expect(api.sync(1)).rejects.toMatchObject({ message: 'Nope', status: 403 })
 		mockFetch(500, undefined)
-		const err = await api.sync(1).catch((e: unknown) => e)
+		const err = await api.sync(1).catch((error: unknown) => error)
 		expect(err).toBeInstanceOf(VideoApiError)
 		expect(err).toMatchObject({ message: 'Request failed (HTTP 500)', status: 500 })
 	})

@@ -80,6 +80,7 @@ describe('webhooks command', () => {
 			CLOUDFLARE_STREAM_API_TOKEN: o.apiToken,
 		}
 	})
+
 	afterAll(async () => {
 		await fake?.stop()
 	})
@@ -121,9 +122,9 @@ describe('webhooks command', () => {
 		const down = await run(['--url', 'https://down.example', '--check'], MUX_ENV, fetchStub)
 		expect(down.code).toBe(1)
 		expect(down.out).toContain('Check:  PROBLEM')
-		const unreachable = await run(['--url', 'https://x.example', '--check'], MUX_ENV, (async () => {
+		const unreachable = await run(['--url', 'https://x.example', '--check'], MUX_ENV, async () => {
 			throw new Error('getaddrinfo ENOTFOUND')
-		}) as unknown as typeof fetch)
+		})
 		expect(unreachable.out).toMatch(/unreachable \(getaddrinfo ENOTFOUND\)/)
 	})
 

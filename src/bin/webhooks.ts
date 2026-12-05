@@ -11,14 +11,17 @@ import { parseWebhooksArgs } from './args.js'
 
 type Env = Record<string, string | undefined>
 
-export type WebhooksCliIO = {
+export interface WebhooksCliIO {
 	env?: Env
 	error?: (line: string) => void
 	fetch?: typeof fetch
 	log?: (line: string) => void
 }
 
-export type WebhookCheck = { ok: boolean; message: string }
+export interface WebhookCheck {
+	ok: boolean
+	message: string
+}
 
 /** @description What an unsigned POST to a webhook URL says about it. */
 export const interpretWebhookCheck = (status: number, body: string): WebhookCheck => {
@@ -26,7 +29,7 @@ export const interpretWebhookCheck = (status: number, body: string): WebhookChec
 	try {
 		message = (JSON.parse(body) as { errors?: { message?: string }[] }).errors?.[0]?.message ?? ''
 	} catch {
-		/* not JSON */
+		/* Not JSON */
 	}
 	if (status === 401) {
 		return {
@@ -69,16 +72,16 @@ export const runWebhooks = async (argv: string[], io: WebhooksCliIO = {}): Promi
 	let options: ReturnType<typeof parseWebhooksArgs>
 	try {
 		options = parseWebhooksArgs(argv, env)
-	} catch (err) {
-		error((err as Error).message)
+	} catch (error_) {
+		error((error_ as Error).message)
 		return 1
 	}
 
 	let providers: VideoProvider[]
 	try {
 		providers = videoOptionsFromEnv({}, env).providers
-	} catch (err) {
-		error((err as Error).message)
+	} catch (error_) {
+		error((error_ as Error).message)
 		return 1
 	}
 	if (providers.length === 0) {
@@ -102,9 +105,9 @@ export const runWebhooks = async (argv: string[], io: WebhooksCliIO = {}): Promi
 		}
 		if (!provider.webhookSetup?.apiRegistration || provider.id !== 'cloudflare') {
 			error(`${provider.label} webhooks are registered in its dashboard, not through the API:`)
-			provider.webhookSetup?.steps.forEach((step, i) =>
-				error(`  ${i + 1}. ${step.replaceAll('{url}', urlFor(provider))}`),
-			)
+			provider.webhookSetup?.steps.forEach((step, i) => {
+				error(`  ${i + 1}. ${step.replaceAll('{url}', urlFor(provider))}`)
+			})
 			return 1
 		}
 		const cf = cloudflareOptionsFromEnv(env)!
@@ -143,7 +146,9 @@ export const runWebhooks = async (argv: string[], io: WebhooksCliIO = {}): Promi
 				`  Secret: ${setup.secret}, ${provider.webhook ? 'set in this environment' : 'NOT set in this environment'}`,
 			)
 			log(`          Its value: ${setup.secretLocation}`)
-			setup.steps.forEach((step, i) => log(`  ${i + 1}. ${step.replaceAll('{url}', url)}`))
+			setup.steps.forEach((step, i) => {
+				log(`  ${i + 1}. ${step.replaceAll('{url}', url)}`)
+			})
 		} else {
 			log(`  Secret: ${provider.webhook ? 'configured' : 'not configured'}`)
 		}
@@ -157,8 +162,8 @@ export const runWebhooks = async (argv: string[], io: WebhooksCliIO = {}): Promi
 				const check = interpretWebhookCheck(res.status, await res.text())
 				log(`  Check:  ${check.ok ? 'OK' : 'PROBLEM'}: ${check.message}`)
 				failed ||= !check.ok
-			} catch (err) {
-				log(`  Check:  PROBLEM: unreachable (${(err as Error).message})`)
+			} catch (error_) {
+				log(`  Check:  PROBLEM: unreachable (${(error_ as Error).message})`)
 				failed = true
 			}
 		}

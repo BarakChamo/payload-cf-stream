@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
 import { E2E_PROVIDER, expected } from './providers.js'
@@ -14,7 +15,11 @@ test.skip(
 	'Uses the fake server’s HLS fixture and test controls',
 )
 
-type Doc = { id: number | string; assetId: string; playbackId?: null | string }
+interface Doc {
+	id: number | string
+	assetId: string
+	playbackId?: null | string
+}
 
 const bunny = (process.env.VIDEO_PROVIDER || 'cloudflare') === 'bunny'
 
@@ -41,7 +46,7 @@ const createReadyVideo = async (
 			{ intervals: [500], timeout: 30_000 },
 		)
 		.toBe('ready')
-	if (Object.keys(data).length) {
+	if (Object.keys(data).length > 0) {
 		expect((await page.request.patch(`/api/videos/${doc.id}`, { data })).status()).toBe(200)
 	}
 	// Re-read: some changes give the video a new playback id (Mux signed playback).
@@ -171,9 +176,9 @@ test.describe('Video blocks and players on the frontend', () => {
 		await expect(page.locator('iframe')).toHaveCount(0)
 		const hero = players.first()
 		await expect(hero).toHaveAttribute('poster', P.poster(video))
-		// hls.js parsed the manifests and buffered real media from the fake's fixture.
+		// Hls.js parsed the manifests and buffered real media from the fake's fixture.
 		await expect
-			.poll(() => hero.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 })
+			.poll(async () => hero.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 })
 			.toBeGreaterThanOrEqual(1)
 		expect(await hero.evaluate((el: HTMLVideoElement) => Math.round(el.duration))).toBe(2)
 		expect(segments.some((u) => new URL(u).pathname.endsWith('/init.mp4'))).toBe(true)
@@ -219,7 +224,9 @@ test.describe('Video blocks and players on the frontend', () => {
 			muted: true,
 		})
 		await expect
-			.poll(() => background.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 })
+			.poll(async () => background.evaluate((el: HTMLVideoElement) => el.readyState), {
+				timeout: 30_000,
+			})
 			.toBeGreaterThanOrEqual(1)
 		// The plugin's video block on the same page uses the same player.
 		await expect(page.locator('figure[data-video-block] video[data-player="hls.js"]')).toHaveCount(
@@ -255,7 +262,9 @@ test.describe('Video blocks and players on the frontend', () => {
 		const player = page.locator('video[data-player="hls.js"]')
 		await expect(player).toHaveAttribute('poster', P.poster(video))
 		await expect
-			.poll(() => player.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 })
+			.poll(async () => player.evaluate((el: HTMLVideoElement) => el.readyState), {
+				timeout: 30_000,
+			})
 			.toBeGreaterThanOrEqual(1)
 	})
 
@@ -278,7 +287,7 @@ test.describe('Video blocks and players on the frontend', () => {
 		const id = ((await created.json()) as { doc: { id: number | string } }).doc.id
 		try {
 			// Cloudflare in the dev app has no signing key, so the server can't sign on reads: the browser asks
-			// the playback endpoint. Mux signs on the server with the key the dev app got from its fake.
+			// The playback endpoint. Mux signs on the server with the key the dev app got from its fake.
 			const playback = P.signsInBrowser
 				? page.waitForResponse((res) =>
 						res.url().includes(`/api/videos/${privateVideo.id}/playback`),
@@ -292,7 +301,7 @@ test.describe('Video blocks and players on the frontend', () => {
 			const frame = page.locator('[data-video-frame] iframe')
 			await expect(frame).toHaveAttribute('src', P.signedIframe)
 			if (P.tokenReplacesId) {
-				expect(await frame.getAttribute('src')).not.toContain(privateVideo.assetId) // the signed token replaces the uid
+				expect(await frame.getAttribute('src')).not.toContain(privateVideo.assetId) // The signed token replaces the uid
 			}
 			await expect(
 				page.frameLocator('[data-video-frame] iframe').getByTestId('fake-player'),

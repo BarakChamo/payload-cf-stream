@@ -12,6 +12,7 @@ let ctx: Awaited<ReturnType<typeof setupBunnyPayload>>
 beforeAll(async () => {
 	ctx = await setupBunnyPayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })

@@ -1,7 +1,8 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
 
@@ -10,7 +11,7 @@ import { login } from './auth.js'
  * their own collection and choose one when uploading, where the provider supports watermarks
  * (Cloudflare, Mux).
  */
-const fixtures = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures')
+const fixtures = path.resolve(import.meta.dirname, '../fixtures')
 const SMALL = path.join(fixtures, 'sample-2s.mp4')
 const LARGE = path.join(fixtures, 'sample-4s-large.mp4')
 const provider = process.env.VIDEO_PROVIDER || 'cloudflare'
@@ -21,12 +22,16 @@ const LOGO =
 	'https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png'
 const NAME = 'E2E logo'
 
-type Video = {
+interface Video {
 	id: number | string
 	title?: string
 	watermark?: null | number | string | { id: number | string }
 }
-type Watermark = { id: number | string; name: string; profiles?: Record<string, { id: string }> }
+interface Watermark {
+	id: number | string
+	name: string
+	profiles?: Record<string, { id: string }>
+}
 
 const watermarkId = (video: Video) =>
 	(typeof video.watermark === 'object' ? video.watermark?.id : video.watermark) ?? null

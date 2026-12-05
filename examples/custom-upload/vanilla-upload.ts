@@ -47,7 +47,9 @@ export const uploadVideo = async (
 				metadata: { filename: file.name, filetype: file.type, ...upload.metadata },
 				onError: reject,
 				onProgress: progress,
-				onSuccess: () => resolve(),
+				onSuccess: () => {
+					resolve()
+				},
 				retryDelays: [0, 1000, 3000, 5000],
 				uploadUrl: upload.uploadUrl,
 			}).start()

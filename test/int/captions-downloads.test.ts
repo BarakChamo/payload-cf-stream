@@ -6,9 +6,9 @@ import {
 	getDoc,
 	setupTestPayload,
 	SLUG,
-	type TestContext,
 	waitFor,
 } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const VTT = 'WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n'
 let ctx: TestContext
@@ -16,6 +16,7 @@ let ctx: TestContext
 beforeAll(async () => {
 	ctx = await setupTestPayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -30,15 +31,15 @@ describe.skipIf(!captions || !captions.upload)('caption uploads', () => {
 		form.append('file', new Blob([VTT], { type: 'text/vtt' }), 'en.vtt')
 		const res = await ctx.api('PUT', `/${SLUG}/${doc.id}/captions/en`, { as: 'editor', body: form })
 		expect(res.status).toBe(200)
-		const body = (await res.json()) as any
+		const body = await res.json()
 		expect(body.caption).toMatchObject({ language: 'en' })
 		expect(body.captions).toMatchObject([{ language: 'en' }])
 		// Ready at once (Cloudflare), or once the provider has fetched the file (Mux).
 		expect(['processing', 'ready']).toContain(body.captions[0].status)
 		await waitFor(async () => {
-			const list = (await (
+			const list = await (
 				await ctx.api('GET', `/${SLUG}/${doc.id}/captions`, { as: 'viewer' })
-			).json()) as any
+			).json()
 			return list.captions?.[0]?.status === 'ready'
 		})
 		expect((await getDoc(ctx, doc.id)).captions).toMatchObject([
@@ -58,7 +59,7 @@ describe.skipIf(!captions || !captions.upload)('caption uploads', () => {
 
 	it('validates language tags and file contents', async () => {
 		const { doc } = await createVideoDoc(ctx)
-		const bad = (path: string, body: string) =>
+		const bad = async (path: string, body: string) =>
 			ctx.api('PUT', `/${SLUG}/${doc.id}/captions/${path}`, {
 				as: 'editor',
 				body,
@@ -96,19 +97,19 @@ describe.skipIf(!captions || !captions.generate)('generated captions', () => {
 		const { doc } = await createVideoDoc(ctx)
 		const gen = await ctx.api('POST', `/${SLUG}/${doc.id}/captions/fr/generate`, { as: 'editor' })
 		expect(gen.status).toBe(200)
-		const { caption } = (await gen.json()) as any
+		const { caption } = await gen.json()
 		// The provider names the track: `fr`, or e.g. `fr-auto` on Bunny.
 		expect(caption).toMatchObject({ generated: true, language: expect.stringMatching(/^fr\b/) })
 		await waitFor(async () => {
-			const list = (await (
+			const list = await (
 				await ctx.api('GET', `/${SLUG}/${doc.id}/captions`, { as: 'viewer' })
-			).json()) as any
+			).json()
 			return list.captions[0]?.status === 'ready' && list.captions[0]?.language === caption.language
 		})
 		const del = await ctx.api('DELETE', `/${SLUG}/${doc.id}/captions/${caption.language}`, {
 			as: 'editor',
 		})
-		expect(((await del.json()) as any).captions).toEqual([])
+		expect((await del.json()).captions).toEqual([])
 		expect((await getDoc(ctx, doc.id)).captions).toEqual([])
 		expect((await ctx.api('POST', `/${SLUG}/${doc.id}/captions/en/generate`)).status).toBe(403)
 	})
@@ -118,7 +119,7 @@ describe.skipIf(!captions)('captions without a video', () => {
 	it('returns 409 for documents without a video', async () => {
 		const empty = await ctx.payload.create({
 			collection: SLUG,
-			data: { title: 'x' } as never,
+			data: { title: 'x' },
 			overrideAccess: true,
 		})
 		expect((await ctx.api('GET', `/${SLUG}/${empty.id}/captions`, { as: 'admin' })).status).toBe(
@@ -139,18 +140,18 @@ describe.skipIf(!downloads || downloads.managed !== 'video')('downloads', () => 
 				body: { type: 'default' },
 			})
 			expect(res.status).toBe(201)
-			expect(((await res.json()) as any).downloads.default.status).toBe('processing')
+			expect((await res.json()).downloads.default.status).toBe('processing')
 			expect((await getDoc(ctx, doc.id)).downloads).toMatchObject({ mp4: 'processing' })
 
 			await waitFor(async () => {
-				const body = (await (
+				const body = await (
 					await ctx.api('GET', `/${SLUG}/${doc.id}/downloads`, { as: 'viewer' })
-				).json()) as any
+				).json()
 				return body.downloads.default?.status === 'ready'
 			})
 			expect((await getDoc(ctx, doc.id)).downloads).toMatchObject({ mp4: 'ready', mp4Percent: 100 })
 
-			const playback = (await (await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)).json()) as any
+			const playback = await (await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)).json()
 			expect((await fetch(playback.urls.downloadMp4)).status).toBe(200)
 		},
 	)
@@ -168,7 +169,7 @@ describe.skipIf(!downloads || downloads.managed !== 'video')('downloads', () => 
 		expect((await getDoc(ctx, doc.id)).downloads).toMatchObject({ audio: 'processing' })
 		const del = await ctx.api('DELETE', `/${SLUG}/${doc.id}/downloads/audio`, { as: 'editor' })
 		expect(del.status).toBe(200)
-		expect(((await del.json()) as any).downloads.audio).toBeUndefined()
+		expect((await del.json()).downloads.audio).toBeUndefined()
 		expect((await getDoc(ctx, doc.id)).downloads).toMatchObject({ audio: null })
 	})
 

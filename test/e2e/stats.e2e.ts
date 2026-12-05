@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
 import { E2E_PROVIDER } from './providers.js'
@@ -7,7 +8,10 @@ const LIST = '/admin/collections/videos'
 const FAKE_URL = `http://127.0.0.1:${process.env.E2E_FAKE_PORT}`
 const real = process.env.E2E_REAL_PROVIDER === '1'
 
-type Doc = { assetId: string; id: number | string }
+interface Doc {
+	assetId: string
+	id: number | string
+}
 
 const readyVideo = async (page: Page, title: string): Promise<Doc> => {
 	const res = await page.request.post('/api/videos/import', {
@@ -121,7 +125,7 @@ test.describe('Viewing stats panel', () => {
 			'true',
 		)
 		const rows = page.getByTestId('video-stats-daily').locator('tbody tr')
-		await expect.poll(() => rows.count()).toBeLessThanOrEqual(7)
+		await expect.poll(async () => rows.count()).toBeLessThanOrEqual(7)
 
 		// Every day, not only days with activity.
 		await panel.getByRole('button', { name: 'Show every day' }).click()
@@ -131,7 +135,7 @@ test.describe('Viewing stats panel', () => {
 	test('hides itself from users who may not read stats', async ({ page }) => {
 		const doc = await readyVideo(page, 'e2e stats access')
 		// As the endpoint answers users without `access.stats`.
-		await page.route(`**/api/videos/${doc.id}/stats**`, (route) =>
+		await page.route(`**/api/videos/${doc.id}/stats**`, async (route) =>
 			route.fulfill({
 				body: JSON.stringify({
 					errors: [{ message: 'You are not allowed to perform this action.' }],

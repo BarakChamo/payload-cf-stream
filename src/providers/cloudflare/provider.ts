@@ -125,8 +125,8 @@ export class CloudflareStreamProvider implements VideoProvider {
 			url: `${this.client.apiBaseUrl}/graphql`,
 		})
 		this.stats = {
-			library: (query) => analytics.stats(query),
-			video: (ref, query) => analytics.stats(query, ref.assetId),
+			library: async (query) => analytics.stats(query),
+			video: async (ref, query) => analytics.stats(query, ref.assetId),
 		}
 
 		this.captions = {
@@ -151,7 +151,7 @@ export class CloudflareStreamProvider implements VideoProvider {
 				audioTrackToNeutral(await this.client.copyAudioTrack(requireAssetId(ref), { label, url })),
 			list: async (ref) =>
 				(await this.client.listAudioTracks(requireAssetId(ref))).map(audioTrackToNeutral),
-			remove: (ref, id) => this.client.deleteAudioTrack(requireAssetId(ref), id),
+			remove: async (ref, id) => this.client.deleteAudioTrack(requireAssetId(ref), id),
 			update: async (ref, id, patch) =>
 				audioTrackToNeutral(await this.client.updateAudioTrack(requireAssetId(ref), id, patch)),
 		}
@@ -162,7 +162,7 @@ export class CloudflareStreamProvider implements VideoProvider {
 					ref,
 					downloadsToNeutral(await this.client.createDownload(requireAssetId(ref), type)),
 				),
-			list: (ref) => this.listDownloads(ref),
+			list: async (ref) => this.listDownloads(ref),
 			remove: async (ref, type) => this.client.deleteDownload(requireAssetId(ref), type),
 		}
 
@@ -291,7 +291,7 @@ export class CloudflareStreamProvider implements VideoProvider {
 
 	private allowedOrigins(requested: string[] | undefined): string[] | undefined {
 		const origins = requested ?? this.options.upload.allowedOrigins
-		return origins.length ? origins : undefined
+		return origins.length > 0 ? origins : undefined
 	}
 
 	async createDirectUpload(input: UploadInput): Promise<DirectUpload> {
@@ -315,12 +315,12 @@ export class CloudflareStreamProvider implements VideoProvider {
 				uploadLength: input.size,
 				watermarkUID,
 			})
-			// tus metadata carries only the name; other meta is set on the (still empty) video right away.
+			// Tus metadata carries only the name; other meta is set on the (still empty) video right away.
 			const meta = { ...input.meta, name: input.title }
 			if (hasCustomMeta(meta)) {
-				await this.client.updateVideo(tus.uid, { meta }).catch(async (err: unknown) => {
+				await this.client.updateVideo(tus.uid, { meta }).catch(async (error: unknown) => {
 					await this.client.deleteVideo(tus.uid).catch(() => undefined)
-					throw err
+					throw error
 				})
 			}
 			return {
@@ -389,11 +389,11 @@ export class CloudflareStreamProvider implements VideoProvider {
 	async getAsset(ref: ProviderRef): Promise<NeutralAsset | null> {
 		try {
 			return this.asset(await this.client.getVideo(requireAssetId(ref)))
-		} catch (err) {
-			if (err instanceof CloudflareStreamError && err.isNotFound) {
+		} catch (error) {
+			if (error instanceof CloudflareStreamError && error.isNotFound) {
 				return null
 			}
-			throw err
+			throw error
 		}
 	}
 
@@ -442,7 +442,7 @@ export class CloudflareStreamProvider implements VideoProvider {
 		if (patch.title !== undefined || patch.meta !== undefined) {
 			settings.meta = { ...patch.meta, name: patch.title }
 		}
-		if (!Object.keys(settings).length) {
+		if (Object.keys(settings).length === 0) {
 			return null
 		}
 		return this.asset(await this.client.updateVideo(uid, settings))

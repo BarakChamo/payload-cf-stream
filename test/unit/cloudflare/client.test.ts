@@ -9,7 +9,12 @@ import {
 } from '../../../src/providers/cloudflare/client.js'
 import { decodeTusMetadata } from '../../../src/providers/cloudflare/tus.js'
 
-type Call = { body?: BodyInit | null; headers: Record<string, string>; method: string; url: string }
+interface Call {
+	body?: BodyInit | null
+	headers: Record<string, string>
+	method: string
+	url: string
+}
 
 const ok = (result: unknown, init: ResponseInit = {}) =>
 	new Response(JSON.stringify({ errors: [], messages: [], result, success: true }), {
@@ -40,7 +45,7 @@ const setup = (...responses: (Response | ((call: Call) => Response))[]) => {
 	const client = new StreamClient({
 		accountId: 'acc',
 		apiToken: 'tok',
-		fetch: fetchMock as unknown as typeof fetch,
+		fetch: fetchMock,
 		retryBaseDelayMs: 1,
 	})
 	return { calls, client, fetchMock }
@@ -94,7 +99,7 @@ describe('StreamClient', () => {
 			maxDurationSeconds: 600,
 			name: 'clip.mp4',
 			requireSignedURLs: true,
-			uploadLength: 12345,
+			uploadLength: 12_345,
 		})
 		expect(result).toEqual({
 			location: 'https://upload.videodelivery.net/tus/u2?tusv2=true',
@@ -121,15 +126,15 @@ describe('StreamClient', () => {
 	})
 
 	it('unwraps API errors into CloudflareStreamError', async () => {
-		const { client } = setup(fail(403, [{ code: 10002, message: 'Authorization Failure' }]))
-		const err = await client.getVideo('x').catch((e: unknown) => e)
+		const { client } = setup(fail(403, [{ code: 10_002, message: 'Authorization Failure' }]))
+		const err = await client.getVideo('x').catch((error: unknown) => error)
 		expect(err).toBeInstanceOf(CloudflareStreamError)
-		expect(err).toMatchObject({ errors: [{ code: 10002 }], status: 403 })
+		expect(err).toMatchObject({ errors: [{ code: 10_002 }], status: 403 })
 		expect((err as Error).message).toMatch(/10002: Authorization Failure/)
 	})
 
 	it('treats success:false with HTTP 200 as an error', async () => {
-		const { client } = setup(fail(200, [{ code: 10011, message: 'Storage capacity exceeded' }]))
+		const { client } = setup(fail(200, [{ code: 10_011, message: 'Storage capacity exceeded' }]))
 		await expect(client.createDirectUpload({ maxDurationSeconds: 1 })).rejects.toThrow(/10011/)
 	})
 
@@ -163,8 +168,8 @@ describe('StreamClient', () => {
 	it('deleteVideo returns false for missing videos and rethrows other errors', async () => {
 		const { client } = setup(
 			new Response(null, { status: 200 }),
-			fail(404, [{ code: 10003, message: 'Not Found' }]),
-			fail(403, [{ code: 10002, message: 'nope' }]),
+			fail(404, [{ code: 10_003, message: 'Not Found' }]),
+			fail(403, [{ code: 10_002, message: 'nope' }]),
 		)
 		await expect(client.deleteVideo('a')).resolves.toBe(true)
 		await expect(client.deleteVideo('b')).resolves.toBe(false)
@@ -271,7 +276,7 @@ describe('StreamClient', () => {
 	it('deletes the pending video when the file upload is rejected or fails', async () => {
 		const rejected = setup(
 			ok({ uid: 'f', uploadURL: 'https://upload/f' }),
-			fail(413, [{ code: 10005, message: 'Duration exceeds maxDurationSeconds' }]),
+			fail(413, [{ code: 10_005, message: 'Duration exceeds maxDurationSeconds' }]),
 			ok(null),
 		)
 		await expect(rejected.client.uploadFile(new Uint8Array([1]))).rejects.toMatchObject({
@@ -288,7 +293,7 @@ describe('StreamClient', () => {
 			throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
 		}
 		const broken = setup(ok({ uid: 'f', uploadURL: 'https://upload/f' }), networkError, ok(null))
-		const err = await broken.client.uploadFile(new Uint8Array([1])).catch((e: unknown) => e)
+		const err = await broken.client.uploadFile(new Uint8Array([1])).catch((error: unknown) => error)
 		expect(err).toBeInstanceOf(CloudflareStreamError)
 		expect(err).toMatchObject({ message: expect.stringContaining('ECONNRESET'), status: 0 })
 		// Not retried; the pending video is removed.
@@ -298,7 +303,7 @@ describe('StreamClient', () => {
 	it('retries 5xx for idempotent requests only (a POST may already have created the video)', async () => {
 		const fail = () => new Response('oops', { status: 502 })
 		const get = setup(fail, ok({ uid: 'v' }))
-		expect(await get.client.getVideo('v')).toMatchObject({ uid: 'v' })
+		await expect(get.client.getVideo('v')).resolves.toMatchObject({ uid: 'v' })
 		expect(get.fetchMock).toHaveBeenCalledTimes(2)
 		const post = setup(fail, ok({ uid: 'v' }))
 		await expect(post.client.uploadFromUrl({ input: 'https://x/a.mp4' })).rejects.toThrow()
@@ -310,21 +315,21 @@ describe('StreamClient', () => {
 			throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
 		}
 		const { client, fetchMock } = setup(networkError, ok({ uid: 'v' }))
-		expect(await client.getVideo('v')).toMatchObject({ uid: 'v' })
+		await expect(client.getVideo('v')).resolves.toMatchObject({ uid: 'v' })
 		expect(fetchMock).toHaveBeenCalledTimes(2)
 
 		// POST is never retried (it could create a duplicate), and the error names the cause.
 		const post = setup(networkError)
 		const err = await post.client
 			.uploadFromUrl({ url: 'https://example.com/a.mp4' })
-			.catch((e: unknown) => e)
+			.catch((error: unknown) => error)
 		expect(err).toBeInstanceOf(CloudflareStreamError)
 		expect(err).toMatchObject({ message: expect.stringContaining('ECONNRESET'), status: 0 })
 		expect(post.fetchMock).toHaveBeenCalledTimes(1)
 	})
 
 	it('surfaces tus chunk failures as CloudflareStreamError', async () => {
-		const { client } = setup(fail(413, [{ code: 10011, message: 'Chunk too large' }]))
+		const { client } = setup(fail(413, [{ code: 10_011, message: 'Chunk too large' }]))
 		await expect(
 			client.tusPatchAll('https://tus/u', new Blob([new Uint8Array(10)])),
 		).rejects.toMatchObject({
@@ -423,10 +428,10 @@ describe('StreamClient', () => {
 			ok(null),
 			ok({ token: 't' }),
 		)
-		expect(await client.createSigningKey()).toMatchObject({ id: 'k' })
-		expect(await client.listSigningKeys()).toHaveLength(1)
+		await expect(client.createSigningKey()).resolves.toMatchObject({ id: 'k' })
+		await expect(client.listSigningKeys()).resolves.toHaveLength(1)
 		await client.deleteSigningKey('k')
-		expect(await client.createToken('v', { exp: 1 })).toBe('t')
+		await expect(client.createToken('v', { exp: 1 })).resolves.toBe('t')
 		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
 			`POST ${BASE}/keys`,
 			`GET ${BASE}/keys`,
@@ -446,7 +451,7 @@ describe('StreamClient', () => {
 		await client.listCaptions('v')
 		await client.uploadCaption('v', 'en', 'WEBVTT\n')
 		await client.generateCaption('v', 'fr')
-		expect(await client.getCaptionVtt('v', 'en')).toBe('WEBVTT\n')
+		await expect(client.getCaptionVtt('v', 'en')).resolves.toBe('WEBVTT\n')
 		await client.deleteCaption('v', 'en')
 		expect(calls[1]!.method).toBe('PUT')
 		expect(calls[1]!.body).toBeInstanceOf(FormData)
@@ -468,12 +473,12 @@ describe('StreamClient', () => {
 			ok('ok'),
 			ok({}),
 		)
-		expect(await client.listAudioTracks('v')).toEqual([track])
+		await expect(client.listAudioTracks('v')).resolves.toEqual([track])
 		await client.copyAudioTrack('v', { label: 'Dub', url: 'https://x/a.m4a' })
 		await client.updateAudioTrack('v', 'a1', { default: true })
 		await client.deleteAudioTrack('v', 'a1')
 		// A video without tracks may answer without the `audio` key.
-		expect(await client.listAudioTracks('v')).toEqual([])
+		await expect(client.listAudioTracks('v')).resolves.toEqual([])
 		expect(calls.map((c) => `${c.method} ${c.url.replace(BASE, '')}`)).toEqual([
 			'GET /v/audio',
 			'POST /v/audio/copy',
@@ -507,14 +512,14 @@ describe('StreamClient', () => {
 	it('manages webhooks (null when none configured)', async () => {
 		const { client } = setup(
 			ok({ notificationUrl: 'https://x', secret: 's' }),
-			fail(404, [{ code: 10003, message: 'Not Found' }]),
+			fail(404, [{ code: 10_003, message: 'Not Found' }]),
 			ok(null),
 			ok({ totalStorageMinutes: 0, totalStorageMinutesLimit: 1000, videoCount: 0 }),
 		)
-		expect(await client.setWebhook('https://x')).toMatchObject({ secret: 's' })
-		expect(await client.getWebhook()).toBeNull()
+		await expect(client.setWebhook('https://x')).resolves.toMatchObject({ secret: 's' })
+		await expect(client.getWebhook()).resolves.toBeNull()
 		await client.deleteWebhook()
-		expect(await client.storageUsage()).toMatchObject({ totalStorageMinutesLimit: 1000 })
+		await expect(client.storageUsage()).resolves.toMatchObject({ totalStorageMinutesLimit: 1000 })
 	})
 })
 
@@ -522,8 +527,8 @@ describe('error details', () => {
 	it('includes Cloudflare `messages` details in error text', async () => {
 		const res = new Response(
 			JSON.stringify({
-				errors: [{ code: 10005, message: 'Bad Request' }],
-				messages: [{ code: 10005, message: 'could not determine the size of the file' }],
+				errors: [{ code: 10_005, message: 'Bad Request' }],
+				messages: [{ code: 10_005, message: 'could not determine the size of the file' }],
 				result: null,
 				success: false,
 			}),
@@ -532,7 +537,7 @@ describe('error details', () => {
 		const client = new StreamClient({
 			accountId: 'a',
 			apiToken: 't',
-			fetch: (async () => res) as never,
+			fetch: async () => res,
 		})
 		await expect(client.uploadFromUrl({ url: 'https://x' })).rejects.toThrow(
 			/Bad Request; could not determine the size/,

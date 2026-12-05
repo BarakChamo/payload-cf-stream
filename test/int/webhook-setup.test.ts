@@ -11,8 +11,8 @@ import {
 	SERVER_URL,
 	setupTestPayload,
 	SLUG,
-	type TestContext,
 } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const SECRET = 'whsec-setup'
 let ctx: TestContext
@@ -20,6 +20,7 @@ let ctx: TestContext
 beforeAll(async () => {
 	ctx = await setupTestPayload({ providerOptions: (fake) => fake.webhookOptions(SECRET) })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -67,7 +68,7 @@ describe.skipIf(!CAPABILITIES.webhooks)('webhook setup and health', () => {
 		).toBe(401)
 		const entry = await ours()
 		expect(entry.lastRejection).toMatchObject({ status: 401 })
-		expect(entry.lastRejection!.at >= entry.lastDelivery!.at).toBe(true)
+		expect(Date.parse(entry.lastRejection!.at)).toBeGreaterThanOrEqual(Date.parse(entry.lastDelivery!.at))
 		const logged = warn.mock.calls.map((c) => String(c[0])).find((m) => m.includes('rejected'))
 		expect(logged).toContain(`Check that ${entry.setup!.secret} is ${entry.setup!.secretLocation}.`)
 		warn.mockRestore()

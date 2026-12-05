@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { getVideo } from '../../src/index.js'
-import { getDoc, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { getDoc, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 import { StubProvider } from '../helpers/stubProvider.js'
 
 const STUB_SECRET = 'stub-secret'
@@ -17,6 +18,7 @@ beforeAll(async () => {
 	stub = new StubProvider({ webhookSecret: STUB_SECRET })
 	ctx = await setupTestPayload({ extraProviders: [stub] })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -44,7 +46,7 @@ describe('several providers', () => {
 		const onStub = await uploadTo('stub')
 		expect(onStub).toMatchObject({ provider: 'stub', upload: { protocol: 'put-chunked' } })
 		expect(onStub.assetId).toBeUndefined()
-		expect(await getDoc(ctx, onStub.id)).toMatchObject({
+		await expect(getDoc(ctx, onStub.id)).resolves.toMatchObject({
 			assetId: null,
 			provider: 'stub',
 			status: 'waiting',
@@ -56,13 +58,16 @@ describe('several providers', () => {
 		const onStub = await uploadTo('stub')
 		const uploadId = onStub.upload.ref.uploadId!
 		// Nothing uploaded yet: the document stays waiting.
-		expect(await getVideo(ctx.payload).syncPending()).toMatchObject({ failed: 0, missing: 0 })
+		await expect(getVideo(ctx.payload).syncPending()).resolves.toMatchObject({
+			failed: 0,
+			missing: 0,
+		})
 		expect((await getDoc(ctx, onStub.id)).status).toBe('waiting')
 
 		const assetId = stub.completeUpload(uploadId)
 		stub.setStatus(assetId, 'ready')
 		await getVideo(ctx.payload).syncPending()
-		expect(await getDoc(ctx, onStub.id)).toMatchObject({
+		await expect(getDoc(ctx, onStub.id)).resolves.toMatchObject({
 			assetId,
 			provider: 'stub',
 			readyToStream: true,
@@ -87,7 +92,7 @@ describe('several providers', () => {
 		stub.uploads.delete(onStub.upload.ref.uploadId!)
 		const result = await getVideo(ctx.payload).syncPending()
 		expect(result.missing).toBeGreaterThanOrEqual(1)
-		expect(await getDoc(ctx, onStub.id)).toMatchObject({
+		await expect(getDoc(ctx, onStub.id)).resolves.toMatchObject({
 			error: { code: 'notFound' },
 			status: 'error',
 		})
@@ -108,7 +113,7 @@ describe('several providers', () => {
 		] as [string, string, object?][]) {
 			const res = await ctx.api(method, path, { as: 'editor', body })
 			expect(res.status, `${method} ${path}`).toBe(501)
-			expect(await errorMessage(res)).toMatch(/"Stub \(stub\)" provider does not support/)
+			await expect(errorMessage(res)).resolves.toMatch(/"Stub \(stub\)" provider does not support/)
 		}
 		await expect(getVideo(ctx.payload).adoptExisting({ provider: 'stub' })).rejects.toThrow(
 			/does not support listing/,
@@ -138,7 +143,7 @@ describe('several providers', () => {
 			body: { id: onStub.id, provider: ctx.providerId, size: 10 },
 		})
 		expect(res.status).toBe(400)
-		expect(await errorMessage(res)).toMatch(/same provider/)
+		await expect(errorMessage(res)).resolves.toMatch(/same provider/)
 	})
 
 	it('routes webhooks to the provider named in the path', async () => {
@@ -147,7 +152,7 @@ describe('several providers', () => {
 		const assetId = stub.completeUpload(uploadId)
 		stub.setStatus(assetId, 'ready')
 		const body = JSON.stringify({ assetId, eventId: 'evt-1', uploadId })
-		const post = (provider: string, secret = STUB_SECRET) =>
+		const post = async (provider: string, secret = STUB_SECRET) =>
 			ctx.api('POST', `/${SLUG}/webhook/${provider}`, {
 				body,
 				headers: { 'content-type': 'application/json', 'x-stub-signature': secret },
@@ -156,13 +161,13 @@ describe('several providers', () => {
 		// The stub's notification, sent to the stub: verified, matched by upload id, and the asset fetched.
 		const res = await post('stub')
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ matched: true, ok: true })
-		expect(await getDoc(ctx, onStub.id)).toMatchObject({ assetId, status: 'ready' })
+		await expect(res.json()).resolves.toEqual({ matched: true, ok: true })
+		await expect(getDoc(ctx, onStub.id)).resolves.toMatchObject({ assetId, status: 'ready' })
 
 		// A duplicate delivery is acknowledged without being applied again.
 		const fetches = stub.calls.filter((c) => c === 'getAsset').length
-		expect(await (await post('stub')).json()).toEqual({ matched: false, ok: true })
-		expect(stub.calls.filter((c) => c === 'getAsset').length).toBe(fetches)
+		await expect((await post('stub')).json()).resolves.toEqual({ matched: false, ok: true })
+		expect(stub.calls.filter((c) => c === 'getAsset')).toHaveLength(fetches)
 
 		expect((await post('stub', 'wrong')).status).toBe(401)
 		// The test provider has no webhook secret configured, so its route is off.
@@ -176,7 +181,7 @@ describe('several providers', () => {
 		const assetId = stub.completeUpload(uploadId)
 		stub.setStatus(assetId, 'ready')
 		const body = JSON.stringify({ assetId, eventId: 'evt-retry', uploadId })
-		const post = () =>
+		const post = async () =>
 			ctx.api('POST', `/${SLUG}/webhook/stub`, {
 				body,
 				headers: { 'content-type': 'application/json', 'x-stub-signature': STUB_SECRET },
@@ -184,8 +189,8 @@ describe('several providers', () => {
 		stub.failNextGetAsset = true
 		expect((await post()).status).toBeGreaterThanOrEqual(500)
 		// The provider retries the same event: it must not be dropped as a duplicate.
-		expect(await (await post()).json()).toEqual({ matched: true, ok: true })
-		expect(await getDoc(ctx, onStub.id)).toMatchObject({ assetId, status: 'ready' })
+		await expect((await post()).json()).resolves.toEqual({ matched: true, ok: true })
+		await expect(getDoc(ctx, onStub.id)).resolves.toMatchObject({ assetId, status: 'ready' })
 	})
 
 	it('marks a video whose asset was deleted at the provider', async () => {
@@ -193,15 +198,15 @@ describe('several providers', () => {
 		const uploadId = onStub.upload.ref.uploadId!
 		const assetId = stub.completeUpload(uploadId)
 		stub.setStatus(assetId, 'ready')
-		const post = (eventId: string) =>
+		const post = async (eventId: string) =>
 			ctx.api('POST', `/${SLUG}/webhook/stub`, {
 				body: JSON.stringify({ assetId, eventId, uploadId }),
 				headers: { 'content-type': 'application/json', 'x-stub-signature': STUB_SECRET },
 			})
 		await post('evt-ready')
 		stub.assets.delete(assetId)
-		expect(await (await post('evt-deleted')).json()).toEqual({ matched: true, ok: true })
-		expect(await getDoc(ctx, onStub.id)).toMatchObject({
+		await expect((await post('evt-deleted')).json()).resolves.toEqual({ matched: true, ok: true })
+		await expect(getDoc(ctx, onStub.id)).resolves.toMatchObject({
 			error: { code: 'notFound' },
 			readyToStream: false,
 			status: 'error',
@@ -211,7 +216,7 @@ describe('several providers', () => {
 	it('mounts endpoints contributed by providers, for editors unless they say otherwise', async () => {
 		const res = await ctx.api('GET', `/${SLUG}/providers/stub/ping`, { as: 'editor' })
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ pong: 'stub' })
+		await expect(res.json()).resolves.toEqual({ pong: 'stub' })
 		expect((await ctx.api('GET', `/${SLUG}/providers/stub/ping`)).status).toBe(401)
 		expect((await ctx.api('GET', `/${SLUG}/providers/stub/public-ping`)).status).toBe(200)
 		// Videos are readable by anyone in these tests; viewers can't update them.

@@ -15,7 +15,7 @@ import { formatDuration } from './format.js'
 import { Notice, PvsButton } from './ui.js'
 import { useT } from './useT.js'
 
-export type VideoStatsPanelProps = {
+export interface VideoStatsPanelProps {
 	api: PluginApi
 	collapsed?: boolean
 	defaultRange?: StatsRangeName
@@ -62,13 +62,13 @@ export const VideoStatsPanel: React.FC<VideoStatsPanelProps> = ({
 			setError(null)
 			try {
 				setStats(await api.stats(id, { range, refresh }))
-			} catch (err) {
-				const status = (err as { status?: number }).status
+			} catch (error_) {
+				const status = (error_ as { status?: number }).status
 				// Not allowed to read stats, or stats are off for this provider: no panel.
 				if (status === 401 || status === 403 || status === 404 || status === 501) {
 					setHidden(true)
 				} else {
-					setError((err as Error).message)
+					setError((error_ as Error).message)
 				}
 			} finally {
 				setLoading(false)
@@ -159,7 +159,13 @@ export const VideoStatsPanel: React.FC<VideoStatsPanelProps> = ({
 					</table>
 				</div>
 				{(stats.countries.length > COUNTRIES_SHOWN || allCountries) && (
-					<button className="pvs-link" onClick={() => setAllCountries(!allCountries)} type="button">
+					<button
+						className="pvs-link"
+						onClick={() => {
+							setAllCountries(!allCountries)
+						}}
+						type="button"
+					>
 						{allCountries
 							? t('payload-video-streaming:statsTopCountries', { count: COUNTRIES_SHOWN })
 							: t('payload-video-streaming:statsAllCountries', { count: stats.countries.length })}
@@ -170,7 +176,7 @@ export const VideoStatsPanel: React.FC<VideoStatsPanelProps> = ({
 		daily: (
 			<section className="pvs-section" key="daily">
 				<h5 className="pvs-table-title">{t('payload-video-streaming:statsDaily')}</h5>
-				{days.length ? (
+				{days.length > 0 ? (
 					<div className="pvs-table">
 						<table data-testid="video-stats-daily">
 							<thead>
@@ -196,7 +202,13 @@ export const VideoStatsPanel: React.FC<VideoStatsPanelProps> = ({
 						</table>
 					</div>
 				) : null}
-				<button className="pvs-link" onClick={() => setAllDays(!allDays)} type="button">
+				<button
+					className="pvs-link"
+					onClick={() => {
+						setAllDays(!allDays)
+					}}
+					type="button"
+				>
 					{allDays
 						? t('payload-video-streaming:statsActiveDays')
 						: t('payload-video-streaming:statsAllDays')}
@@ -269,7 +281,9 @@ export const VideoStatsPanel: React.FC<VideoStatsPanelProps> = ({
 		<details
 			className="pvs-disclosure pvs-section"
 			data-testid="video-stats"
-			onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+			onToggle={(e) => {
+				setOpen((e.currentTarget as HTMLDetailsElement).open)
+			}}
 			open={open}
 		>
 			<summary className="pvs-subtitle">{t('payload-video-streaming:statsTitle')}</summary>
@@ -285,7 +299,9 @@ export const VideoStatsPanel: React.FC<VideoStatsPanelProps> = ({
 								aria-selected={r === range}
 								className="pvs-tab"
 								key={r}
-								onClick={() => setRange(r)}
+								onClick={() => {
+									setRange(r)
+								}}
 								role="tab"
 								type="button"
 							>

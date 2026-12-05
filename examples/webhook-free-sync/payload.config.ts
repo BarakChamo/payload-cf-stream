@@ -18,10 +18,10 @@ export default buildConfig({
 		videoPlugin(
 			videoOptionsFromEnv({
 				syncPendingTask: {
-					batchSize: 100, // documents refreshed per run
-					cron: '*/2 * * * *', // every 2 minutes (or set VIDEO_SYNC_CRON)
-					// queue: 'videos',     // default
-					// autoRun: false,      // if you already run Payload jobs elsewhere
+					batchSize: 100, // Documents refreshed per run
+					cron: '*/2 * * * *', // Every 2 minutes (or set VIDEO_SYNC_CRON)
+					// Queue: 'videos',     // default
+					// AutoRun: false,      // if you already run Payload jobs elsewhere
 				},
 			}),
 		),

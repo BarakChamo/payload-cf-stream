@@ -7,7 +7,7 @@ import { videoAspectRatio, videoIframeSrc } from './source.js'
  * @description Props every player component receives: pass any component with this shape as
  * `player`.
  */
-export type VideoPlayerProps = {
+export interface VideoPlayerProps {
 	className?: string
 	options: VideoPlayerOptions
 	source: VideoSource

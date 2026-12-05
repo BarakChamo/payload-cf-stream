@@ -5,7 +5,8 @@
  * Vidstack, Shaka and dash.js.
  */
 import config from '@payload-config'
-import { type JSXConvertersFunction, RichText } from '@payloadcms/richtext-lexical/react'
+import { RichText } from '@payloadcms/richtext-lexical/react'
+import type { JSXConvertersFunction } from '@payloadcms/richtext-lexical/react'
 import { notFound } from 'next/navigation.js'
 import { getPayload } from 'payload'
 import { videoJSXConverters, Video, VideoBlock } from 'payload-video-streaming/react'
@@ -17,7 +18,7 @@ const converters: JSXConvertersFunction = ({ defaultConverters }) => ({
 	blocks: { ...defaultConverters.blocks, ...videoJSXConverters({ player: HlsJsPlayer }).blocks },
 })
 
-type Page = {
+interface Page {
 	content?: Parameters<typeof RichText>[0]['data']
 	heroVideo?: unknown
 	layout?: ({ blockType: string; id?: string } & Record<string, unknown>)[]

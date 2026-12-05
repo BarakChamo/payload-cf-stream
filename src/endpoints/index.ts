@@ -35,26 +35,26 @@ const handle =
 	async (req) => {
 		try {
 			return await fn(req)
-		} catch (err) {
-			if (err instanceof HttpError) {
-				return errorResponse(err.status, err.message)
+		} catch (error) {
+			if (error instanceof HttpError) {
+				return errorResponse(error.status, error.message)
 			}
-			if (isProviderError(err)) {
-				req.payload.logger.error({ err, msg: `[${PKG}] ${err.provider} API error` })
-				const status = err.status === 404 ? 404 : err.status === 429 ? 429 : 502
-				return errorResponse(status, err.message, {
-					provider: err.provider,
-					providerErrors: err.details,
+			if (isProviderError(error)) {
+				req.payload.logger.error({ error, msg: `[${PKG}] ${error.provider} API error` })
+				const status = error.status === 404 ? 404 : error.status === 429 ? 429 : 502
+				return errorResponse(status, error.message, {
+					provider: error.provider,
+					providerErrors: error.details,
 				})
 			}
-			if (err instanceof SyntaxError) {
+			if (error instanceof SyntaxError) {
 				return errorResponse(400, 'Invalid JSON body')
 			}
-			const status = (err as { status?: number }).status
+			const status = (error as { status?: number }).status
 			if (typeof status === 'number' && status >= 400 && status < 600) {
-				return errorResponse(status, (err as Error).message)
+				return errorResponse(status, (error as Error).message)
 			}
-			req.payload.logger.error({ err, msg: `[${PKG}] endpoint error` })
+			req.payload.logger.error({ error, msg: `[${PKG}] endpoint error` })
 			return errorResponse(500, 'Something went wrong')
 		}
 	}

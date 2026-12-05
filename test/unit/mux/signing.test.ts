@@ -29,7 +29,7 @@ describe('signMuxToken', () => {
 			const token = signMuxToken({
 				expiresIn: 600,
 				keyId: 'kid1',
-				now: 1_000,
+				now: 1000,
 				playbackId: 'pb1',
 				privateKey: asMuxReturnsIt,
 				type,
@@ -37,7 +37,7 @@ describe('signMuxToken', () => {
 			expect(verifies(token)).toBe(true)
 			const { header, payload } = decodeMuxToken(token)
 			expect(header).toEqual({ alg: 'RS256', kid: 'kid1', typ: 'JWT' })
-			expect(payload).toEqual({ aud, exp: 1_600, kid: 'kid1', sub: 'pb1' })
+			expect(payload).toEqual({ aud, exp: 1600, kid: 'kid1', sub: 'pb1' })
 		}
 		expect(MUX_AUDIENCES).toEqual({ gif: 'g', storyboard: 's', thumbnail: 't', video: 'v' })
 	})
@@ -70,19 +70,22 @@ describe('signMuxToken', () => {
 		})
 	})
 
-	it('accepts PKCS#1 and PKCS#8 PEMs, base64 or raw, and literal \\n from env files', () => {
-		for (const key of [
-			asMuxReturnsIt,
-			pkcs1,
-			pkcs8,
-			Buffer.from(pkcs8).toString('base64'),
-			pkcs1.replace(/\n/g, '\\n'),
-		]) {
-			expect(
-				verifies(signMuxToken({ keyId: 'k', playbackId: 'p', privateKey: key, type: 'video' })),
-			).toBe(true)
-		}
-	})
+	it(
+		String.raw`accepts PKCS#1 and PKCS#8 PEMs, base64 or raw, and literal \n from env files`,
+		() => {
+			for (const key of [
+				asMuxReturnsIt,
+				pkcs1,
+				pkcs8,
+				Buffer.from(pkcs8).toString('base64'),
+				pkcs1.replaceAll('\n', String.raw`\n`),
+			]) {
+				expect(
+					verifies(signMuxToken({ keyId: 'k', playbackId: 'p', privateKey: key, type: 'video' })),
+				).toBe(true)
+			}
+		},
+	)
 
 	it('validates its input', () => {
 		const base = { keyId: 'k', playbackId: 'p', privateKey: pkcs1, type: 'video' as const }

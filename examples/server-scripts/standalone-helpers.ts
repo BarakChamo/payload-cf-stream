@@ -19,7 +19,7 @@ import {
  * Deno…).
  */
 export const handleStreamWebhook = async (request: Request): Promise<Response> => {
-	const rawBody = await request.text() // verify the exact bytes Cloudflare signed
+	const rawBody = await request.text() // Verify the exact bytes Cloudflare signed
 	const result = verifyWebhookSignature({
 		header: request.headers.get(WEBHOOK_SIGNATURE_HEADER),
 		rawBody,

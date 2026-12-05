@@ -68,7 +68,7 @@ export const WebhookStatusPanel: React.FC<{ api: PluginApi }> = ({ api }) => {
 		api
 			.webhookStatus()
 			.then(({ providers }) => !cancelled && setStatuses(providers.filter((p) => p.supported)))
-			.catch(() => undefined) // no access, or an older server: show nothing
+			.catch(() => {}) // No access, or an older server: show nothing
 		return () => {
 			cancelled = true
 		}

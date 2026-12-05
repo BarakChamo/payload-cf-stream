@@ -5,14 +5,8 @@
 import type { Access } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import {
-	assetOf,
-	CAPABILITIES,
-	pendingId,
-	setupTestPayload,
-	SLUG,
-	type TestContext,
-} from '../helpers/payload.js'
+import { assetOf, CAPABILITIES, pendingId, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 let ctx: TestContext
 
 const ownOrAdmin: Access = ({ req }) => {
@@ -40,6 +34,7 @@ beforeAll(async () => {
 		},
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })

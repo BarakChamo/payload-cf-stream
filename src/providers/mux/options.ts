@@ -6,7 +6,7 @@ import { MUX_DELIVERY_BASE_URLS } from './urls.js'
 /** @description Default chunk size for browser uploads: 16 MiB (a multiple of Mux's 256 KiB). */
 export const MUX_DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024
 
-export type MuxVideoOptions = {
+export interface MuxVideoOptions {
 	/** @description Defaults to `https://api.mux.com`. Override for tests or proxies. */
 	apiBaseUrl?: string
 	/**
@@ -103,7 +103,7 @@ export type MuxVideoOptions = {
 	}
 }
 
-export type ResolvedMuxVideoOptions = {
+export interface ResolvedMuxVideoOptions {
 	apiBaseUrl?: string
 	data: { envKey?: string }
 	delivery: MuxDeliveryBaseUrls

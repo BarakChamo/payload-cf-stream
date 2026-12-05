@@ -19,6 +19,7 @@ beforeAll(async () => {
 		providerOptions: (fake) => fake.localSigningOptions(),
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -27,7 +28,7 @@ describe('library-wide signed playback', () => {
 	it('mirrors the library setting on documents when they sync', async () => {
 		const { doc } = await createVideoDoc(ctx, { signedPlayback: false })
 		const synced = (
-			(await (await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })).json()) as any
+			await (await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })).json()
 		).doc
 		expect(synced.signedPlayback).toBe(true)
 	})
@@ -40,7 +41,10 @@ describe('library-wide signed playback', () => {
 			body: { signedPlayback: false, title: 'Renamed' },
 		})
 		expect(res.status).toBe(200)
-		expect(await getDoc(ctx, doc.id)).toMatchObject({ signedPlayback: true, title: 'Renamed' })
+		await expect(getDoc(ctx, doc.id)).resolves.toMatchObject({
+			signedPlayback: true,
+			title: 'Renamed',
+		})
 		// Only the title went to Bunny; there is no per-video signing setting to push.
 		const writes = ctx.fake.requests.slice(before).filter((r) => r.method !== 'GET')
 		expect(writes).toEqual([
@@ -89,7 +93,7 @@ describe('library-wide signed playback', () => {
 			await ctx.api('GET', `/${SLUG}/${doc.id}/playback`, { as: 'viewer' })
 		).json()) as Record<string, any>
 		expect(body.urls.hls).toContain('&token_ignore_params=true&')
-		// hls.js with CMCD on, or a cache buster.
+		// Hls.js with CMCD on, or a cache buster.
 		expect((await fetch(`${body.urls.hls}?CMCD=sid%3D%22x%22`)).status).toBe(200)
 		expect((await fetch(`${new URL('seg0.m4s', body.urls.hls)}?CMCD=bl%3D1`)).status).toBe(200)
 		expect((await fetch(`${body.urls.thumbnail}&_=1`)).status).toBe(200)

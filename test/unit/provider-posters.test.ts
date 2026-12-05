@@ -22,6 +22,7 @@ describe('Cloudflare Stream posters', () => {
 	beforeAll(async () => {
 		fake = await new FakeCloudflareStream().start()
 	})
+
 	afterAll(async () => {
 		await fake?.stop()
 	})
@@ -81,6 +82,7 @@ describe('Mux posters', () => {
 	beforeAll(async () => {
 		fake = await new FakeMux().start()
 	})
+
 	afterAll(async () => {
 		await fake?.stop()
 	})
@@ -151,6 +153,7 @@ describe('Bunny Stream posters', () => {
 	beforeAll(async () => {
 		fake = await new FakeBunnyStream().start()
 	})
+
 	afterAll(async () => {
 		await fake?.stop()
 	})

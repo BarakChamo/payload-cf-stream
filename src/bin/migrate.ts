@@ -19,10 +19,10 @@ export const runMigrateCfStream = async (argv: string[]): Promise<number> => {
 		})
 		console.log(JSON.stringify(result, null, 2))
 		return 0
-	} catch (err) {
-		console.error((err as Error).message)
+	} catch (error) {
+		console.error((error as Error).message)
 		return 1
 	} finally {
-		await payload.destroy().catch(() => undefined)
+		await payload.destroy().catch(() => {})
 	}
 }

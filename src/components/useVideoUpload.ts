@@ -4,11 +4,8 @@ import { useCallback, useRef, useState } from 'react'
 
 import type { CreateUploadResult } from '../types.js'
 import type { PluginApi } from './api.js'
-import {
-	uploadVideoFile,
-	type VideoUploadController,
-	type VideoUploadOptions,
-} from './uploadFile.js'
+import { uploadVideoFile } from './uploadFile.js'
+import type { VideoUploadController, VideoUploadOptions } from './uploadFile.js'
 
 export type UploadState =
 	| { error: string; phase: 'error' }
@@ -36,18 +33,20 @@ export const useVideoUpload = (api: PluginApi) => {
 		async (file: File, options: VideoUploadOptions = {}): Promise<CreateUploadResult | null> => {
 			setState({ phase: 'preparing' })
 			const controller = uploadVideoFile(api, file, options, {
-				onCreated: (result) =>
-					setState({ loaded: 0, paused: false, phase: 'uploading', result, total: file.size }),
-				onProgress: (loaded, total) =>
-					setState((prev) => (prev.phase === 'uploading' ? { ...prev, loaded, total } : prev)),
+				onCreated: (result) => {
+					setState({ loaded: 0, paused: false, phase: 'uploading', result, total: file.size })
+				},
+				onProgress: (loaded, total) => {
+					setState((prev) => (prev.phase === 'uploading' ? { ...prev, loaded, total } : prev))
+				},
 			})
 			controllerRef.current = controller
 			try {
 				const result = await controller.done
 				setState({ phase: 'done', result })
 				return result
-			} catch (err) {
-				setState({ error: (err as Error).message || 'Upload failed', phase: 'error' })
+			} catch (error) {
+				setState({ error: (error as Error).message || 'Upload failed', phase: 'error' })
 				return null
 			} finally {
 				if (controllerRef.current === controller) {
@@ -73,7 +72,9 @@ export const useVideoUpload = (api: PluginApi) => {
 		setState({ error: 'Upload cancelled', phase: 'error' })
 	}, [])
 
-	const reset = useCallback(() => setState({ phase: 'idle' }), [])
+	const reset = useCallback(() => {
+		setState({ phase: 'idle' })
+	}, [])
 
 	return {
 		cancel,

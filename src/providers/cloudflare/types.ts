@@ -23,7 +23,7 @@ export const STREAM_VIDEO_STATES: readonly StreamVideoState[] = [
 	'live-inprogress',
 ] as const
 
-export type StreamVideoStatus = {
+export interface StreamVideoStatus {
 	errorReasonCode?: string
 	errorReasonText?: string
 	/** @description Webhook error payloads have been documented with these spellings too. */
@@ -33,7 +33,7 @@ export type StreamVideoStatus = {
 	state: StreamVideoState
 }
 
-export type StreamVideo = {
+export interface StreamVideo {
 	allowedOrigins?: string[]
 	created?: string
 	creator?: null | string
@@ -76,7 +76,7 @@ export type StreamWatermarkPosition = (typeof STREAM_WATERMARK_POSITIONS)[number
  * @description Settings of a watermark profile (`POST /stream/watermarks`). Profiles can't be
  * changed after creation.
  */
-export type StreamWatermarkSettings = {
+export interface StreamWatermarkSettings {
 	name?: string
 	/** @description 0 (transparent) to 1 (opaque). Default 1. */
 	opacity?: number
@@ -102,9 +102,12 @@ export type StreamWatermark = {
 	width?: number
 } & StreamWatermarkSettings
 
-export type StreamApiMessage = { code: number; message: string }
+export interface StreamApiMessage {
+	code: number
+	message: string
+}
 
-export type StreamApiEnvelope<T> = {
+export interface StreamApiEnvelope<T> {
 	errors: StreamApiMessage[]
 	messages?: StreamApiMessage[]
 	range?: number
@@ -114,7 +117,7 @@ export type StreamApiEnvelope<T> = {
 }
 
 /** @description Fields accepted when creating uploads or updating videos. */
-export type StreamVideoSettings = {
+export interface StreamVideoSettings {
 	allowedOrigins?: string[]
 	creator?: string
 	maxDurationSeconds?: number
@@ -131,7 +134,7 @@ export type DirectUploadRequest = {
 	watermark?: { uid: string }
 } & Omit<StreamVideoSettings, 'maxDurationSeconds'>
 
-export type DirectUploadResult = {
+export interface DirectUploadResult {
 	scheduledDeletion?: null | string
 	uid: string
 	uploadURL: string
@@ -153,7 +156,7 @@ export type TusUploadRequest = {
 	| 'thumbnailTimestampPct'
 >
 
-export type TusUploadResult = {
+export interface TusUploadResult {
 	/** @description One-time tus upload URL the browser PATCHes chunks to. */
 	location: string
 	uid: string
@@ -177,7 +180,7 @@ export type CopyFromUrlRequest = (
 	watermark?: { uid: string }
 } & StreamVideoSettings
 
-export type ListVideosQuery = {
+export interface ListVideosQuery {
 	after?: string
 	asc?: boolean
 	before?: string
@@ -187,7 +190,7 @@ export type ListVideosQuery = {
 	status?: StreamVideoState
 }
 
-export type StreamSigningKey = {
+export interface StreamSigningKey {
 	created?: string
 	id: string
 	/** @description Base64-encoded JWK (only returned on creation) */
@@ -196,14 +199,14 @@ export type StreamSigningKey = {
 	pem?: string
 }
 
-export type StreamAccessRule = {
+export interface StreamAccessRule {
 	action: 'allow' | 'block'
 	country?: string[]
 	ip?: string[]
 	type: 'any' | 'ip.geoip.country' | 'ip.src'
 }
 
-export type CreateTokenRequest = {
+export interface CreateTokenRequest {
 	accessRules?: StreamAccessRule[]
 	downloadable?: boolean
 	/** @description Unix seconds. */
@@ -212,7 +215,7 @@ export type CreateTokenRequest = {
 	nbf?: number
 }
 
-export type StreamCaption = {
+export interface StreamCaption {
 	generated?: boolean
 	label?: string
 	language: string
@@ -223,33 +226,33 @@ export type StreamCaption = {
  * @description An additional audio track (`/stream/{id}/audio`). The video's own audio is not
  * listed.
  */
-export type StreamAudioTrack = {
+export interface StreamAudioTrack {
 	default?: boolean
 	label: string
 	status?: 'error' | 'queued' | 'ready'
 	uid: string
 }
 
-export type StreamDownloadStatus = {
+export interface StreamDownloadStatus {
 	percentComplete?: number
 	status: 'error' | 'inprogress' | 'ready'
 	url?: string
 }
 
-export type StreamDownloads = {
+export interface StreamDownloads {
 	audio?: StreamDownloadStatus
 	default?: StreamDownloadStatus
 }
 
 export type StreamDownloadType = 'audio' | 'default'
 
-export type StreamWebhook = {
+export interface StreamWebhook {
 	modified?: string
 	notificationUrl: string
 	secret?: string
 }
 
-export type StreamStorageUsage = {
+export interface StreamStorageUsage {
 	creator?: string
 	totalStorageMinutes: number
 	totalStorageMinutesLimit: number

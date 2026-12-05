@@ -33,7 +33,7 @@ const cleanups: (() => Promise<void>)[] = []
 
 afterAll(async () => {
 	for (const cleanup of cleanups) {
-		await cleanup().catch(() => undefined)
+		await cleanup().catch(() => {})
 	}
 })
 
@@ -44,7 +44,7 @@ const importReady = async (provider: VideoProvider): Promise<NeutralAsset> => {
 		title: 'payload-video-streaming live: posters',
 		url: SAMPLE,
 	})
-	cleanups.push(() =>
+	cleanups.push(async () =>
 		provider.deleteAsset({ assetId: created.assetId, playbackId: created.playbackId }),
 	)
 	let asset = created
@@ -132,7 +132,7 @@ describe.skipIf(!byId('bunny'))('live Bunny Stream posters', () => {
 		}
 
 		// Bunny copies the chosen thumbnail to a new, uniquely named file (verified 2026-12-04), so CDN
-		// caches never serve a stale poster.
+		// Caches never serve a stale poster.
 		const chosen = (await bunny.updateAsset(
 			{ assetId: asset.assetId },
 			{ poster: { choice: 2 } },

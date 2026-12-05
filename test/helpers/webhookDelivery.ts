@@ -24,8 +24,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { DirectUpload } from '../../src/core/provider.js'
 import { bunnyOptionsFromEnv } from '../../src/providers/bunny/env.js'
-import { SLUG, type TestContext } from './payload.js'
-import { type Delivery, servePayload, type ServedPayload, waitForStatus } from './serve.js'
+import { SLUG } from './payload.js'
+import type { TestContext } from './payload.js'
+import { servePayload, waitForStatus } from './serve.js'
+import type { Delivery, ServedPayload } from './serve.js'
 
 const PUBLIC_URL = process.env.VIDEO_LIVE_WEBHOOK_PUBLIC_URL?.replace(/\/+$/, '')
 const PORT = Number(process.env.VIDEO_LIVE_WEBHOOK_PORT)
@@ -43,7 +45,11 @@ export const mux = {
 export const bunny = bunnyOptionsFromEnv()
 export const bunnySecret = process.env.BUNNY_STREAM_WEBHOOK_SECRET
 
-type UploadResult = { assetId?: string; id: number | string; upload: DirectUpload }
+interface UploadResult {
+	assetId?: string
+	id: number | string
+	upload: DirectUpload
+}
 
 /** @description Waits for the document to turn ready. Only webhooks can do that here. */
 const waitForWebhookReady = async (ctx: TestContext, id: number | string, timeoutMs = 480_000) => {
@@ -89,7 +95,7 @@ export const deliverySuite = (
 
 			afterAll(async () => {
 				if (doc) {
-					await cleanup(doc).catch(() => undefined)
+					await cleanup(doc).catch(() => {})
 				}
 				await server?.close()
 				await ctx?.cleanup()

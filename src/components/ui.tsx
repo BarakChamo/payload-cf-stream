@@ -12,7 +12,7 @@ import './styles.css'
 import { statusText, statusTone } from './format.js'
 import { useT } from './useT.js'
 
-type ButtonProps = {
+interface ButtonProps {
 	'aria-label'?: string
 	children: React.ReactNode
 	disabled?: boolean

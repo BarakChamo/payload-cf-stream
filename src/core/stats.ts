@@ -28,21 +28,21 @@ export type StatsCapability =
  * @description A query, resolved by the core: `to` is exclusive, and `from` is within the
  * provider's history.
  */
-export type StatsQuery = {
+export interface StatsQuery {
 	from: Date
 	granularity: StatsGranularity
 	to: Date
 }
 
 /** @description One bucket of a series. */
-export type StatsPoint = {
+export interface StatsPoint {
 	/** @description Start of the bucket (ISO 8601, UTC). */
 	t: string
 	views?: number
 	watchTimeSeconds?: number
 }
 
-export type VideoStats = {
+export interface VideoStats {
 	/** @description By country (ISO 3166-1 alpha-2), most watched first. */
 	countries?: { country: string; views?: number; watchTimeSeconds?: number }[]
 	/**
@@ -65,7 +65,7 @@ export type VideoStats = {
 }
 
 /** @description Implemented by providers with `capabilities.stats`. */
-export type ProviderStats = {
+export interface ProviderStats {
 	/** @description Library-wide stats. Present when `capabilities.stats.library`. */
 	library?(query: StatsQuery): Promise<VideoStats>
 	/** @description One video's stats. */
@@ -170,7 +170,7 @@ export const fillSeries = (
  * @description Options of `stats()` and `libraryStats()`: a named range (default `30d`) or explicit
  * dates.
  */
-export type StatsOptions = {
+export interface StatsOptions {
 	from?: Date | string
 	granularity?: StatsGranularity
 	range?: StatsRangeName

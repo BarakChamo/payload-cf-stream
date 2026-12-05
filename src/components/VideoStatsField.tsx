@@ -12,7 +12,7 @@ import type { StatsAdminSection, StatsRangeName } from '../core/stats.js'
 import { usePluginApi } from './usePluginApi.js'
 import { VideoStatsPanel } from './VideoStatsPanel.js'
 
-export type VideoStatsFieldClientProps = {
+export interface VideoStatsFieldClientProps {
 	collectionSlug: string
 	defaultProvider?: string
 	panel: { collapsed: boolean; defaultRange: StatsRangeName; sections: StatsAdminSection[] }

@@ -61,7 +61,7 @@ describe('resolveOptions', () => {
 
 	it.each([
 		[{ collection: { slug: 'bad slug!' } }, /slug/],
-		[{ playback: { expiresIn: 90000 } }, /expiresIn/],
+		[{ playback: { expiresIn: 90_000 } }, /expiresIn/],
 		[{ playback: { expiresIn: 0 } }, /expiresIn/],
 		[{ upload: { thumbnailTime: -1 } }, /thumbnailTime/],
 		[{ playback: { coverDuration: { factor: 0.5 } } }, /coverDuration/],
@@ -149,7 +149,7 @@ describe('videoPlugin jobs wiring', () => {
 			{ jobs: { autoRun: async () => [{ cron: '0 0 * * *', queue: 'nightly' }] } },
 		)
 		const autoRun = fnConfig.jobs!.autoRun as (p: unknown) => Promise<unknown[]>
-		expect(await autoRun({})).toEqual([
+		await expect(autoRun({})).resolves.toEqual([
 			{ cron: '0 0 * * *', queue: 'nightly' },
 			{ cron: '* * * * *', queue: 'videos' },
 		])
@@ -266,17 +266,23 @@ describe('member upload options', () => {
 			{ adminUserSlug: 'admins' },
 		)
 		expect(o.ownership).toMatchObject({ field: 'owner', relationTo: 'admins' })
-		expect(await o.ownership!.canAssign(req({ collection: 'admins', id: 1 }))).toBe(false)
+		await expect(
+			Promise.resolve(o.ownership!.canAssign(req({ collection: 'admins', id: 1 }))),
+		).resolves.toBe(false)
 		expect(o.moderation!.field).toBe('moderation')
-		expect(await o.moderation!.canModerate(req({ collection: 'admins', id: 1 }))).toBe(true)
-		expect(await o.moderation!.canModerate(req({ collection: 'members', id: 1 }))).toBe(false)
-		expect(await o.moderation!.canModerate(req(null))).toBe(false)
-		expect(await o.moderation!.defaultStatus({ canModerate: true, req: {} as never })).toBe(
-			'approved',
-		)
-		expect(await o.moderation!.defaultStatus({ canModerate: false, req: {} as never })).toBe(
-			'pending',
-		)
+		await expect(
+			Promise.resolve(o.moderation!.canModerate(req({ collection: 'admins', id: 1 }))),
+		).resolves.toBe(true)
+		await expect(
+			Promise.resolve(o.moderation!.canModerate(req({ collection: 'members', id: 1 }))),
+		).resolves.toBe(false)
+		await expect(Promise.resolve(o.moderation!.canModerate(req(null)))).resolves.toBe(false)
+		await expect(
+			Promise.resolve(o.moderation!.defaultStatus({ canModerate: true, req: {} as never })),
+		).resolves.toBe('approved')
+		await expect(
+			Promise.resolve(o.moderation!.defaultStatus({ canModerate: false, req: {} as never })),
+		).resolves.toBe('pending')
 	})
 
 	it('accepts custom fields and rules', () => {
@@ -342,7 +348,7 @@ describe('member upload options', () => {
 })
 
 describe('videoField', () => {
-	type FieldShape = {
+	interface FieldShape {
 		admin?: { components?: { Field?: unknown }; description?: string }
 		relationTo: string
 		type: string

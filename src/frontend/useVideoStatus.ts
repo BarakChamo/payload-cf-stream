@@ -6,7 +6,7 @@ import { createPluginApi } from '../components/api.js'
 import type { VideoStatus } from '../core/status.js'
 import type { VideoDoc } from '../types.js'
 
-export type UseVideoStatusOptions = {
+export interface UseVideoStatusOptions {
 	/** @description REST API base. Default `/api`. */
 	apiRoute?: string
 	/** @description Default `videos`. */
@@ -21,7 +21,7 @@ export type UseVideoStatusOptions = {
 	sync?: boolean
 }
 
-export type UseVideoStatusResult = {
+export interface UseVideoStatusResult {
 	doc: null | VideoDoc
 	/** @description The last request's error, e.g. when the video can't be read. Polling continues. */
 	error: null | string
@@ -57,11 +57,11 @@ export const useVideoStatus = (
 				if (doc.status === 'ready' || doc.status === 'error') {
 					return
 				}
-			} catch (err) {
+			} catch (error) {
 				if (stopped) {
 					return
 				}
-				setState((prev) => ({ ...prev, error: (err as Error).message }))
+				setState((prev) => ({ ...prev, error: (error as Error).message }))
 			}
 			timer.current = setTimeout(() => void poll(), intervalMs)
 		}

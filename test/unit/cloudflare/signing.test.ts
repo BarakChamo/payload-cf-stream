@@ -43,7 +43,11 @@ describe('signStreamToken', () => {
 	})
 
 	it('accepts PEMs with escaped newlines (from .env files)', () => {
-		const token = signStreamToken({ keyId: 'k2', pem: pem.replace(/\n/g, '\\n'), videoUID: 'v' })
+		const token = signStreamToken({
+			keyId: 'k2',
+			pem: pem.replaceAll('\n', String.raw`\n`),
+			videoUID: 'v',
+		})
 		expect(verifyJwt(token)).toBe(true)
 	})
 

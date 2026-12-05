@@ -52,20 +52,24 @@ export const muxUploadError = (
 	upload: Pick<MuxUpload, 'error' | 'status'>,
 ): null | { code: string; message: string } => {
 	switch (upload.status) {
-		case 'cancelled':
+		case 'cancelled': {
 			return { code: 'upload_cancelled', message: 'The upload was cancelled' }
-		case 'errored':
+		}
+		case 'errored': {
 			return {
 				code: upload.error?.type || 'upload_errored',
 				message: upload.error?.message || 'The upload failed',
 			}
-		case 'timed_out':
+		}
+		case 'timed_out': {
 			return {
 				code: 'upload_timed_out',
 				message: 'The upload URL expired before a file was received',
 			}
-		default:
+		}
+		default: {
 			return null
+		}
 	}
 }
 
@@ -118,7 +122,7 @@ export const muxAssetToNeutral = (asset: MuxAsset): NeutralAsset => {
 			status === 'error'
 				? {
 						code: asset.errors?.type ?? 'errored',
-						message: messages.length ? messages.join('; ') : 'Mux could not process the video',
+						message: messages.length > 0 ? messages.join('; ') : 'Mux could not process the video',
 					}
 				: { code: null, message: null },
 		height: positive(video?.max_height),

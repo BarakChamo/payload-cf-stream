@@ -8,7 +8,7 @@ import { payloadMajorVersion } from './utils/version.js'
 
 export { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS }
 
-export type VideoBlockArgs = {
+export interface VideoBlockArgs {
 	/** @description Slug of the videos collection if you changed it. */
 	collectionSlug?: string
 	/** @description Default values for the player settings editors see. */
@@ -138,7 +138,7 @@ export const videoBlock = ({
 		fields: adjustFields ? adjustFields(fields) : fields,
 		interfaceName,
 		labels,
-	} as Block
+	}
 }
 
 /**
@@ -154,7 +154,7 @@ export const videoBlock = ({
  */
 export const videoBlockReferences = (...slugs: string[]): { blocks: Block[] } =>
 	// Typed as `Block[]` so the result spreads into any blocks field, whether or not the slugs are in
-	// your generated types yet; Payload resolves the references at runtime.
+	// Your generated types yet; Payload resolves the references at runtime.
 	(payloadMajorVersion() === 3
 		? { blockReferences: slugs, blocks: [] }
 		: { blocks: slugs }) as unknown as { blocks: Block[] }

@@ -15,7 +15,7 @@ import path from 'node:path'
 import * as tus from 'tus-js-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { BunnyStreamClient } from '../../src/providers/bunny/client.js'
+import type { BunnyStreamClient } from '../../src/providers/bunny/client.js'
 import { bunnyOptionsFromEnv } from '../../src/providers/bunny/env.js'
 import type { BunnyStreamProvider } from '../../src/providers/bunny/provider.js'
 import { bunnyStream } from '../../src/providers/bunny/provider.js'
@@ -59,7 +59,7 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 
 	afterAll(async () => {
 		for (const guid of created) {
-			await client.deleteVideo(guid).catch(() => undefined)
+			await client.deleteVideo(guid).catch(() => {})
 		}
 	})
 
@@ -80,7 +80,9 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 				headers: upload.headers,
 				metadata: { filetype: 'video/mp4', ...upload.metadata },
 				onError: reject,
-				onSuccess: () => resolve(),
+				onSuccess: () => {
+					resolve()
+				},
 				retryDelays: [0, 1000, 3000],
 			}).start()
 		})
@@ -101,11 +103,11 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 			{ allowNetwork: true, expiresIn: 600, sign: true },
 		)
 		// Fetch like a page would: libraries with "Block direct URL file access" (verified on a real library)
-		// answer 403 to requests without a Referer, and browsers send one.
+		// Answer 403 to requests without a Referer, and browsers send one.
 		const page = { headers: { referer: 'https://example.com/watch' } }
 		const manifest = await fetch(result.urls!.hls, page)
 		expect(manifest.status).toBe(200)
-		expect(await manifest.text()).toContain('#EXTM3U')
+		await expect(manifest.text()).resolves.toContain('#EXTM3U')
 		expect((await fetch(result.urls!.thumbnail, page)).status).toBe(200)
 		expect((await fetch(result.urls!.iframe, page)).status).toBe(200)
 		// Without a Referer: 200, or 403 when the library blocks direct access. Anything else is a bug.
@@ -141,7 +143,7 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 		'enforces the CDN token: segments inherit the directory token, players may add parameters',
 		async () => {
 			const page = { headers: { referer: 'https://example.com/watch' } }
-			const sign = (p: BunnyStreamProvider, expiresIn = 600) =>
+			const sign = async (p: BunnyStreamProvider, expiresIn = 600) =>
 				p.playback(
 					{ assetId: readyId, signedPlayback: true },
 					{ allowNetwork: true, expiresIn, sign: true },
@@ -161,7 +163,7 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 				variant,
 			).toString()
 			expect((await fetch(segment, page)).status).toBe(200)
-			// token_ignore_params: parameters added by players (CMCD, cache busting) still pass.
+			// Token_ignore_params: parameters added by players (CMCD, cache busting) still pass.
 			expect((await fetch(`${segment}?CMCD=sid%3D%22x%22`, page)).status).toBe(200)
 			// Unsigned and expired URLs are refused.
 			const base = `https://${env!.cdnHostname}/${readyId}`
@@ -181,7 +183,7 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 
 	it('uploads and deletes a caption track', async () => {
 		// Bunny takes the caption file itself, so the public-URL context is never used.
-		const context = { publicUrl: () => Promise.reject(new Error('not used by Bunny')) }
+		const context = { publicUrl: async () => Promise.reject(new Error('not used by Bunny')) }
 		await provider.captions.upload!({ assetId: readyId }, 'en', VTT, context)
 		expect((await provider.captions.list({ assetId: readyId })).map((c) => c.language)).toContain(
 			'en',
@@ -214,13 +216,13 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 	})
 
 	it('lists the library (adoptExisting)', async () => {
-		const page = await provider.listAssets!({ creator: CREATOR })
+		const page = await provider.listAssets({ creator: CREATOR })
 		expect(page.assets.map((a) => a.assetId)).toContain(readyId)
 	})
 
 	it('deletes videos', async () => {
 		await provider.deleteAsset({ assetId: readyId })
 		created.delete(readyId)
-		expect(await provider.getAsset({ assetId: readyId })).toBeNull()
+		await expect(provider.getAsset({ assetId: readyId })).resolves.toBeNull()
 	})
 })

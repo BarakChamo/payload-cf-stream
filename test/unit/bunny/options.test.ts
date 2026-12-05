@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { VideoProvider } from '../../../src/core/provider.js'
 import { validateProvider } from '../../../src/core/registry.js'
 import { videoOptionsFromEnv } from '../../../src/env.js'
-import { IFRAME_PARAMS, videoIframeSrc, type VideoSource } from '../../../src/frontend/source.js'
+import { IFRAME_PARAMS, videoIframeSrc } from '../../../src/frontend/source.js'
+import type { VideoSource } from '../../../src/frontend/source.js'
 import { bunnyOptionsFromEnv } from '../../../src/providers/bunny/env.js'
 import { resolveBunnyOptions } from '../../../src/providers/bunny/options.js'
 import {
@@ -27,9 +28,9 @@ describe('bunnyStream options', () => {
 			playback: { iframe: { autoplay: false } },
 			upload: {
 				tusEndpoint: 'https://video.bunnycdn.com/tusupload',
-				tusSignatureTtlSeconds: 86400,
+				tusSignatureTtlSeconds: 86_400,
 			},
-			webhook: { toleranceSeconds: 21600 },
+			webhook: { toleranceSeconds: 21_600 },
 		})
 		expect(
 			resolveBunnyOptions({ ...base, cdnHostname: 'https://video.example.com/' }).cdnBaseUrl,
@@ -51,7 +52,9 @@ describe('bunnyStream options', () => {
 	it('declares capabilities that match what it implements', () => {
 		const provider = bunnyStream(base)
 		expect(provider).toBeInstanceOf(BunnyStreamProvider)
-		expect(() => validateProvider(provider)).not.toThrow()
+		expect(() => {
+			validateProvider(provider)
+		}).not.toThrow()
 		expect(provider.capabilities).toBe(BUNNY_CAPABILITIES)
 		expect(BUNNY_CAPABILITIES).toMatchObject({
 			dash: false,

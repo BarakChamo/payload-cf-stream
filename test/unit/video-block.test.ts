@@ -172,8 +172,8 @@ describe('collection.access option', () => {
 
 	it("keeps Payload's default read access (logged-in users), plus embedded videos", async () => {
 		const read = videos().access!.read!
-		expect(await read(args({ id: 1 }))).toBe(true)
-		expect(await read(args(null))).toBe(false)
+		await expect(read(args({ id: 1 }))).resolves.toBe(true)
+		await expect(read(args(null))).resolves.toBe(false)
 		const embedded = await read(
 			args(null, { 'payload-video-streaming:embedded:videos': new Set([7]) }),
 		)
@@ -184,7 +184,7 @@ describe('collection.access option', () => {
 		const read = () => ({ title: { equals: 'x' } })
 		const update = () => false
 		const collection = videos({ collection: { access: { read, update } } })
-		expect(await collection.access!.read!(args(null))).toEqual({ title: { equals: 'x' } })
+		await expect(collection.access!.read!(args(null))).resolves.toEqual({ title: { equals: 'x' } })
 		expect(collection.access?.update).toBe(update)
 		expect(
 			videos({ collection: { access: { read, update } }, playback: { embedded: false } }).access

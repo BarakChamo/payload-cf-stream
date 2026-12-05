@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createVideoDoc, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { createVideoDoc, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 describe('select', () => {
 	let ctx: TestContext
 	beforeAll(async () => {
 		ctx = await setupTestPayload()
 	})
+
 	afterAll(async () => {
 		await ctx?.cleanup()
 	})

@@ -9,7 +9,7 @@ import type { CleanupOrphansResult } from '../types.js'
 import { parseOrphansArgs } from './args.js'
 import { loadPayload } from './loadPayload.js'
 
-export type OrphansCliIO = {
+export interface OrphansCliIO {
 	error?: (line: string) => void
 	log?: (line: string) => void
 	/** @description A running Payload (tests); default: boot the app's config. */
@@ -44,7 +44,7 @@ export const formatOrphans = (result: CleanupOrphansResult): string[] => {
 			`Skipped ${result.recent} unreferenced video(s) newer than ${result.olderThanDays} day(s).`,
 		)
 	}
-	if (!result.orphans.length) {
+	if (result.orphans.length === 0) {
 		lines.push('No orphaned videos.')
 		return lines
 	}
@@ -56,7 +56,7 @@ export const formatOrphans = (result: CleanupOrphansResult): string[] => {
 	for (const o of result.orphans) {
 		const details = [
 			o.createdAt ? `created ${o.createdAt.slice(0, 10)}` : 'created ?',
-			...(o.size ? [formatBytes(o.size)] : []),
+			...((o.size ?? 0) > 0 ? [formatBytes(o.size ?? 0)] : []),
 			...(o.duration ? [formatDuration(o.duration)] : []),
 			...(o.creator ? [`creator ${o.creator}`] : []),
 			...(o.reason === 'failedDelete' ? ['delete failed earlier'] : []),
@@ -87,8 +87,8 @@ export const runOrphans = async (argv: string[], io: OrphansCliIO = {}): Promise
 	let options: ReturnType<typeof parseOrphansArgs>
 	try {
 		options = parseOrphansArgs(argv)
-	} catch (err) {
-		error((err as Error).message)
+	} catch (error_) {
+		error((error_ as Error).message)
 		return 1
 	}
 	const payload = io.payload ?? (await loadPayload(options.config))
@@ -102,15 +102,17 @@ export const runOrphans = async (argv: string[], io: OrphansCliIO = {}): Promise
 		if (options.json) {
 			log(JSON.stringify(result, null, 2))
 		} else {
-			formatOrphans(result).forEach((line) => log(line))
+			formatOrphans(result).forEach((line) => {
+				log(line)
+			})
 		}
 		return result.failed ? 1 : 0
-	} catch (err) {
-		error((err as Error).message)
+	} catch (error_) {
+		error((error_ as Error).message)
 		return 1
 	} finally {
 		if (!io.payload) {
-			await payload.destroy().catch(() => undefined)
+			await payload.destroy().catch(() => {})
 		}
 	}
 }

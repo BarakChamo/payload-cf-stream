@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { createPluginApi } from '../components/api.js'
-import { uploadVideoFile, type VideoUploadController } from '../components/uploadFile.js'
+import { uploadVideoFile } from '../components/uploadFile.js'
+import type { VideoUploadController } from '../components/uploadFile.js'
 import type { CreateUploadResult, VideoDoc } from '../types.js'
 import { useVideoStatus } from './useVideoStatus.js'
 
@@ -14,7 +15,7 @@ export type VideoUploaderState =
 	| { canPause: boolean; loaded: number; paused: boolean; phase: 'uploading'; total: number }
 	| { phase: 'idle' }
 
-export type VideoUploaderControls = {
+export interface VideoUploaderControls {
 	cancel(): void
 	pause(): void
 	/** @description Back to an empty form, for another upload. */
@@ -22,7 +23,7 @@ export type VideoUploaderControls = {
 	resume(): void
 }
 
-export type VideoUploaderProps = {
+export interface VideoUploaderProps {
 	/** @description `accept` of the file input. Default: video files. */
 	accept?: string
 	/** @description REST API base. Default `/api`. */
@@ -127,14 +128,16 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 			file,
 			{ provider, title: title.trim() || undefined },
 			{
-				onCreated: (result) =>
+				onCreated: (result) => {
 					setState((prev) =>
 						prev.phase === 'uploading'
 							? { ...prev, canPause: result.upload.protocol !== 'post' }
 							: prev,
-					),
-				onProgress: (loaded, total) =>
-					setState((prev) => (prev.phase === 'uploading' ? { ...prev, loaded, total } : prev)),
+					)
+				},
+				onProgress: (loaded, total) => {
+					setState((prev) => (prev.phase === 'uploading' ? { ...prev, loaded, total } : prev))
+				},
 			},
 		)
 		controller.current = upload
@@ -142,8 +145,8 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 			const result = await upload.done
 			callbacks.current.onUploaded?.(result)
 			setState({ doc: null, id: result.id, phase: 'processing' })
-		} catch (err) {
-			fail((err as Error).message || 'Upload failed')
+		} catch (error) {
+			fail((error as Error).message || 'Upload failed')
 		} finally {
 			controller.current = null
 		}
@@ -181,7 +184,9 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 						aria-label="Video file"
 						className="pvs-uploader-file"
 						name="file"
-						onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+						onChange={(e) => {
+							setFile(e.target.files?.[0] ?? null)
+						}}
 						required
 						type="file"
 					/>
@@ -190,7 +195,9 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 							aria-label="Title"
 							className="pvs-uploader-title"
 							name="title"
-							onChange={(e) => setTitle(e.target.value)}
+							onChange={(e) => {
+								setTitle(e.target.value)
+							}}
 							placeholder="Title (optional)"
 							value={title}
 						/>
@@ -210,19 +217,21 @@ const DefaultStatus: React.FC<{ controls: VideoUploaderControls; state: VideoUpl
 	state,
 }) => {
 	switch (state.phase) {
-		case 'error':
+		case 'error': {
 			return (
 				<p className="pvs-uploader-error" role="alert">
 					{state.error}
 				</p>
 			)
-		case 'processing':
+		}
+		case 'processing': {
 			return (
 				<p className="pvs-uploader-status" role="status">
 					Uploaded. Processing{state.doc?.progress ? ` (${Math.round(state.doc.progress)}%)` : ''}…
 				</p>
 			)
-		case 'ready':
+		}
+		case 'ready': {
 			return (
 				<div className="pvs-uploader-status" role="status">
 					<p>Your video is ready.</p>
@@ -231,6 +240,7 @@ const DefaultStatus: React.FC<{ controls: VideoUploaderControls; state: VideoUpl
 					</button>
 				</div>
 			)
+		}
 		case 'uploading': {
 			const pct = state.total ? Math.round((state.loaded / state.total) * 100) : 0
 			return (
@@ -250,7 +260,8 @@ const DefaultStatus: React.FC<{ controls: VideoUploaderControls; state: VideoUpl
 				</div>
 			)
 		}
-		default:
+		default: {
 			return null
+		}
 	}
 }

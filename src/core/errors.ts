@@ -31,7 +31,9 @@ export class ProviderError extends Error {
 
 export const isProviderError = (err: unknown): err is ProviderError =>
 	err instanceof ProviderError ||
-	(typeof err === 'object' && err !== null && (err as ProviderError).isProviderError === true)
+	(typeof err === 'object' &&
+		err !== null &&
+		(err as { isProviderError?: unknown }).isProviderError === true)
 
 /** @description Thrown by the core when a provider lacks a capability an operation needs (HTTP 501). */
 export class UnsupportedFeatureError extends Error {

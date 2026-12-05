@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react'
 
-import { parseStoryboardVtt, type StoryboardCue, storyboardCueAt } from '../core/storyboard.js'
+import { parseStoryboardVtt, storyboardCueAt } from '../core/storyboard.js'
+import type { StoryboardCue } from '../core/storyboard.js'
 
-export type UseStoryboardResult = {
+export interface UseStoryboardResult {
 	cues: StoryboardCue[]
 	/** @description The thumbnail for `seconds`: its image URL and, for sprites, the tile to show. */
 	frameAt: (seconds: number) => null | StoryboardCue
@@ -28,9 +29,13 @@ export const useStoryboard = (url: null | string | undefined): UseStoryboardResu
 		).toString()
 		fetch(absolute, { signal: controller.signal })
 			.then((res) => (res.ok ? res.text() : ''))
-			.then((text) => setCues(parseStoryboardVtt(text, absolute)))
-			.catch(() => undefined)
-		return () => controller.abort()
+			.then((text) => {
+				setCues(parseStoryboardVtt(text, absolute))
+			})
+			.catch(() => {})
+		return () => {
+			controller.abort()
+		}
 	}, [url])
 	return { cues, frameAt: (seconds) => storyboardCueAt(cues, seconds) }
 }

@@ -2,9 +2,12 @@
  * @description What the E2E suites expect from each provider's fake: the shape of its delivery URLs and how its
  * uploads travel. Everything else in the suites is provider-neutral.
  */
-export type E2EDoc = { assetId: string; playbackId?: null | string }
+export interface E2EDoc {
+	assetId: string
+	playbackId?: null | string
+}
 
-type ProviderExpectations = {
+interface ProviderExpectations {
 	/** @description HLS URL of a video (fake or real). */
 	hls: RegExp
 	/** @description How the iframe player's path ends for a (public) video (fake or real). */
@@ -38,7 +41,7 @@ type ProviderExpectations = {
 	uploadRequests: { method: string; url: string }
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escape = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 
 export const PROVIDER_EXPECTATIONS: Record<string, ProviderExpectations> = {
 	cloudflare: {

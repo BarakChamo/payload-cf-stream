@@ -37,7 +37,7 @@ payload.logger.info(
 for (let i = 0; i < 60; i++) {
 	await stream.syncPending()
 	const docs = await Promise.all(
-		[uploaded.id, imported.id].map((id) =>
+		[uploaded.id, imported.id].map(async (id) =>
 			payload.findByID({ id, collection: 'videos' as never, overrideAccess: true }),
 		),
 	)

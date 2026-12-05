@@ -9,7 +9,7 @@ import { VIDEO_BLOCK_ASPECT_RATIOS } from './constants.js'
  * @description Everything a video player needs, as plain strings. Pass `hls` (or `dash`) to any
  * compatible player.
  */
-export type VideoSource = {
+export interface VideoSource {
 	/** @description The provider's asset id. */
 	assetId: string
 	/**
@@ -67,7 +67,7 @@ export type VideoSource = {
 }
 
 /** @description Player settings, e.g. from a video block. Every player maps these to its own props. */
-export type VideoPlayerOptions = {
+export interface VideoPlayerOptions {
 	/** @description CSS aspect ratio such as `16 / 9`; `auto` uses the video's own dimensions. */
 	aspectRatio?: string
 	autoplay?: boolean
@@ -84,7 +84,7 @@ export type VideoPlayerOptions = {
 	startTime?: number
 }
 
-type VideoLike = {
+interface VideoLike {
 	captions?:
 		| null
 		| { generated?: boolean | null; label?: null | string; language?: null | string }[]
@@ -151,7 +151,7 @@ export const getVideoSource = (video: unknown): null | VideoSource => {
 		...(playback.expiresAt ? { expiresAt: playback.expiresAt } : {}),
 		hls: urls.hls,
 		...(typeof doc.height === 'number' ? { height: doc.height } : {}),
-		...(doc.id !== undefined ? { id: doc.id } : {}),
+		...(doc.id === undefined ? {} : { id: doc.id }),
 		iframe: urls.iframe,
 		...(playback.muxDataEnvKey ? { muxDataEnvKey: playback.muxDataEnvKey } : {}),
 		poster: urls.poster ?? urls.thumbnail,
@@ -256,8 +256,7 @@ export const blockPlayerOptions = (block: unknown): VideoPlayerOptions => {
 	if (!isObject(block)) {
 		return {}
 	}
-	const bool = (key: string) =>
-		typeof block[key] === 'boolean' ? (block[key] as boolean) : undefined
+	const bool = (key: string) => (typeof block[key] === 'boolean' ? block[key] : undefined)
 	const options: VideoPlayerOptions = {}
 	const assign = <K extends keyof VideoPlayerOptions>(
 		key: K,

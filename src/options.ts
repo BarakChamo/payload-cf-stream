@@ -16,7 +16,7 @@ const fail = (message: string): never => {
 
 const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i
 
-type TaskOption = {
+interface TaskOption {
 	autoRun?: boolean
 	cron?: string
 	queue?: string
@@ -150,7 +150,7 @@ export const resolveOptions = (
 	const orphanTaskOption = orphanOptions.task
 	const orphanTaskConfig = typeof orphanTaskOption === 'object' ? orphanTaskOption : {}
 	const orphans: ResolvedVideoOptions['orphans'] = {
-		...(orphanCreator !== undefined ? { creator: orphanCreator } : {}),
+		...(orphanCreator === undefined ? {} : { creator: orphanCreator }),
 		olderThanDays,
 		...(orphanTaskOption
 			? {

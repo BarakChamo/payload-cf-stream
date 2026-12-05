@@ -8,7 +8,7 @@ import type { CreateUploadResult } from '../../src/types.js'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-type Started = {
+interface Started {
 	callbacks: {
 		onCreated?: (r: CreateUploadResult) => void
 		onProgress?: (l: number, t: number) => void
@@ -45,8 +45,12 @@ vi.mock('../../src/components/uploadFile.js', () => ({
 		}
 		const entry: Started = {
 			callbacks,
-			cancel: vi.fn(() => reject(new Error('Upload cancelled'))),
-			fail: (message) => reject(new Error(message)),
+			cancel: vi.fn(() => {
+				reject(new Error('Upload cancelled'))
+			}),
+			fail: (message) => {
+				reject(new Error(message))
+			},
 			file,
 			finish: () => {
 				callbacks.onProgress?.(file.size, file.size)
@@ -70,7 +74,7 @@ const files = (n: number) =>
 		{ length: n },
 		(_, i) => new File(['x'.repeat(i + 1)], `clip-${i + 1}.mp4`, { type: 'video/mp4' }),
 	)
-const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
+const flush = async () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 let root: ReturnType<typeof createRoot>
 let queue!: Queue
@@ -85,7 +89,7 @@ const mount = async (options: Parameters<typeof useUploadQueue>[1] = {}, strict 
 		return null
 	}
 	root = createRoot(document.createElement('div'))
-	await act(async () =>
+	await act(async () => {
 		root.render(
 			strict ? (
 				<StrictMode>
@@ -94,8 +98,8 @@ const mount = async (options: Parameters<typeof useUploadQueue>[1] = {}, strict 
 			) : (
 				<Probe />
 			),
-		),
-	)
+		)
+	})
 }
 
 const statuses = () => queue.items.map((i) => i.status)
@@ -105,19 +109,25 @@ beforeEach(() => {
 	uploaded.length = 0
 })
 afterEach(async () => {
-	await act(async () => root.unmount())
+	await act(async () => {
+		root.unmount()
+	})
 })
 
 describe('useUploadQueue', () => {
 	it('runs at most `concurrency` uploads and starts the next as each finishes, in order', async () => {
 		await mount({ concurrency: 2, provider: 'mux' })
-		await act(async () => queue.add(files(5)))
+		await act(async () => {
+			queue.add(files(5))
+		})
 		await flush()
 		expect(started.map((s) => s.file.name)).toEqual(['clip-1.mp4', 'clip-2.mp4'])
 		expect(started[0]!.options.provider).toBe('mux')
 		expect(statuses()).toEqual(['uploading', 'uploading', 'queued', 'queued', 'queued'])
 
-		await act(async () => started[1]!.finish())
+		await act(async () => {
+			started[1]!.finish()
+		})
 		await flush()
 		expect(started.map((s) => s.file.name)).toEqual(['clip-1.mp4', 'clip-2.mp4', 'clip-3.mp4'])
 		expect(statuses()).toEqual(['uploading', 'done', 'uploading', 'queued', 'queued'])
@@ -128,7 +138,9 @@ describe('useUploadQueue', () => {
 		const running = () =>
 			started.find((s) => queue.items.find((item) => item.file === s.file)?.status === 'uploading')
 		for (let next = running(); next; next = running()) {
-			await act(async () => next.finish())
+			await act(async () => {
+				next.finish()
+			})
 			await flush()
 		}
 		expect(statuses()).toEqual(['done', 'done', 'done', 'done', 'done'])
@@ -137,31 +149,45 @@ describe('useUploadQueue', () => {
 
 	it('keeps a paused upload in its slot and resumes it', async () => {
 		await mount({ concurrency: 1 })
-		await act(async () => queue.add(files(2)))
+		await act(async () => {
+			queue.add(files(2))
+		})
 		await flush()
 		const key = queue.items[0]!.key
-		await act(async () => queue.pause(key))
+		await act(async () => {
+			queue.pause(key)
+		})
 		await flush()
 		expect(started[0]!.pause).toHaveBeenCalled()
 		expect(statuses()).toEqual(['paused', 'queued'])
 		expect(started).toHaveLength(1)
-		await act(async () => queue.resume(key))
+		await act(async () => {
+			queue.resume(key)
+		})
 		expect(started[0]!.resume).toHaveBeenCalled()
 		expect(statuses()[0]).toBe('uploading')
 	})
 
 	it('cancels running and queued uploads, and retries them as new uploads', async () => {
 		await mount({ concurrency: 1 })
-		await act(async () => queue.add(files(2)))
+		await act(async () => {
+			queue.add(files(2))
+		})
 		await flush()
-		await act(async () => queue.cancel(queue.items[1]!.key)) // still queued: never starts
-		await act(async () => queue.cancel(queue.items[0]!.key))
+		await act(async () => {
+			queue.cancel(queue.items[1]!.key)
+		}) // Still queued: never starts
+		await act(async () => {
+			queue.cancel(queue.items[0]!.key)
+		})
 		await flush()
 		expect(started[0]!.cancel).toHaveBeenCalled()
 		expect(statuses()).toEqual(['cancelled', 'cancelled'])
 		expect(started).toHaveLength(1)
 
-		await act(async () => queue.retry(queue.items[0]!.key))
+		await act(async () => {
+			queue.retry(queue.items[0]!.key)
+		})
 		await flush()
 		expect(started).toHaveLength(2)
 		expect(statuses()).toEqual(['uploading', 'cancelled'])
@@ -169,9 +195,13 @@ describe('useUploadQueue', () => {
 
 	it('reports failures per file and keeps going', async () => {
 		await mount({ concurrency: 1 })
-		await act(async () => queue.add(files(2)))
+		await act(async () => {
+			queue.add(files(2))
+		})
 		await flush()
-		await act(async () => started[0]!.fail('Upload failed (HTTP 413)'))
+		await act(async () => {
+			started[0]!.fail('Upload failed (HTTP 413)')
+		})
 		await flush()
 		expect(queue.items[0]).toMatchObject({ error: 'Upload failed (HTTP 413)', status: 'error' })
 		expect(statuses()[1]).toBe('uploading')
@@ -179,20 +209,30 @@ describe('useUploadQueue', () => {
 
 	it('clears finished items only', async () => {
 		await mount({ concurrency: 1 })
-		await act(async () => queue.add(files(2)))
+		await act(async () => {
+			queue.add(files(2))
+		})
 		await flush()
-		await act(async () => started[0]!.finish())
+		await act(async () => {
+			started[0]!.finish()
+		})
 		await flush()
-		await act(async () => queue.clearFinished())
+		await act(async () => {
+			queue.clearFinished()
+		})
 		expect(queue.items.map((i) => i.file.name)).toEqual(['clip-2.mp4'])
 	})
 
 	it('works under StrictMode: each file uploads exactly once', async () => {
 		await mount({ concurrency: 3 }, true)
-		await act(async () => queue.add(files(4)))
+		await act(async () => {
+			queue.add(files(4))
+		})
 		await flush()
 		expect(started.map((s) => s.file.name)).toEqual(['clip-1.mp4', 'clip-2.mp4', 'clip-3.mp4'])
-		await act(async () => started[0]!.finish())
+		await act(async () => {
+			started[0]!.finish()
+		})
 		await flush()
 		expect(started.map((s) => s.file.name)).toEqual([
 			'clip-1.mp4',
@@ -204,10 +244,14 @@ describe('useUploadQueue', () => {
 
 	it('cancels running uploads when the component unmounts', async () => {
 		await mount({ concurrency: 2 })
-		await act(async () => queue.add(files(2)))
+		await act(async () => {
+			queue.add(files(2))
+		})
 		await flush()
-		await act(async () => root.unmount())
+		await act(async () => {
+			root.unmount()
+		})
 		expect(started.every((s) => s.cancel.mock.calls.length === 1)).toBe(true)
-		root = createRoot(document.createElement('div')) // for afterEach
+		root = createRoot(document.createElement('div')) // For afterEach
 	})
 })

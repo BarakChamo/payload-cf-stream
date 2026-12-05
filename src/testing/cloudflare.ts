@@ -1,6 +1,8 @@
-import { generateKeyPairSync, randomBytes, verify, type KeyObject } from 'node:crypto'
+import { generateKeyPairSync, randomBytes, verify } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import nodePath from 'node:path'
 
@@ -62,7 +64,7 @@ export type FakeStreamRequestLog = FakeRequestLog
  * @description Minutes a video was watched in one hour from one country, as Cloudflare's analytics
  * count them.
  */
-export type FakeMinutesViewed = {
+export interface FakeMinutesViewed {
 	country: string
 	minutes: number
 	/** @description Any time within the hour. */ time: Date | string
@@ -110,11 +112,13 @@ const CORS = {
 		'Location, Upload-Offset, Upload-Length, Tus-Resumable, stream-media-id',
 }
 
-const readBody = (req: IncomingMessage): Promise<Buffer> =>
+const readBody = async (req: IncomingMessage): Promise<Buffer> =>
 	new Promise((resolve, reject) => {
 		const chunks: Buffer[] = []
 		req.on('data', (c: Buffer) => chunks.push(c))
-		req.on('end', () => resolve(Buffer.concat(chunks)))
+		req.on('end', () => {
+			resolve(Buffer.concat(chunks))
+		})
 		req.on('error', reject)
 	})
 
@@ -231,8 +235,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 
 	async start(): Promise<this> {
 		this.server = createServer((req, res) => {
-			this.route(req, res).catch((err: unknown) => {
-				json(res, 500, failure(10000, (err as Error).message))
+			this.route(req, res).catch((error: unknown) => {
+				json(res, 500, failure(10000, (error as Error).message))
 			})
 		})
 		await new Promise<void>((resolve, reject) => {
@@ -241,9 +245,9 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				this.server!.off('error', reject)
 				resolve()
 			})
-		}).catch((err: unknown) => {
+		}).catch((error: unknown) => {
 			this.server = null
-			throw err
+			throw error
 		})
 		const { port } = this.server.address() as AddressInfo
 		this.baseUrl = this.options.publicUrl ?? `http://127.0.0.1:${port}`
@@ -256,7 +260,11 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 		}
 		this.timers.clear()
 		if (this.server) {
-			await new Promise<void>((resolve) => this.server!.close(() => resolve()))
+			await new Promise<void>((resolve) =>
+				this.server!.close(() => {
+					resolve()
+				}),
+			)
 			this.server.closeAllConnections?.()
 			this.server = null
 		}
@@ -547,7 +555,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				'webhook-signature': createWebhookSignatureHeader(this.webhook.secret, body),
 			},
 			method: 'POST',
-		}).catch(() => undefined)
+		}).catch(() => {})
 	}
 
 	private publicVideo(video: FakeVideo): StreamVideo {
@@ -694,34 +702,40 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 		if (assetControl && method === 'POST') {
 			const id = decodeURIComponent(assetControl[1]!)
 			if (!this.videos.has(id)) {
-				return json(res, 404, failure(10003, 'Not Found'), CORS)
+				json(res, 404, failure(10_003, 'Not Found'), CORS)
+				return
 			}
 			const body = JSON.parse((await readBody(req)).toString() || '{}') as {
 				error?: { code: string; message: string }
 				status?: VideoStatus
 			}
 			if (!body.status || !(body.status in NEUTRAL_TO_STATE)) {
-				return json(res, 400, failure(10005, 'status is required'), CORS)
+				json(res, 400, failure(10_005, 'status is required'), CORS)
+				return
 			}
 			this.setStatus(id, body.status, body.error)
-			return json(res, 200, envelope(this.publicVideo(this.mustGet(id))), CORS)
+			json(res, 200, envelope(this.publicVideo(this.mustGet(id))), CORS)
+			return
 		}
 
 		// ---- Test control (Cloudflare fake only): POST /__fake/videos/:uid/state { state, error? } ----
 		const controlMatch = /^\/__fake\/videos\/([a-f0-9]+)\/state$/.exec(url.pathname)
 		if (controlMatch && method === 'POST') {
 			if (!this.videos.has(controlMatch[1]!)) {
-				return json(res, 404, failure(10003, 'Not Found'), CORS)
+				json(res, 404, failure(10_003, 'Not Found'), CORS)
+				return
 			}
 			const body = JSON.parse((await readBody(req)).toString() || '{}') as {
 				error?: { code: string; text: string }
 				state?: StreamVideoState
 			}
 			if (!body.state || !STREAM_VIDEO_STATES.includes(body.state)) {
-				return json(res, 400, failure(10005, 'state is required'), CORS)
+				json(res, 400, failure(10_005, 'state is required'), CORS)
+				return
 			}
 			const video = this.setState(controlMatch[1]!, body.state, body.error)
-			return json(res, 200, envelope(this.publicVideo(video)), CORS)
+			json(res, 200, envelope(this.publicVideo(video)), CORS)
+			return
 		}
 
 		// ---- Test control (Cloudflare fake only): POST /__fake/videos/:uid/minutes-viewed { minutes, country?, time? } ----
@@ -733,7 +747,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				time?: string
 			}
 			if (!(typeof body.minutes === 'number' && body.minutes > 0)) {
-				return json(res, 400, failure(10005, 'minutes is required'), CORS)
+				json(res, 400, failure(10_005, 'minutes is required'), CORS)
+				return
 			}
 			this.addMinutesViewed({
 				country: body.country ?? 'US',
@@ -741,7 +756,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				time: body.time ?? new Date(),
 				uid: viewedMatch[1]!,
 			})
-			return json(res, 200, envelope({ ok: true }), CORS)
+			json(res, 200, envelope({ ok: true }), CORS)
+			return
 		}
 
 		// ---- Basic browser upload: POST /upload/:uid (multipart, field "file") ----
@@ -749,7 +765,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 		if (uploadMatch && method === 'POST') {
 			const video = this.videos.get(uploadMatch[1]!)
 			if (!video || video.status?.state !== 'pendingupload') {
-				return json(res, 404, failure(10003, 'Not Found'), CORS)
+				json(res, 404, failure(10_003, 'Not Found'), CORS)
+				return
 			}
 			const body = await readBody(req)
 			const contentType = req.headers['content-type'] ?? ''
@@ -757,7 +774,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				!contentType.includes('multipart/form-data') ||
 				!body.includes(Buffer.from('name="file"'))
 			) {
-				return json(res, 400, failure(10005, 'Expected multipart upload with a "file" field'), CORS)
+				json(res, 400, failure(10_005, 'Expected multipart upload with a "file" field'), CORS)
+				return
 			}
 			video.size = body.length
 			// Like Cloudflare, the uploaded file's name replaces `meta.name`.
@@ -819,7 +837,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				return
 			}
 			if (method === 'DELETE') {
-				// tus termination: a cancelled upload is discarded.
+				// Tus termination: a cancelled upload is discarded.
 				this.videos.delete(video.uid)
 				res.writeHead(204, { ...CORS, 'tus-resumable': '1.0.0' })
 				res.end()
@@ -905,29 +923,33 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 		if (url.pathname === '/client/v4/graphql' && method === 'POST') {
 			if (req.headers.authorization !== `Bearer ${this.apiToken}`) {
 				// Cloudflare answers a token it doesn't know with its REST-style envelope.
-				return json(res, 400, failure(9106, 'Authentication failed (status: 400)'))
+				json(res, 400, failure(9106, 'Authentication failed (status: 400)'))
+				return
 			}
-			return json(
+			json(
 				res,
 				200,
 				this.answerGraphql(JSON.parse((await readBody(req)).toString('utf8') || '{}') as never),
 			)
+			return
 		}
 
 		// ---- API ----
 		const apiPrefix = `/client/v4/accounts/${this.accountId}/stream`
 		if (!url.pathname.startsWith(apiPrefix)) {
-			return json(res, 404, failure(7003, 'Could not route to the requested resource'))
+			json(res, 404, failure(7003, 'Could not route to the requested resource'))
+			return
 		}
 		if (req.headers.authorization !== `Bearer ${this.apiToken}`) {
-			return json(res, 403, failure(10002, 'Authorization Failure'))
+			json(res, 403, failure(10_002, 'Authorization Failure'))
+			return
 		}
 		const path = url.pathname.slice(apiPrefix.length) || '/'
 		const segments = path.split('/').filter(Boolean)
 		const rawBody = await readBody(req)
 		const contentType = req.headers['content-type'] ?? ''
 		const body = (
-			contentType.includes('application/json') && rawBody.length
+			contentType.includes('application/json') && rawBody.length > 0
 				? JSON.parse(rawBody.toString('utf8'))
 				: {}
 		) as Record<string, unknown>
@@ -937,7 +959,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 			if (req.headers['tus-resumable']) {
 				const length = Number(req.headers['upload-length'])
 				if (!(length > 0)) {
-					return json(res, 400, failure(10005, 'Upload-Length required'))
+					json(res, 400, failure(10_005, 'Upload-Length required'))
+					return
 				}
 				const meta = decodeTusMetadata(req.headers['upload-metadata'] as string | undefined)
 				const video = this.newVideo('pendingupload', {
@@ -969,7 +992,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				res.end()
 				return
 			}
-			return json(res, 400, failure(10005, 'Unsupported upload'))
+			json(res, 400, failure(10_005, 'Unsupported upload'))
+			return
 		}
 
 		// GET /stream (list)
@@ -994,7 +1018,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 			const asc = url.searchParams.get('asc') === 'true'
 			list.sort((a, b) => ((a.created ?? '') < (b.created ?? '') ? -1 : 1) * (asc ? 1 : -1))
 			const limit = Number(url.searchParams.get('limit') ?? 1000)
-			return json(
+			json(
 				res,
 				200,
 				envelope(
@@ -1002,6 +1026,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 					{ total: list.length },
 				),
 			)
+			return
 		}
 
 		const [first, second, third, fourth] = segments
@@ -1010,40 +1035,43 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 			const video = this.newVideo('pendingupload')
 			this.applySettings(video, body)
 			video.uploadExpiry = (body.expiry as string | undefined) ?? null
-			return json(
-				res,
-				200,
-				envelope({ uid: video.uid, uploadURL: `${this.baseUrl}/upload/${video.uid}` }),
-			)
+			json(res, 200, envelope({ uid: video.uid, uploadURL: `${this.baseUrl}/upload/${video.uid}` }))
+			return
 		}
 
 		if (first === 'copy' && method === 'POST') {
 			if (typeof body.input !== 'string') {
-				return json(res, 400, failure(10005, 'input is required'))
+				json(res, 400, failure(10_005, 'input is required'))
+				return
 			}
 			const video = this.newVideo('downloading')
 			this.applySettings(video, body)
 			this.schedule(() => this.videos.has(video.uid) && this.onUploaded(video), 10)
-			return json(res, 200, envelope(this.publicVideo(video)))
+			json(res, 200, envelope(this.publicVideo(video)))
+			return
 		}
 
 		if (first === 'watermarks') {
 			if (method === 'POST' && !second) {
 				const created = this.createWatermark(body)
-				return typeof created === 'string'
-					? json(res, 400, failure(10005, created))
+				typeof created === 'string'
+					? json(res, 400, failure(10_005, created))
 					: json(res, 200, envelope(created))
+				return
 			}
 			const watermark = second ? this.watermarks.get(second) : undefined
 			if (!watermark) {
-				return json(res, 404, failure(10003, 'Not Found'))
+				json(res, 404, failure(10_003, 'Not Found'))
+				return
 			}
 			if (method === 'GET') {
-				return json(res, 200, envelope(watermark))
+				json(res, 200, envelope(watermark))
+				return
 			}
 			if (method === 'DELETE') {
 				this.watermarks.delete(watermark.uid)
-				return json(res, 200, envelope(''))
+				json(res, 200, envelope(''))
+				return
 			}
 		}
 
@@ -1052,7 +1080,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 				const id = randomBytes(16).toString('hex')
 				this.keys.set(id, publicKey)
-				return json(
+				json(
 					res,
 					200,
 					envelope({
@@ -1066,13 +1094,16 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 						).toString('base64'),
 					}),
 				)
+				return
 			}
 			if (method === 'GET' && !second) {
-				return json(res, 200, envelope([...this.keys.keys()].map((id) => ({ id }))))
+				json(res, 200, envelope([...this.keys.keys()].map((id) => ({ id }))))
+				return
 			}
 			if (method === 'DELETE' && second) {
 				this.keys.delete(second)
-				return json(res, 200, envelope(''))
+				json(res, 200, envelope(''))
+				return
 			}
 		}
 
@@ -1082,16 +1113,19 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 					notificationUrl: String(body.notificationUrl),
 					secret: randomBytes(16).toString('hex'),
 				}
-				return json(res, 200, envelope({ ...this.webhook, modified: new Date().toISOString() }))
+				json(res, 200, envelope({ ...this.webhook, modified: new Date().toISOString() }))
+				return
 			}
 			if (method === 'GET') {
-				return this.webhook
+				this.webhook
 					? json(res, 200, envelope(this.webhook))
-					: json(res, 404, failure(10003, 'Not Found'))
+					: json(res, 404, failure(10_003, 'Not Found'))
+				return
 			}
 			if (method === 'DELETE') {
 				this.webhook = null
-				return json(res, 200, envelope(''))
+				json(res, 200, envelope(''))
+				return
 			}
 		}
 
@@ -1100,7 +1134,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				(sum, v) => sum + Math.max(v.duration ?? 0, 0) / 60,
 				0,
 			)
-			return json(
+			json(
 				res,
 				200,
 				envelope({
@@ -1109,20 +1143,24 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 					videoCount: this.videos.size,
 				}),
 			)
+			return
 		}
 
 		const video = first ? this.videos.get(first) : undefined
 		if (!video) {
-			return json(res, 404, failure(10003, 'Not Found'))
+			json(res, 404, failure(10_003, 'Not Found'))
+			return
 		}
 
 		if (!second) {
 			if (method === 'GET') {
-				return json(res, 200, envelope(this.publicVideo(video)))
+				json(res, 200, envelope(this.publicVideo(video)))
+				return
 			}
 			if (method === 'POST') {
 				this.applySettings(video, body)
-				return json(res, 200, envelope(this.publicVideo(video)))
+				json(res, 200, envelope(this.publicVideo(video)))
+				return
 			}
 			if (method === 'DELETE') {
 				this.videos.delete(video.uid)
@@ -1143,7 +1181,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 			}
 			const internal = (this as unknown as { internalKey?: KeyObject }).internalKey
 			if (!internal) {
-				return json(res, 500, failure(10000, 'no internal key'))
+				json(res, 500, failure(10_000, 'no internal key'))
+				return
 			}
 			const { signStreamToken } = await import('../providers/cloudflare/signing.js')
 			const exp = typeof body.exp === 'number' ? body.exp : Math.floor(Date.now() / 1000) + 3600
@@ -1153,19 +1192,22 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				pem: internal.export({ format: 'pem', type: 'pkcs1' }).toString(),
 				videoUID: video.uid,
 			})
-			return json(res, 200, envelope({ token }))
+			json(res, 200, envelope({ token }))
+			return
 		}
 
 		if (second === 'captions') {
 			if (!third && method === 'GET') {
-				return json(res, 200, envelope(video.captions))
+				json(res, 200, envelope(video.captions))
+				return
 			}
 			if (third && !fourth && method === 'PUT') {
 				if (
 					!contentType.includes('multipart/form-data') ||
 					!rawBody.includes(Buffer.from('WEBVTT'))
 				) {
-					return json(res, 400, failure(10005, 'Expected a WebVTT file'))
+					json(res, 400, failure(10_005, 'Expected a WebVTT file'))
+					return
 				}
 				const caption: StreamCaption = {
 					generated: false,
@@ -1174,7 +1216,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 					status: 'ready',
 				}
 				video.captions = [...video.captions.filter((c) => c.language !== third), caption]
-				return json(res, 200, envelope(caption))
+				json(res, 200, envelope(caption))
+				return
 			}
 			if (third && fourth === 'generate' && method === 'POST') {
 				const caption: StreamCaption = {
@@ -1187,7 +1230,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				this.schedule(() => {
 					caption.status = 'ready'
 				}, this.options.processingDelayMs)
-				return json(res, 200, envelope(caption))
+				json(res, 200, envelope(caption))
+				return
 			}
 			if (third && fourth === 'vtt' && method === 'GET') {
 				res.writeHead(200, { 'content-type': 'text/vtt' })
@@ -1196,7 +1240,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 			}
 			if (third && !fourth && method === 'DELETE') {
 				video.captions = video.captions.filter((c) => c.language !== third)
-				return json(res, 200, envelope(''))
+				json(res, 200, envelope(''))
+				return
 			}
 		}
 
@@ -1204,11 +1249,13 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 		if (second === 'audio') {
 			const track = video.audio.find((t) => t.uid === third)
 			if (!third && method === 'GET') {
-				return json(res, 200, envelope({ audio: video.audio }))
+				json(res, 200, envelope({ audio: video.audio }))
+				return
 			}
 			if (third === 'copy' && method === 'POST') {
 				if (typeof body.label !== 'string' || !body.label || typeof body.url !== 'string') {
-					return json(res, 400, failure(10005, 'label and url are required'))
+					json(res, 400, failure(10_005, 'label and url are required'))
+					return
 				}
 				const added: StreamAudioTrack = {
 					default: false,
@@ -1224,10 +1271,12 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 					url: body.url,
 				})
 				this.schedule(() => (added.status = 'ready'), this.options.processingDelayMs)
-				return json(res, 200, envelope(added))
+				json(res, 200, envelope(added))
+				return
 			}
 			if (!track) {
-				return json(res, 404, failure(10003, 'Audio track not found'))
+				json(res, 404, failure(10_003, 'Audio track not found'))
+				return
 			}
 			if (method === 'PATCH') {
 				if (typeof body.label === 'string' && body.label) {
@@ -1236,27 +1285,31 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				if (body.default === true) {
 					video.audio.forEach((t) => (t.default = t === track))
 				}
-				return json(res, 200, envelope(track))
+				json(res, 200, envelope(track))
+				return
 			}
 			if (method === 'DELETE') {
 				if (track.default) {
-					return json(
+					json(
 						res,
 						400,
 						failure(
-							10005,
+							10_005,
 							'Unable to delete default audio. Please assign another audio as default prior to deletion.',
 						),
 					)
+					return
 				}
 				video.audio = video.audio.filter((t) => t !== track)
-				return json(res, 200, envelope('ok'))
+				json(res, 200, envelope('ok'))
+				return
 			}
 		}
 
 		if (second === 'downloads') {
 			if (!third && method === 'GET') {
-				return json(res, 200, envelope(video.downloads))
+				json(res, 200, envelope(video.downloads))
+				return
 			}
 			if (method === 'POST' && (!third || third === 'audio')) {
 				const type = third === 'audio' ? 'audio' : 'default'
@@ -1269,22 +1322,25 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 				video.downloads[type] = entry
 				this.schedule(() => {
 					// A download deleted (or replaced) before it finished must stay that way.
-					if (video.downloads[type] === entry)
+					if (video.downloads[type] === entry) {
 						video.downloads[type] = { ...entry, percentComplete: 100, status: 'ready' }
+					}
 				}, this.options.processingDelayMs)
-				return json(res, 200, envelope({ [type]: entry }))
+				json(res, 200, envelope({ [type]: entry }))
+				return
 			}
 			if (method === 'DELETE' && (third === 'default' || third === 'audio')) {
 				delete video.downloads[third]
-				return json(res, 200, envelope(''))
+				json(res, 200, envelope(''))
+				return
 			}
 		}
 
-		return json(res, 404, failure(10003, 'Not Found'))
+		json(res, 404, failure(10_003, 'Not Found'))
 	}
 }
 
 /** @description Starts a fake Cloudflare Stream server. Remember to `await fake.stop()`. */
-export const startFakeCloudflareStream = (
+export const startFakeCloudflareStream = async (
 	options?: FakeCloudflareStreamOptions,
 ): Promise<FakeCloudflareStream> => new FakeCloudflareStream(options).start()

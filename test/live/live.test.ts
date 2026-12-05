@@ -83,7 +83,7 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 
 	afterAll(async () => {
 		for (const uid of created) {
-			await client.deleteVideo(uid).catch(() => undefined)
+			await client.deleteVideo(uid).catch(() => {})
 		}
 	})
 
@@ -115,7 +115,7 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 		expect(urls.hls).toBe(video.playback?.hls)
 		const manifest = await fetch(urls.hls)
 		expect(manifest.status).toBe(200)
-		expect(await manifest.text()).toContain('#EXTM3U')
+		await expect(manifest.text()).resolves.toContain('#EXTM3U')
 		expect((await fetch(urls.thumbnail)).status).toBe(200)
 	})
 
@@ -132,7 +132,9 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 			new tus.Upload(LARGE, {
 				chunkSize: 5 * 1024 * 1024,
 				onError: reject,
-				onSuccess: () => resolve(),
+				onSuccess: () => {
+					resolve()
+				},
 				retryDelays: [0, 1000, 3000],
 				uploadSize: LARGE.length,
 				uploadUrl: location,
@@ -165,7 +167,7 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 		const recording = new StreamClient({
 			accountId: accountId!,
 			apiToken: apiToken!,
-			fetch: (input, init) => {
+			fetch: async (input, init) => {
 				requests.push(
 					`${init?.method ?? 'GET'} ${new URL(String(input)).pathname.replace(/^.*\/stream/, '/stream')}`,
 				)
@@ -230,7 +232,7 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 				videoUID: readyUID,
 			})
 			// Newly created keys can take a moment to propagate
-			expect(await pollStatus(buildPlaybackUrls(customerCode, token).hls, [200])).toBe(200)
+			await expect(pollStatus(buildPlaybackUrls(customerCode, token).hls, [200])).resolves.toBe(200)
 
 			const blocked = signStreamToken({
 				accessRules: [{ action: 'block', type: 'any' }],
@@ -246,7 +248,9 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 			const apiToken = await client.createToken(readyUID, {
 				exp: Math.floor(Date.now() / 1000) + 300,
 			})
-			expect(await pollStatus(buildPlaybackUrls(customerCode, apiToken).hls, [200])).toBe(200)
+			await expect(pollStatus(buildPlaybackUrls(customerCode, apiToken).hls, [200])).resolves.toBe(
+				200,
+			)
 		} finally {
 			await client.deleteSigningKey(key.id)
 			await client.updateVideo(readyUID, { requireSignedURLs: false })
@@ -258,7 +262,7 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 		expect(caption.language).toBe('en')
 		const list = await client.listCaptions(readyUID)
 		expect(list.map((c) => c.language)).toContain('en')
-		expect(await client.getCaptionVtt(readyUID, 'en')).toContain('WEBVTT')
+		await expect(client.getCaptionVtt(readyUID, 'en')).resolves.toContain('WEBVTT')
 		await client.deleteCaption(readyUID, 'en')
 		expect((await client.listCaptions(readyUID)).map((c) => c.language)).not.toContain('en')
 	})
@@ -274,10 +278,10 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 			status = (await client.listCaptions(readyUID)).find((c) => c.language === 'en')?.status
 		}
 		// The fixture is a sine tone (no speech), so Cloudflare may legitimately finish with an error;
-		// what matters is that the request is accepted and processing completes.
+		// What matters is that the request is accepted and processing completes.
 		console.log(`[live] AI caption generation finished with status: ${status}`)
 		expect(['ready', 'error']).toContain(status)
-		await client.deleteCaption(readyUID, 'en').catch(() => undefined)
+		await client.deleteCaption(readyUID, 'en').catch(() => {})
 	})
 
 	it('audio tracks: add from a URL, HLS manifest, rename, default, delete', async () => {
@@ -304,29 +308,34 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
 		let lines: string[] = []
 		for (let i = 0; i < 20 && !lines.some((l) => l.includes('NAME="Live ES"')); i++) {
 			lines = await audioLines()
-			if (!lines.some((l) => l.includes('NAME="Live ES"')))
+			if (!lines.some((l) => l.includes('NAME="Live ES"'))) {
 				await new Promise((r) => setTimeout(r, 5000))
+			}
 		}
 		// The video's own audio is the default rendition, named "original".
 		expect(lines.some((l) => l.includes('NAME="original"') && l.includes('DEFAULT=YES'))).toBe(true)
 		expect(lines.some((l) => l.includes('NAME="Live ES"') && l.includes('DEFAULT=NO'))).toBe(true)
 
-		expect(
-			await stream.audioTracks.update!(ref, first.id, { label: 'Live Español' }),
-		).toMatchObject({ label: 'Live Español' })
-		expect(await stream.audioTracks.update!(ref, first.id, { default: true })).toMatchObject({
+		await expect(
+			stream.audioTracks.update!(ref, first.id, { label: 'Live Español' }),
+		).resolves.toMatchObject({ label: 'Live Español' })
+		await expect(
+			stream.audioTracks.update!(ref, first.id, { default: true }),
+		).resolves.toMatchObject({
 			default: true,
 		})
 		// `default: false` is ignored: a default can only move to another track.
-		expect(
-			await stream.audioTracks.update!(ref, first.id, { default: false as never }),
-		).toMatchObject({ default: true })
+		await expect(
+			stream.audioTracks.update!(ref, first.id, { default: false as never }),
+		).resolves.toMatchObject({ default: true })
 		let defaultInManifest = false
 		for (let i = 0; i < 20 && !defaultInManifest; i++) {
 			defaultInManifest = (await audioLines()).some(
 				(l) => l.includes('NAME="Live Español"') && l.includes('DEFAULT=YES'),
 			)
-			if (!defaultInManifest) await new Promise((r) => setTimeout(r, 6000))
+			if (!defaultInManifest) {
+				await new Promise((r) => setTimeout(r, 6000))
+			}
 		}
 		console.log(
 			`[live] Cloudflare manifest marks the new default audio track within 2 minutes: ${defaultInManifest}`,
@@ -384,11 +393,12 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
 			},
 		})
 	})
+
 	afterAll(async () => {
 		await ctx?.cleanup()
 		// This block's videos are not covered by the first block's teardown (it runs earlier).
 		for (const uid of created) {
-			await client?.deleteVideo(uid).catch(() => undefined)
+			await client?.deleteVideo(uid).catch(() => {})
 		}
 	})
 
@@ -417,9 +427,9 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
 
 		client ??= new StreamClient({ accountId: accountId!, apiToken: apiToken! })
 		await waitReady(upload.uid)
-		const synced = (await (
+		const synced = await (
 			await ctx.api('POST', `/${SLUG}/${upload.id}/sync`, { as: 'editor' })
-		).json()) as any
+		).json()
 		expect(synced.doc).toMatchObject({
 			assetId: upload.uid,
 			provider: 'cloudflare',
@@ -429,7 +439,7 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
 		expect(synced.doc.duration).toBeGreaterThan(1)
 
 		// Public playback (customer code auto-discovered)
-		const pub = (await (await ctx.api('GET', `/${SLUG}/${upload.id}/playback`)).json()) as any
+		const pub = await (await ctx.api('GET', `/${SLUG}/${upload.id}/playback`)).json()
 		expect((await fetch(pub.urls.hls)).status).toBe(200)
 
 		// Turn on the provider's signedPlayback (one setting for all its videos) and apply it to existing videos
@@ -439,9 +449,9 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
 		expect([401, 403]).toContain(await pollStatus(pub.urls.hls, [401, 403]))
 
 		// Signed playback via the plugin (Cloudflare /token fallback, no signing key configured)
-		const signed = (await (await ctx.api('GET', `/${SLUG}/${upload.id}/playback`)).json()) as any
+		const signed = await (await ctx.api('GET', `/${SLUG}/${upload.id}/playback`)).json()
 		expect(signed.signed).toBe(true)
-		expect(await pollStatus(signed.urls.hls, [200])).toBe(200)
+		await expect(pollStatus(signed.urls.hls, [200])).resolves.toBe(200)
 
 		// A provider with a self-signing key
 		const key = await client.createSigningKey()
@@ -460,7 +470,7 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
 				{ assetId: doc.assetId!, signedPlayback: true },
 				{ allowNetwork: false, expiresIn: 300, sign: true },
 			)
-			expect(await pollStatus(selfSigned.urls!.hls, [200])).toBe(200)
+			await expect(pollStatus(selfSigned.urls!.hls, [200])).resolves.toBe(200)
 		} finally {
 			await client.deleteSigningKey(key.id)
 		}
@@ -485,8 +495,8 @@ describe.skipIf(!enabled)('live plugin end-to-end (Payload + real Cloudflare)', 
 		expect((await fetch(direct.uploadURL, { body: form, method: 'POST' })).status).toBe(200)
 
 		const service = getVideo(ctx.payload)
-		expect(await service.adoptExisting({ creator })).toEqual({ created: 1, skipped: 0 })
-		expect(await service.adoptExisting({ creator })).toEqual({ created: 0, skipped: 1 })
+		await expect(service.adoptExisting({ creator })).resolves.toEqual({ created: 1, skipped: 0 })
+		await expect(service.adoptExisting({ creator })).resolves.toEqual({ created: 0, skipped: 1 })
 		const { docs } = await ctx.payload.find({
 			collection: SLUG,
 			overrideAccess: true,
@@ -532,13 +542,14 @@ describe.skipIf(!enabled)('live watermarks (Payload + real Cloudflare)', () => {
 			},
 		})
 	})
+
 	afterAll(async () => {
 		await ctx?.cleanup()
 		for (const uid of created) {
-			await client.deleteVideo(uid).catch(() => undefined)
+			await client.deleteVideo(uid).catch(() => {})
 		}
 		for (const uid of profiles) {
-			await client.deleteWatermark(uid).catch(() => undefined)
+			await client.deleteWatermark(uid).catch(() => {})
 		}
 	})
 
@@ -555,10 +566,10 @@ describe.skipIf(!enabled)('live watermarks (Payload + real Cloudflare)', () => {
 			},
 		})
 		expect(res.status).toBe(201)
-		const watermark = ((await res.json()) as any).doc
+		const watermark = (await res.json()).doc
 		const uid = watermark.profiles.cloudflare.id as string
 		profiles.add(uid)
-		expect(await client.getWatermark(uid)).toMatchObject({
+		await expect(client.getWatermark(uid)).resolves.toMatchObject({
 			downloadedFrom: WATERMARK_URL,
 			opacity: 0.7,
 			padding: 0.03,

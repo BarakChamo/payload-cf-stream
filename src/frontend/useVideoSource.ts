@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { VideoSource } from './source.js'
 import { getVideoSource, isVideoSourceExpired, videoDocId } from './source.js'
 
-export type UseVideoSourceOptions = {
+export interface UseVideoSourceOptions {
 	/** @description Payload's REST API base path. Default `/api`. */
 	apiBase?: string
 	/** @description Slug of the videos collection if you changed it. Default `videos`. */
@@ -17,7 +17,7 @@ export type UseVideoSourceOptions = {
 	fetch?: typeof fetch
 }
 
-export type UseVideoSourceResult = {
+export interface UseVideoSourceResult {
 	error: Error | null
 	loading: boolean
 	/** @description Fetches fresh URLs (and a fresh token for private videos). */
@@ -83,8 +83,8 @@ export const useVideoSource = (
 			}
 			setFetched(next)
 			setError(null)
-		} catch (err) {
-			setError(err instanceof Error ? err : new Error(String(err)))
+		} catch (error_) {
+			setError(error_ instanceof Error ? error_ : new Error(String(error_)))
 		} finally {
 			setLoading(false)
 		}
@@ -112,7 +112,9 @@ export const useVideoSource = (
 			}
 		}
 		document.addEventListener('visibilitychange', onVisible)
-		return () => document.removeEventListener('visibilitychange', onVisible)
+		return () => {
+			document.removeEventListener('visibilitychange', onVisible)
+		}
 	}, [refresh, source])
 
 	return {

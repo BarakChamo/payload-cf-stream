@@ -8,7 +8,7 @@
  * browsers read them.
  */
 
-export type StoryboardCue = {
+export interface StoryboardCue {
 	/** @description Seconds. */
 	end: number
 	/** @description Seconds. */
@@ -67,12 +67,12 @@ const parseVttTime = (value: string): number => {
  */
 export const parseStoryboardVtt = (text: string, baseUrl?: string): StoryboardCue[] => {
 	const cues: StoryboardCue[] = []
-	const blocks = text.replace(/\r\n?/g, '\n').split(/\n{2,}/)
+	const blocks = text.replaceAll(/\r\n?/g, '\n').split(/\n{2,}/)
 	for (const block of blocks) {
 		const lines = block.split('\n').filter(Boolean)
 		const timing = lines.findIndex((line) => line.includes('-->'))
-		const target = timing >= 0 ? lines[timing + 1]?.trim() : undefined
-		if (timing < 0 || !target) {
+		const target = timing !== -1 ? lines[timing + 1]?.trim() : undefined
+		if (timing === -1 || !target) {
 			continue
 		}
 		const [from, to] = lines[timing]!.split('-->')
@@ -113,5 +113,5 @@ export const storyboardCueAt = (cues: StoryboardCue[], seconds: number): null | 
 			return cue
 		}
 	}
-	return cues.length && seconds >= cues[cues.length - 1]!.end ? cues[cues.length - 1]! : null
+	return cues.length > 0 && seconds >= cues.at(-1)!.end ? cues.at(-1)! : null
 }

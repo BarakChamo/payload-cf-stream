@@ -1,18 +1,18 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 
-import { expect, it } from 'vitest'
+import { expect, it, test } from 'vitest'
 
 import { parseFakeArgs } from '../../../src/bin/args.js'
 
 const root = path.resolve(import.meta.dirname, '../../..')
 
-it('parses --provider bunny', () => {
+test('parses --provider bunny', () => {
 	expect(parseFakeArgs(['--provider', 'bunny']).provider).toBe('bunny')
 	expect(parseFakeArgs([], { VIDEO_PROVIDER: 'bunny' }).provider).toBe('bunny')
 })
 
-it('payload-video-streaming-fake --provider bunny serves the Stream API and shuts down on SIGTERM', async () => {
+test('payload-video-streaming-fake --provider bunny serves the Stream API and shuts down on SIGTERM', async () => {
 	const child = spawn(
 		process.execPath,
 		[
@@ -34,7 +34,9 @@ it('payload-video-streaming-fake --provider bunny serves the Stream API and shut
 	try {
 		const options = await new Promise<Record<string, string>>((resolve, reject) => {
 			let out = ''
-			const timer = setTimeout(() => reject(new Error(`fake did not start:\n${out}`)), 20_000)
+			const timer = setTimeout(() => {
+				reject(new Error(`fake did not start:\n${out}`))
+			}, 20_000)
 			child.stdout.on('data', (chunk: Buffer) => {
 				out += chunk.toString()
 				if (/libraryId:\s+\S+/.test(out) && /apiKey:\s+\S+/.test(out)) {
@@ -44,17 +46,19 @@ it('payload-video-streaming-fake --provider bunny serves the Stream API and shut
 					)
 				}
 			})
-			child.on('exit', (code) => reject(new Error(`fake exited early (${code}):\n${out}`)))
+			child.on('exit', (code) => {
+				reject(new Error(`fake exited early (${code}):\n${out}`))
+			})
 		})
 		expect(options.cdnHostname).toBe(`${options.apiBaseUrl}/cdn`)
 		const res = await fetch(`${options.apiBaseUrl}/library/${options.libraryId}/videos`, {
 			headers: { AccessKey: options.apiKey! },
 		})
 		expect(res.status).toBe(200)
-		expect(await res.json()).toMatchObject({ items: [], totalItems: 0 })
+		await expect(res.json()).resolves.toMatchObject({ items: [], totalItems: 0 })
 	} finally {
 		const exit = new Promise<null | number>((r) => child.on('exit', r))
 		child.kill('SIGTERM')
-		expect(await exit).toBe(0)
+		await expect(exit).resolves.toBe(0)
 	}
 }, 30_000)

@@ -5,7 +5,7 @@
  * The server answers `308` (or any 2xx) after each chunk; a `Range: bytes=0-N` header on the reply,
  * when present, tells us how much it has really received.
  */
-export type ChunkedUploadOptions = {
+export interface ChunkedUploadOptions {
 	/** @description Bytes per request. The last chunk may be smaller. */
 	chunkSize: number
 	/** @description Custom fetch (tests). */
@@ -36,7 +36,7 @@ export class ChunkedUpload {
 	async start(): Promise<void> {
 		const { chunkSize, file, headers, onProgress, url } = this.options
 		const doFetch =
-			this.options.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args))
+			this.options.fetch ?? (async (...args: Parameters<typeof fetch>) => globalThis.fetch(...args))
 		const total = file.size
 		const controller = new AbortController()
 		this.controller = controller

@@ -1,7 +1,7 @@
 import type { VideoStatus } from '../core/status.js'
 
 /** @description Options every fake provider server accepts. */
-export type FakeServerOptions = {
+export interface FakeServerOptions {
 	/** @description Move uploaded videos through processing to ready automatically. Default true. */
 	autoProcess?: boolean
 	/**
@@ -21,10 +21,13 @@ export type FakeServerOptions = {
 	publicUrl?: string
 }
 
-export type FakeRequestLog = { method: string; path: string }
+export interface FakeRequestLog {
+	method: string
+	path: string
+}
 
 /** @description A provider asset created directly in a fake (bypassing uploads). */
-export type FakeAssetInput = {
+export interface FakeAssetInput {
 	/** @description ISO timestamp, for listing order. */
 	createdAt?: string
 	creator?: string

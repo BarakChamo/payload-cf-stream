@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ChunkedUpload } from '../../src/components/chunkedUpload.js'
 
-type Call = { headers: Record<string, string>; method: string; size: number; url: string }
+interface Call {
+	headers: Record<string, string>
+	method: string
+	size: number
+	url: string
+}
 
 const server = (respond: (call: Call, index: number) => Response) => {
 	const calls: Call[] = []

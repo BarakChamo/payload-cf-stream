@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { CAPABILITIES, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { CAPABILITIES, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let ctx: TestContext
 beforeAll(async () => {
 	ctx = await setupTestPayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })

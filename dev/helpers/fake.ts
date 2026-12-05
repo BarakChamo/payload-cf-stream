@@ -2,12 +2,8 @@
  * @description The fake provider started by `npm run dev` (see scripts/dev.ts). It runs as its own process so it
  * survives Next.js worker restarts; this builds the provider factory options that point at it.
  */
-import {
-	FAKE_PROVIDERS,
-	type FakeProviderEntry,
-	type FakeProviderId,
-	isFakeProviderId,
-} from 'payload-video-streaming/testing'
+import { FAKE_PROVIDERS, isFakeProviderId } from 'payload-video-streaming/testing'
+import type { FakeProviderEntry, FakeProviderId } from 'payload-video-streaming/testing'
 
 /** @description `VIDEO_PROVIDER` (default `cloudflare`). */
 export const devProvider = (): FakeProviderId => {
@@ -33,7 +29,7 @@ export const fakeProvider = async (provider: FakeProviderId, overrides: object =
 	const entry: FakeProviderEntry = FAKE_PROVIDERS[provider]
 	const extra = entry.devOptions ? await entry.devOptions(url).catch(() => null) : {}
 	// Without the fake (and so without a Mux signing key), a signed instance can't be configured; nothing
-	// plays then anyway, so it goes unsigned.
+	// Plays then anyway, so it goes unsigned.
 	const { signedPlayback, ...rest } = overrides as { signedPlayback?: boolean }
 	return entry.provider(
 		{ ...entry.optionsForUrl(url), ...extra },

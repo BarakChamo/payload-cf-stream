@@ -18,6 +18,7 @@ beforeAll(async () => {
 		providerOptions: (fake) => fake.localSigningOptions(),
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -64,8 +65,8 @@ describe('signed playback', () => {
 			const signed = await playback(doc.id)
 			expect(signed).toMatchObject({ playbackId: signedDoc.playbackId, signed: true })
 			expect((await fetch(signed.urls.hls)).status).toBe(200)
-			expect((await fetch(open.urls.hls)).status).toBe(404) // the old public id is gone
-			expect((await fetch(signed.urls.hls.split('?')[0])).status).toBe(403) // no token
+			expect((await fetch(open.urls.hls)).status).toBe(404) // The old public id is gone
+			expect((await fetch(signed.urls.hls.split('?')[0])).status).toBe(403) // No token
 
 			options.signedPlayback = false
 			await getVideo(ctx.payload).applySigning()
@@ -81,7 +82,7 @@ describe('signed playback', () => {
 		const { doc } = await createVideoDoc(ctx, { duration: 1800, signedPlayback: true })
 		const body = await playback(doc.id)
 		const lifetime = (token(body.urls.hls).exp as number) - Math.floor(Date.now() / 1000)
-		// coverDuration: 1800 s × 2 + 600 s, above the 3600 s default.
+		// CoverDuration: 1800 s × 2 + 600 s, above the 3600 s default.
 		expect(lifetime).toBeGreaterThan(4100)
 		expect(lifetime).toBeLessThanOrEqual(4200)
 		expect(token(body.urls.hls)).toMatchObject({ aud: 'v', sub: doc.playbackId })
@@ -132,7 +133,7 @@ describe('captions', () => {
 			headers: { 'content-type': 'text/vtt' },
 		})
 		expect(res.status).toBe(200)
-		expect(((await res.json()) as any).caption).toMatchObject({
+		expect((await res.json()).caption).toMatchObject({
 			generated: false,
 			label: 'English',
 			language: 'en',
@@ -144,7 +145,7 @@ describe('captions', () => {
 		)
 		const served = await ctx.api('GET', source!.url.replace('http://localhost:3000/api', ''))
 		expect(served.status).toBe(200)
-		expect(await served.text()).toBe(VTT)
+		await expect(served.text()).resolves.toBe(VTT)
 
 		await ctx.api('PUT', `/${SLUG}/${doc.id}/captions/en`, {
 			as: 'editor',
@@ -156,9 +157,9 @@ describe('captions', () => {
 		expect(tracks[0]!.id).not.toBe(source!.trackId)
 
 		await waitFor(async () => {
-			const list = (await (
+			const list = await (
 				await ctx.api('GET', `/${SLUG}/${doc.id}/captions`, { as: 'viewer' })
-			).json()) as any
+			).json()
 			return list.captions[0]?.status === 'ready'
 		})
 		expect(
@@ -171,7 +172,7 @@ describe('captions', () => {
 		const { assetId, doc } = await createVideoDoc(ctx)
 		const res = await ctx.api('POST', `/${SLUG}/${doc.id}/captions/es/generate`, { as: 'editor' })
 		expect(res.status).toBe(200)
-		expect(((await res.json()) as any).caption).toMatchObject({
+		expect((await res.json()).caption).toMatchObject({
 			generated: true,
 			language: 'es',
 			status: 'processing',
@@ -195,7 +196,7 @@ describe('downloads (static renditions)', () => {
 			body: { type: 'default' },
 		})
 		expect(created.status).toBe(201)
-		expect(((await created.json()) as any).downloads).toMatchObject({
+		expect((await created.json()).downloads).toMatchObject({
 			default: { status: 'processing' },
 		})
 		// Creating it again is a no-op.
@@ -213,9 +214,9 @@ describe('downloads (static renditions)', () => {
 		).toEqual(['highest', 'audio-only'])
 
 		await waitFor(async () => {
-			const list = (await (
+			const list = await (
 				await ctx.api('GET', `/${SLUG}/${doc.id}/downloads`, { as: 'viewer' })
-			).json()) as any
+			).json()
 			return list.downloads.default?.status === 'ready' && list.downloads.audio?.status === 'ready'
 		})
 		const body = await playback(doc.id)
@@ -237,14 +238,13 @@ describe('downloads (static renditions)', () => {
 		const { assetId, doc } = await createVideoDoc(ctx)
 		ctx.fake.setMp4Support(assetId, 'capped-1080p', 'preparing')
 		const list = async () =>
-			(
-				(await (
-					await ctx.api('GET', `/${SLUG}/${doc.id}/downloads`, { as: 'viewer' })
-				).json()) as any
-			).downloads
-		expect(await list()).toEqual({ default: { percent: null, status: 'processing', url: null } })
+			(await (await ctx.api('GET', `/${SLUG}/${doc.id}/downloads`, { as: 'viewer' })).json())
+				.downloads
+		await expect(list()).resolves.toEqual({
+			default: { percent: null, status: 'processing', url: null },
+		})
 		ctx.fake.setMp4Support(assetId, 'capped-1080p', 'ready')
-		expect(await list()).toMatchObject({
+		await expect(list()).resolves.toMatchObject({
 			default: { status: 'ready', url: expect.stringMatching(/\/capped-1080p\.mp4$/) },
 		})
 		// Synced from the provider data: playback offers the legacy file.

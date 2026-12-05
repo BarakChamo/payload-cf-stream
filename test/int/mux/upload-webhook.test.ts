@@ -17,6 +17,7 @@ beforeAll(async () => {
 		providerOptions: (fake) => fake.webhookOptions(SECRET),
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -24,7 +25,7 @@ beforeEach(() => {
 	ctx.fake.setWebhook(null)
 })
 
-type UploadBody = {
+interface UploadBody {
 	assetId?: string
 	id: number | string
 	upload: { chunkSize: number; protocol: string; ref: { uploadId: string }; url: string }
@@ -40,7 +41,7 @@ const upload = async (body: object = {}, headers: Record<string, string> = {}) =
 	return (await res.json()) as UploadBody
 }
 
-const postWebhook = ({ body, headers }: { body: string; headers: Record<string, string> }) =>
+const postWebhook = async ({ body, headers }: { body: string; headers: Record<string, string> }) =>
 	ctx.api('POST', `/${SLUG}/webhook/mux`, { body, headers })
 
 describe('direct uploads', () => {
@@ -56,7 +57,7 @@ describe('direct uploads', () => {
 			cors_origin: 'https://cms.example.com',
 			new_asset_settings: { meta: { title: 'Clip' }, playback_policies: ['public'] },
 		})
-		expect(await getDoc(ctx, body.id)).toMatchObject({
+		await expect(getDoc(ctx, body.id)).resolves.toMatchObject({
 			assetId: null,
 			playbackId: null,
 			status: 'waiting',
@@ -96,8 +97,8 @@ describe('direct uploads', () => {
 		expect(doc.playbackId).toBe(ctx.fake.assets.get(assetId)!.playback_ids![0]!.id)
 
 		ctx.fake.setStatus(assetId, 'ready')
-		expect(await getVideo(ctx.payload).syncPending()).toMatchObject({ failed: 0 })
-		expect(await getDoc(ctx, body.id)).toMatchObject({
+		await expect(getVideo(ctx.payload).syncPending()).resolves.toMatchObject({ failed: 0 })
+		await expect(getDoc(ctx, body.id)).resolves.toMatchObject({
 			duration: 5,
 			height: 720,
 			readyToStream: true,
@@ -110,7 +111,7 @@ describe('direct uploads', () => {
 		const body = await upload()
 		ctx.fake.failUpload(body.upload.ref.uploadId, 'timed_out')
 		await getVideo(ctx.payload).syncPending()
-		expect(await getDoc(ctx, body.id)).toMatchObject({
+		await expect(getDoc(ctx, body.id)).resolves.toMatchObject({
 			error: { code: 'upload_timed_out' },
 			status: 'error',
 		})
@@ -128,19 +129,24 @@ describe('webhooks', () => {
 		const body = await upload()
 		const { assetId } = ctx.fake.simulateUpload(body.upload.ref)
 		const created = await postWebhook(ctx.fake.buildUploadWebhook(body.upload.ref.uploadId, SECRET))
-		expect(await created.json()).toEqual({ matched: true, ok: true })
-		expect(await getDoc(ctx, body.id)).toMatchObject({
+		await expect(created.json()).resolves.toEqual({ matched: true, ok: true })
+		await expect(getDoc(ctx, body.id)).resolves.toMatchObject({
 			assetId,
 			status: 'processing',
 			uploadId: body.upload.ref.uploadId,
 		})
 
 		ctx.fake.setStatus(assetId, 'ready')
-		expect(await (await postWebhook(ctx.fake.buildWebhook(assetId, SECRET))).json()).toEqual({
+		await expect(
+			(await postWebhook(ctx.fake.buildWebhook(assetId, SECRET))).json(),
+		).resolves.toEqual({
 			matched: true,
 			ok: true,
 		})
-		expect(await getDoc(ctx, body.id)).toMatchObject({ readyToStream: true, status: 'ready' })
+		await expect(getDoc(ctx, body.id)).resolves.toMatchObject({
+			readyToStream: true,
+			status: 'ready',
+		})
 	})
 
 	it('links an asset event by its upload id when video.upload.asset_created was missed', async () => {
@@ -149,11 +155,13 @@ describe('webhooks', () => {
 		ctx.fake.setStatus(assetId, 'ready')
 		// The document has no asset id yet: only `data.upload_id` ties the event to it.
 		expect((await getDoc(ctx, body.id)).assetId).toBeNull()
-		expect(await (await postWebhook(ctx.fake.buildWebhook(assetId, SECRET))).json()).toEqual({
+		await expect(
+			(await postWebhook(ctx.fake.buildWebhook(assetId, SECRET))).json(),
+		).resolves.toEqual({
 			matched: true,
 			ok: true,
 		})
-		expect(await getDoc(ctx, body.id)).toMatchObject({
+		await expect(getDoc(ctx, body.id)).resolves.toMatchObject({
 			assetId,
 			status: 'ready',
 			uploadId: body.upload.ref.uploadId,
@@ -163,23 +171,23 @@ describe('webhooks', () => {
 	it('reads the current state, so duplicate and out-of-order deliveries are harmless', async () => {
 		const body = await upload()
 		const { assetId } = ctx.fake.simulateUpload(body.upload.ref)
-		const stale = ctx.fake.buildWebhook(assetId, SECRET) // sent while preparing…
+		const stale = ctx.fake.buildWebhook(assetId, SECRET) // Sent while preparing…
 		ctx.fake.setStatus(assetId, 'ready')
 		const ready = ctx.fake.buildWebhook(assetId, SECRET)
 		await postWebhook(ready)
 		await postWebhook(stale) // …delivered after "ready"
-		expect(await getDoc(ctx, body.id)).toMatchObject({ status: 'ready' })
+		await expect(getDoc(ctx, body.id)).resolves.toMatchObject({ status: 'ready' })
 
 		const before = ctx.fake.requests.length
-		await postWebhook(ready) // a duplicate delivery of the same event id
-		expect(ctx.fake.requests.length).toBe(before)
+		await postWebhook(ready) // A duplicate delivery of the same event id
+		expect(ctx.fake.requests).toHaveLength(before)
 	})
 
 	it('accepts webhooks the fake sends on its own, end to end', async () => {
 		// No HTTP server in these tests: deliver the fake's webhooks through the Payload handler.
 		const delivered: Promise<Response>[] = []
 		const realFetch = globalThis.fetch
-		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input)
 			if (url.startsWith('http://payload.test/')) {
 				const response = ctx.api('POST', `/${SLUG}/webhook/mux`, {
@@ -190,14 +198,14 @@ describe('webhooks', () => {
 				return response
 			}
 			return realFetch(input, init)
-		}) as typeof fetch
+		}
 		try {
 			ctx.fake.setWebhook('http://payload.test/webhook', SECRET)
 			const body = await upload()
 			const { assetId } = ctx.fake.simulateUpload(body.upload.ref)
 			await waitFor(async () => delivered.length >= 2)
 			await Promise.all(delivered)
-			expect(await getDoc(ctx, body.id)).toMatchObject({ assetId, status: 'processing' })
+			await expect(getDoc(ctx, body.id)).resolves.toMatchObject({ assetId, status: 'processing' })
 		} finally {
 			globalThis.fetch = realFetch
 		}
@@ -232,6 +240,7 @@ describe('server uploads and imports', () => {
 		// Assets must become ready on their own here.
 		;(ctx.fake as unknown as { options: { autoProcess: boolean } }).options.autoProcess = true
 	})
+
 	afterAll(() => {
 		;(ctx.fake as unknown as { options: { autoProcess: boolean } }).options.autoProcess = false
 	})
@@ -261,6 +270,7 @@ describe('server uploads and imports', () => {
 			client().retryBaseDelayMs = 1
 			;(ctx.provider.options.upload as { chunkSize: number }).chunkSize = 256 * 1024
 		})
+
 		afterAll(() => {
 			client().retryBaseDelayMs = delay
 			;(ctx.provider.options.upload as { chunkSize: number }).chunkSize = chunkSize

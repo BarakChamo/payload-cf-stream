@@ -138,8 +138,8 @@ export class BunnyStreamProvider implements VideoProvider {
 		})
 
 		this.captions = {
-			generate: (ref, language) => this.generateCaption(requireGuid(ref), language),
-			list: (ref) => this.listCaptions(requireGuid(ref)),
+			generate: async (ref, language) => this.generateCaption(requireGuid(ref), language),
+			list: async (ref) => this.listCaptions(requireGuid(ref)),
 			remove: async (ref, language) => {
 				const guid = requireGuid(ref)
 				this.pendingCaptions.get(guid)?.delete(language.replace(/-auto$/i, ''))
@@ -152,7 +152,7 @@ export class BunnyStreamProvider implements VideoProvider {
 		}
 
 		if (this.options.webhook.secret) {
-			this.webhook = { handle: (input) => this.handleWebhook(input) }
+			this.webhook = { handle: async (input) => this.handleWebhook(input) }
 		}
 	}
 
@@ -188,12 +188,12 @@ export class BunnyStreamProvider implements VideoProvider {
 			title: input.title,
 		})
 		const metaTags = toMetaTags(input.meta, input.creator)
-		if (metaTags.length) {
+		if (metaTags.length > 0) {
 			try {
 				await this.client.updateVideo(video.guid, { metaTags })
-			} catch (err) {
+			} catch (error) {
 				await this.client.deleteVideo(video.guid).catch(() => undefined)
-				throw err
+				throw error
 			}
 			video.metaTags = metaTags
 		}
@@ -266,9 +266,9 @@ export class BunnyStreamProvider implements VideoProvider {
 		}
 		await this.client
 			.updateVideo(guid, { metaTags: toMetaTags(input.meta, input.creator), title: input.title })
-			.catch(async (err) => {
+			.catch(async (error) => {
 				await this.client.deleteVideo(guid).catch(() => undefined)
-				throw err
+				throw error
 			})
 		const asset = this.asset(await this.client.getVideo(guid))
 		// Bunny is fetching the file, so the video isn't waiting for an upload from us.
@@ -279,9 +279,9 @@ export class BunnyStreamProvider implements VideoProvider {
 		const video = await this.createVideo(input)
 		try {
 			await this.client.uploadVideo(video.guid, input.file)
-		} catch (err) {
+		} catch (error) {
 			await this.client.deleteVideo(video.guid).catch(() => undefined)
-			throw err
+			throw error
 		}
 		return this.asset(await this.client.getVideo(video.guid))
 	}
@@ -293,11 +293,11 @@ export class BunnyStreamProvider implements VideoProvider {
 	async getAsset(ref: ProviderRef): Promise<NeutralAsset | null> {
 		try {
 			return this.asset(await this.client.getVideo(requireGuid(ref)))
-		} catch (err) {
-			if (err instanceof BunnyStreamError && err.isNotFound) {
+		} catch (error) {
+			if (error instanceof BunnyStreamError && error.isNotFound) {
 				return null
 			}
-			throw err
+			throw error
 		}
 	}
 
@@ -336,9 +336,11 @@ export class BunnyStreamProvider implements VideoProvider {
 		if (patch.title !== undefined || patch.meta !== undefined) {
 			const current = await this.client.getVideo(guid)
 			await this.client.updateVideo(guid, {
-				...(patch.meta !== undefined
-					? { metaTags: toMetaTags(patch.meta, metaTag(current.metaTags, 'creator') ?? undefined) }
-					: {}),
+				...(patch.meta === undefined
+					? {}
+					: {
+							metaTags: toMetaTags(patch.meta, metaTag(current.metaTags, 'creator') ?? undefined),
+						}),
 				...(patch.title ? { title: patch.title } : {}),
 			})
 		}
@@ -507,7 +509,7 @@ export class BunnyStreamProvider implements VideoProvider {
 					})
 				}
 			}
-			if (!pending.size) {
+			if (pending.size === 0) {
 				this.pendingCaptions.delete(guid)
 			}
 		}
@@ -580,7 +582,7 @@ export class BunnyStreamProvider implements VideoProvider {
 				status: 400 as const,
 			}
 		}
-		const event = payload as BunnyWebhookPayload
+		const event = payload
 		if (event.IsLiveStreamWebhook || String(event.VideoLibraryId) !== this.options.libraryId) {
 			return { events: [], ok: true as const }
 		}

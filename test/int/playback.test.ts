@@ -1,12 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import {
-	CAPABILITIES,
-	createVideoDoc,
-	setupTestPayload,
-	SLUG,
-	type TestContext,
-} from '../helpers/payload.js'
+import { CAPABILITIES, createVideoDoc, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 describe('playback', () => {
 	let ctx: TestContext
@@ -24,6 +19,7 @@ describe('playback', () => {
 			providerOptions: (fake) => fake.localSigningOptions(),
 		})
 	})
+
 	afterAll(async () => {
 		await ctx?.cleanup()
 	})
@@ -103,7 +99,7 @@ describe('playback', () => {
 		expect((await ctx.api('GET', `/${SLUG}/${doc.id}/playback?expiresIn=-5`)).status).toBe(400)
 		const empty = await ctx.payload.create({
 			collection: SLUG,
-			data: { title: 'none' } as never,
+			data: { title: 'none' },
 			overrideAccess: true,
 		})
 		expect((await ctx.api('GET', `/${SLUG}/${empty.id}/playback`)).status).toBe(409)
@@ -111,7 +107,7 @@ describe('playback', () => {
 
 	it('hides videos from users without collection read access (404, not 403)', async () => {
 		const { doc } = await createVideoDoc(ctx)
-		const read = ctx.payload.collections[SLUG]!.config.access
+		const read = ctx.payload.collections[SLUG].config.access
 		const original = read.read
 		read.read = ({ req }) => Boolean(req.user)
 		try {

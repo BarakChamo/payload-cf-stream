@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 
-import { expect, it } from 'vitest'
+import { expect, it, test } from 'vitest'
 
 const root = path.resolve(import.meta.dirname, '../..')
 
-it('payload-video-streaming-fake starts the Cloudflare fake, serves its API and shuts down on SIGTERM', async () => {
+test('payload-video-streaming-fake starts the Cloudflare fake, serves its API and shuts down on SIGTERM', async () => {
 	const child = spawn(
 		process.execPath,
 		[
@@ -27,7 +27,9 @@ it('payload-video-streaming-fake starts the Cloudflare fake, serves its API and 
 	try {
 		const apiBaseUrl = await new Promise<string>((resolve, reject) => {
 			let out = ''
-			const timer = setTimeout(() => reject(new Error(`fake did not start:\n${out}`)), 20_000)
+			const timer = setTimeout(() => {
+				reject(new Error(`fake did not start:\n${out}`))
+			}, 20_000)
 			child.stdout.on('data', (chunk: Buffer) => {
 				out += chunk.toString()
 				const match = /apiBaseUrl:\s+(\S+)/.exec(out)
@@ -36,7 +38,9 @@ it('payload-video-streaming-fake starts the Cloudflare fake, serves its API and 
 					resolve(match[1]!)
 				}
 			})
-			child.on('exit', (code) => reject(new Error(`fake exited early (${code}):\n${out}`)))
+			child.on('exit', (code) => {
+				reject(new Error(`fake exited early (${code}):\n${out}`))
+			})
 		})
 		const res = await fetch(`${apiBaseUrl}/accounts/fake-account/stream`, {
 			headers: { authorization: 'Bearer fake-token' },
@@ -46,11 +50,11 @@ it('payload-video-streaming-fake starts the Cloudflare fake, serves its API and 
 	} finally {
 		const exit = new Promise<null | number>((r) => child.on('exit', r))
 		child.kill('SIGTERM')
-		expect(await exit).toBe(0)
+		await expect(exit).resolves.toBe(0)
 	}
 }, 30_000)
 
-it('payload-video-streaming-fake --provider mux starts the Mux fake', async () => {
+test('payload-video-streaming-fake --provider mux starts the Mux fake', async () => {
 	const child = spawn(
 		process.execPath,
 		[
@@ -72,15 +76,19 @@ it('payload-video-streaming-fake --provider mux starts the Mux fake', async () =
 	try {
 		const output = await new Promise<string>((resolve, reject) => {
 			let out = ''
-			const timer = setTimeout(() => reject(new Error(`fake did not start:\n${out}`)), 20_000)
+			const timer = setTimeout(() => {
+				reject(new Error(`fake did not start:\n${out}`))
+			}, 20_000)
 			child.stdout.on('data', (chunk: Buffer) => {
 				out += chunk.toString()
-				if (/tokenSecret:/.test(out)) {
+				if (out.includes('tokenSecret:')) {
 					clearTimeout(timer)
 					resolve(out)
 				}
 			})
-			child.on('exit', (code) => reject(new Error(`fake exited early (${code}):\n${out}`)))
+			child.on('exit', (code) => {
+				reject(new Error(`fake exited early (${code}):\n${out}`))
+			})
 		})
 		const apiBaseUrl = /apiBaseUrl:\s+(\S+)/.exec(output)![1]!
 		expect(JSON.parse(/delivery:\s+(\{.*\})/.exec(output)![1]!)).toEqual({
@@ -98,6 +106,6 @@ it('payload-video-streaming-fake --provider mux starts the Mux fake', async () =
 	} finally {
 		const exit = new Promise<null | number>((r) => child.on('exit', r))
 		child.kill('SIGTERM')
-		expect(await exit).toBe(0)
+		await expect(exit).resolves.toBe(0)
 	}
 }, 30_000)

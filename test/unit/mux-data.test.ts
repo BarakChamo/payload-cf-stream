@@ -25,7 +25,7 @@ describe('muxDataMetadata', () => {
 			env_key: 'env1',
 			player_init_time: 1000,
 			player_name: 'payload-video-streaming',
-			video_duration: 12346,
+			video_duration: 12_346,
 			video_id: '7',
 			video_stream_type: 'on-demand',
 			video_title: 'Launch',
@@ -80,7 +80,7 @@ describe('monitorMuxData', () => {
 			hlsjs: hls,
 		})
 		stop()
-		expect(destroy).toHaveBeenCalledOnce()
+		expect(destroy).toHaveBeenCalledTimes(1)
 	})
 
 	it('monitors a native player without hls.js options, and stopping is safe without a monitor', () => {
@@ -88,7 +88,9 @@ describe('monitorMuxData', () => {
 		const video = {} as HTMLMediaElement
 		const stop = monitorMuxData({ monitor }, video, source, { debug: true })
 		expect(monitor.mock.calls[0]![1]).toEqual({ data: expect.any(Object), debug: true })
-		expect(() => stop()).not.toThrow()
+		expect(() => {
+			stop()
+		}).not.toThrow()
 		const destroyMonitor = vi.fn()
 		monitorMuxData({ destroyMonitor, monitor }, video, source)()
 		expect(destroyMonitor).toHaveBeenCalledWith(video)

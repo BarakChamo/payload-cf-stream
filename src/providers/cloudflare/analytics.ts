@@ -37,12 +37,12 @@ const SERIES_LIMIT = 1000
 const COUNTRY_LIMIT = 300
 
 /** @description A row of `streamMinutesViewedAdaptiveGroups`. */
-export type MinutesViewedGroup = {
+export interface MinutesViewedGroup {
 	dimensions: { clientCountryName?: string; date?: string; datetimeHour?: string }
 	sum: { minutesViewed: number }
 }
 
-export type GraphqlError = {
+export interface GraphqlError {
 	extensions?: { code?: string }
 	message: string
 	path?: null | (number | string)[]
@@ -154,12 +154,12 @@ export const analyticsError = (
 	httpStatus: number,
 ): CloudflareStreamError => {
 	const detail = errors.map((e) => e.message).join('; ')
-	const codes = errors.map((e) => e.extensions?.code)
+	const codes = new Set(errors.map((e) => e.extensions?.code))
 	const unauthorized =
 		httpStatus === 401 ||
 		httpStatus === 403 ||
-		codes.includes('authz') ||
-		codes.includes('authn') ||
+		codes.has('authz') ||
+		codes.has('authn') ||
 		errors.some((e) =>
 			/not authorized|does not have access|authentication|unauthorized/i.test(e.message),
 		)
@@ -196,7 +196,7 @@ export class StreamAnalytics {
 			url: string
 		},
 	) {
-		this.fetchImpl = options.fetch ?? ((...args) => globalThis.fetch(...args))
+		this.fetchImpl = options.fetch ?? (async (...args) => globalThis.fetch(...args))
 	}
 
 	/** @description Stats of one video (`uid`), or of the account when `uid` is omitted. */
@@ -212,8 +212,8 @@ export class StreamAnalytics {
 				},
 				method: 'POST',
 			})
-		} catch (err) {
-			const cause = err as Error & { cause?: { code?: string; message?: string } }
+		} catch (error) {
+			const cause = error as Error & { cause?: { code?: string; message?: string } }
 			throw new CloudflareStreamError(
 				`Could not reach the Cloudflare Analytics API: ${cause.cause?.code ?? cause.cause?.message ?? cause.message}`,
 				0,
@@ -227,13 +227,13 @@ export class StreamAnalytics {
 		try {
 			body = JSON.parse(text) as typeof body
 		} catch {
-			// not JSON: reported below
+			// Not JSON: reported below
 		}
 		// Cloudflare's REST-style envelope (e.g. a rejected token) has `errors` with `code` and `message` too.
-		const errors = (body.errors ?? []) as GraphqlError[]
-		if (!response.ok || errors.length) {
+		const errors = body.errors ?? []
+		if (!response.ok || errors.length > 0) {
 			throw analyticsError(
-				errors.length ? errors : [{ message: text.slice(0, 200) || `HTTP ${response.status}` }],
+				errors.length > 0 ? errors : [{ message: text.slice(0, 200) || `HTTP ${response.status}` }],
 				response.status,
 			)
 		}

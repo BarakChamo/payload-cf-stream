@@ -6,7 +6,7 @@ import type { CreateUploadResult } from '../types.js'
 import type { PluginApi } from './api.js'
 import { ChunkedUpload } from './chunkedUpload.js'
 
-export type VideoUploadOptions = {
+export interface VideoUploadOptions {
 	/** @description Replace the video of this document instead of creating one. */
 	id?: number | string
 	/** @description Provider id for a new document. Default: the plugin's default provider. */
@@ -19,13 +19,13 @@ export type VideoUploadOptions = {
 	watermark?: null | number | string
 }
 
-export type VideoUploadCallbacks = {
+export interface VideoUploadCallbacks {
 	/** @description The document and provider upload exist; the file starts sending. */
 	onCreated?: (result: CreateUploadResult) => void
 	onProgress?: (loaded: number, total: number) => void
 }
 
-export type VideoUploadController = {
+export interface VideoUploadController {
 	/** @description Stops the upload for good; `done` rejects with "Upload cancelled". */
 	cancel(): void
 	/**
@@ -67,7 +67,7 @@ export const uploadVideoFile = (
 			size: file.size,
 			title: options.title,
 			type: file.type || undefined,
-			...(options.watermark !== undefined ? { watermark: options.watermark } : {}),
+			...(options.watermark === undefined ? {} : { watermark: options.watermark }),
 		})
 		if (isCancelled) {
 			throw cancelled()
@@ -80,7 +80,7 @@ export const uploadVideoFile = (
 			const { Upload } = await import('tus-js-client')
 			await new Promise<void>((resolve, reject) => {
 				const tus: TusUpload = new Upload(file, {
-					// tus-js-client casts the option with Number(), so an explicit undefined would become NaN
+					// Tus-js-client casts the option with Number(), so an explicit undefined would become NaN
 					// (empty PATCH requests forever). Leave it out to keep the default: one request.
 					...(upload.chunkSize ? { chunkSize: upload.chunkSize } : {}),
 					endpoint: upload.endpoint,
@@ -88,15 +88,22 @@ export const uploadVideoFile = (
 					metadata: { filename: file.name, filetype: file.type, ...upload.metadata },
 					onError: reject,
 					onProgress,
-					onSuccess: () => resolve(),
-					retryDelays: [0, 1000, 3000, 5000, 10000],
+					onSuccess: () => {
+						resolve()
+					},
+					retryDelays: [0, 1000, 3000, 5000, 10_000],
 					uploadSize: file.size,
 					uploadUrl: upload.uploadUrl,
 				})
-				pausable = { pause: () => void tus.abort(), resume: () => tus.start() }
+				pausable = {
+					pause: () => void tus.abort(),
+					resume: () => {
+						tus.start()
+					},
+				}
 				abort = () => {
 					// Ask the server to discard the partial upload; not every tus server supports termination.
-					tus.abort(true).catch(() => undefined)
+					tus.abort(true).catch(() => {})
 					reject(cancelled())
 				}
 				canPause = true
@@ -113,14 +120,19 @@ export const uploadVideoFile = (
 				url: upload.url,
 			})
 			await new Promise<void>((resolve, reject) => {
-				const start = () =>
-					chunked.start().then(resolve, (err: Error) => {
+				const start = async () =>
+					chunked.start().then(resolve, (error: Error) => {
 						// A pause aborts the request in flight; only real failures (or a cancel) end the upload.
-						if (isCancelled || err.name !== 'AbortError') {
-							reject(isCancelled ? cancelled() : err)
+						if (isCancelled || error.name !== 'AbortError') {
+							reject(isCancelled ? cancelled() : error)
 						}
 					})
-				pausable = { pause: () => chunked.pause(), resume: () => void start() }
+				pausable = {
+					pause: () => {
+						chunked.pause()
+					},
+					resume: () => void start(),
+				}
 				abort = () => {
 					chunked.pause()
 					reject(cancelled())
@@ -133,14 +145,21 @@ export const uploadVideoFile = (
 		} else {
 			await new Promise<void>((resolve, reject) => {
 				const xhr = new XMLHttpRequest()
-				abort = () => xhr.abort()
+				abort = () => {
+					xhr.abort()
+				}
 				xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded, e.total)
-				xhr.onload = () =>
+				xhr.onload = () => {
 					xhr.status >= 200 && xhr.status < 300
 						? resolve()
 						: reject(new Error(`Upload failed (HTTP ${xhr.status})`))
-				xhr.onerror = () => reject(new Error('Network error during upload'))
-				xhr.onabort = () => reject(cancelled())
+				}
+				xhr.onerror = () => {
+					reject(new Error('Network error during upload'))
+				}
+				xhr.onabort = () => {
+					reject(cancelled())
+				}
 				const form = new FormData()
 				form.append(upload.fieldName ?? 'file', file, upload.fileName || file.name)
 				xhr.open('POST', upload.url)

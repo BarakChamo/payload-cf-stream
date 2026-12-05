@@ -1,9 +1,10 @@
 /** @description Argument parsing for the CLIs, kept free of side effects so it can be unit tested. */
 import { parseArgs } from 'node:util'
 
-import { FAKE_PROVIDER_IDS, type FakeProviderId, isFakeProviderId } from '../testing/index.js'
+import { FAKE_PROVIDER_IDS, isFakeProviderId } from '../testing/index.js'
+import type { FakeProviderId } from '../testing/index.js'
 
-export type FakeCliOptions = {
+export interface FakeCliOptions {
 	delayMs: number
 	hlsFixtureDir?: string
 	port: number
@@ -37,7 +38,7 @@ export const parseFakeArgs = (
 	}
 	const port = Number(values.port ?? env.VIDEO_FAKE_PORT ?? env.PORT ?? 4870)
 	const delayMs = Number(values.delay ?? env.VIDEO_FAKE_DELAY_MS ?? 1500)
-	if (!Number.isInteger(port) || port < 0 || port > 65535) {
+	if (!Number.isInteger(port) || port < 0 || port > 65_535) {
 		throw new Error(`Invalid port "${values.port ?? env.VIDEO_FAKE_PORT ?? env.PORT}"`)
 	}
 	if (!(delayMs >= 0)) {
@@ -52,7 +53,7 @@ export const parseFakeArgs = (
 	}
 }
 
-export type MigrateCliOptions = {
+export interface MigrateCliOptions {
 	config?: string
 	dryRun: boolean
 	from: string
@@ -82,7 +83,7 @@ export const parseMigrateArgs = (argv: string[]): MigrateCliOptions => {
 	}
 }
 
-export type OrphansCliOptions = {
+export interface OrphansCliOptions {
 	/** @description `null`: every creator (`--all-creators`); undefined: the plugin's default. */
 	creator?: null | string
 	config?: string
@@ -135,7 +136,7 @@ export const parseOrphansArgs = (argv: string[]): OrphansCliOptions => {
 	}
 }
 
-export type WebhooksCliOptions = {
+export interface WebhooksCliOptions {
 	apiRoute: string
 	check: boolean
 	collection: string
@@ -188,7 +189,7 @@ export const parseWebhooksArgs = (
 			`--${values.register ? 'register' : 'check'} needs your site's public URL: --url https://example.com`,
 		)
 	}
-	const apiRoute = `/${(values['api-route'] ?? '/api').replace(/^\/+|\/+$/g, '')}`
+	const apiRoute = `/${(values['api-route'] ?? '/api').replaceAll(/^\/+|\/+$/g, '')}`
 	return {
 		apiRoute,
 		check: Boolean(values.check),

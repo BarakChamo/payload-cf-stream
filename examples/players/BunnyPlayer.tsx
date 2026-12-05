@@ -1,11 +1,7 @@
 'use client'
 
-import {
-	type VideoPlayerProps,
-	VideoFrame,
-	VideoIframe,
-	videoIframeSrc,
-} from 'payload-video-streaming/react'
+import { VideoFrame, VideoIframe, videoIframeSrc } from 'payload-video-streaming/react'
+import type { VideoPlayerProps } from 'payload-video-streaming/react'
 /**
  * @description Bunny Stream's own player (the iframe at player.mediadelivery.net), controlled from
  * your page with player.js (`npm install player.js`), which Bunny's player implements: play, pause,
@@ -40,9 +36,9 @@ export const BunnyPlayer = ({ className, onReady, options, source, title }: Bunn
 		}
 		let player: Player | undefined
 		let cancelled = false
-		// player.js only connects if the Player exists before Bunny's player announces itself, which it
-		// does once, as soon as it loads. So load player.js first, then point the iframe at the video
-		// and create the Player in the same tick: the iframe can't load before this code finishes.
+		// Player.js only connects if the Player exists before Bunny's player announces itself, which it
+		// Does once, as soon as it loads. So load player.js first, then point the iframe at the video
+		// And create the Player in the same tick: the iframe can't load before this code finishes.
 		void import('player.js').then(({ default: playerjs }) => {
 			if (cancelled) {
 				return

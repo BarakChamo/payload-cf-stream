@@ -1,9 +1,9 @@
-import { expect, it } from 'vitest'
+import { expect, it, test } from 'vitest'
 
 import { StreamClient } from '../../../src/providers/cloudflare/client.js'
 import { startFakeCloudflareStream } from '../../../src/testing/cloudflare.js'
 
-it('hands out URLs on the configured public URL (e.g. behind portless)', async () => {
+test('hands out URLs on the configured public URL (e.g. behind portless)', async () => {
 	const fake = await startFakeCloudflareStream({ publicUrl: 'http://fake.myapp.localhost/' })
 	try {
 		expect(fake.apiBaseUrl).toBe('http://fake.myapp.localhost/client/v4')

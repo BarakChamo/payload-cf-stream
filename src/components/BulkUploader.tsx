@@ -7,9 +7,10 @@ import type { PluginApi } from './api.js'
 import { formatBytes } from './format.js'
 import { Notice, Progress, PvsButton, StatusPill } from './ui.js'
 import { useT } from './useT.js'
-import { type QueuedUpload, useUploadQueue } from './useUploadQueue.js'
+import { useUploadQueue } from './useUploadQueue.js'
+import type { QueuedUpload } from './useUploadQueue.js'
 
-export type BulkUploaderProps = {
+export interface BulkUploaderProps {
 	api: PluginApi
 	/** @description Uploads running at once. Default 3. */
 	concurrency?: number
@@ -79,7 +80,9 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({
 				className={`pvs-dropzone pvs-dropzone--compact${dragging ? ' pvs-dropzone--active' : ''}`}
 				data-testid="video-bulk-dropzone"
 				onClick={() => inputRef.current?.click()}
-				onDragLeave={() => setDragging(false)}
+				onDragLeave={() => {
+					setDragging(false)
+				}}
 				onDragOver={(e) => {
 					e.preventDefault()
 					setDragging(true)
@@ -155,22 +158,38 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({
 								{item.status === 'uploading' &&
 									item.result &&
 									item.result.upload.protocol !== 'post' && (
-										<PvsButton onClick={() => queue.pause(item.key)}>
+										<PvsButton
+											onClick={() => {
+												queue.pause(item.key)
+											}}
+										>
 											{t('payload-video-streaming:pause')}
 										</PvsButton>
 									)}
 								{item.status === 'paused' && (
-									<PvsButton onClick={() => queue.resume(item.key)}>
+									<PvsButton
+										onClick={() => {
+											queue.resume(item.key)
+										}}
+									>
 										{t('payload-video-streaming:resume')}
 									</PvsButton>
 								)}
 								{['paused', 'queued', 'uploading'].includes(item.status) && (
-									<PvsButton onClick={() => queue.cancel(item.key)}>
+									<PvsButton
+										onClick={() => {
+											queue.cancel(item.key)
+										}}
+									>
 										{t('payload-video-streaming:cancel')}
 									</PvsButton>
 								)}
 								{(item.status === 'error' || item.status === 'cancelled') && (
-									<PvsButton onClick={() => queue.retry(item.key)}>
+									<PvsButton
+										onClick={() => {
+											queue.retry(item.key)
+										}}
+									>
 										{t('payload-video-streaming:retry')}
 									</PvsButton>
 								)}

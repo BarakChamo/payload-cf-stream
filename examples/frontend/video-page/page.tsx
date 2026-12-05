@@ -10,10 +10,11 @@ import config from '@payload-config'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers.js'
 import { notFound } from 'next/navigation.js'
-import { getPayload, type PayloadRequest } from 'payload'
+import { getPayload } from 'payload'
+import type { PayloadRequest } from 'payload'
 import { getVideoSource, Video } from 'payload-video-streaming/react'
 
-type VideoDoc = {
+interface VideoDoc {
 	captions?: { label?: string; language: string }[]
 	duration?: number
 	id: number | string
@@ -30,7 +31,7 @@ const loadVideo = async (id: string): Promise<null | VideoDoc> => {
 			collection: 'videos' as never,
 			depth: 0,
 			overrideAccess: false,
-			user: user as PayloadRequest['user'],
+			user: user,
 		})
 		.catch(() => null)) as null | VideoDoc
 }

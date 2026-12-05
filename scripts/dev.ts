@@ -8,19 +8,20 @@
  * and the fake gets its own route, fake.payload-video-streaming.localhost. Without it (`npm run
  * dev:direct` or the E2E suite), the app uses --port/PORT and the fake a free local port.
  */
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(import.meta.dirname, '..')
 const envFile = path.join(root, '.env')
 if (existsSync(envFile)) {
 	for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
 		const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line)
 		if (m?.[1] && process.env[m[1]] === undefined) {
-			process.env[m[1]] = m[2]!.replace(/^['"]|['"]$/g, '')
+			process.env[m[1]] = m[2]!.replaceAll(/^['"]|['"]$/g, '')
 		}
 	}
 }
@@ -47,13 +48,15 @@ const env: NodeJS.ProcessEnv = {
 }
 const bin = (name: string) => path.join(root, 'node_modules', '.bin', name)
 
-const freePort = () =>
+const freePort = async () =>
 	new Promise<number>((resolve, reject) => {
 		const server = createServer()
 		server.once('error', reject)
 		server.listen(0, '127.0.0.1', () => {
 			const { port: free } = server.address() as { port: number }
-			server.close(() => resolve(free))
+			server.close(() => {
+				resolve(free)
+			})
 		})
 	})
 
@@ -63,7 +66,7 @@ if (useFake) {
 	env.VIDEO_FAKE_PORT ||= String(await freePort())
 	const portlessUrl = process.env.PORTLESS_URL
 	if (portlessUrl && !env.VIDEO_FAKE_PUBLIC_URL) {
-		// e.g. http://payload-video-streaming.localhost → route fake.payload-video-streaming → the fake's port
+		// E.g. http://payload-video-streaming.localhost → route fake.payload-video-streaming → the fake's port
 		const app = new URL(portlessUrl)
 		const name = `fake.${app.hostname.split('.').slice(0, -1).join('.')}`
 		try {
@@ -73,7 +76,7 @@ if (useFake) {
 				try {
 					execFileSync('portless', ['alias', '--remove', name], { stdio: 'ignore' })
 				} catch {
-					// proxy already gone
+					// Proxy already gone
 				}
 			})
 		} catch {

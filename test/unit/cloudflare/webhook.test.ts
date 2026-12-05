@@ -14,7 +14,7 @@ const body = JSON.stringify({ status: { state: 'ready' }, uid: 'abc' })
 describe('webhook signatures', () => {
 	it('matches the algorithm in the Cloudflare docs (HMAC-SHA256 of "time.body", hex)', () => {
 		// Independent computation using WebCrypto-equivalent node primitives
-		const sig = computeWebhookSignature(secret, 1230811200, body)
+		const sig = computeWebhookSignature(secret, 1_230_811_200, body)
 		expect(sig).toMatch(/^[0-9a-f]{64}$/)
 		expect(computeWebhookSignature(secret, '1230811200', body)).toBe(sig)
 	})

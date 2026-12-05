@@ -3,22 +3,23 @@ import { fileURLToPath } from 'node:url'
 
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { BlocksFeature, lexicalEditor } from '@payloadcms/richtext-lexical'
-import { type Access, buildConfig } from 'payload'
+import { buildConfig } from 'payload'
+import type { Access } from 'payload'
 import {
 	ownerOr,
 	videoBlockReferences,
 	videoField,
 	videoOptionsFromEnv,
 	videoPlugin,
-	type VideoPluginOptions,
 } from 'payload-video-streaming'
+import type { VideoPluginOptions } from 'payload-video-streaming'
 
 import { heroBlock } from '../examples/frontend/custom-block/heroBlockConfig.js'
 import { devMember, devUser } from './helpers/credentials.js'
 import { loadDevEnv } from './helpers/env.js'
 import { devProvider, fakeProvider } from './helpers/fake.js'
 
-const dirname = path.dirname(fileURLToPath(import.meta.url))
+const dirname = import.meta.dirname
 
 loadDevEnv()
 process.env.ROOT_DIR ||= dirname
@@ -35,10 +36,10 @@ const provider = devProvider()
 
 // This app's access choices (the plugin leaves access to you; default: logged-in users only):
 // - Admin users (`users`) manage every video. Site members (`members`) upload their own from the
-//   frontend (examples/frontend/member-upload), and see and edit only those.
+//   Frontend (examples/frontend/member-upload), and see and edit only those.
 // - Nobody else can list or read video documents. Visitors still watch the videos embedded in the
-//   public pages (`playback.embedded`), except restricted ones: member uploads until an admin approves
-//   them, and signed videos (`signedPlayback`).
+//   Public pages (`playback.embedded`), except restricted ones: member uploads until an admin approves
+//   Them, and signed videos (`signedPlayback`).
 const isAdmin: Access = ({ req }) => req.user?.collection === 'users'
 const MEMBER_QUOTA = 5
 const memberUploads = {
@@ -51,9 +52,12 @@ const memberUploads = {
 		},
 	},
 	hooks: {
-		onError: ({ doc, req }) =>
-			req.payload.logger.warn(`Video ${doc.id} failed: ${doc.error?.message ?? 'unknown error'}`),
-		onReady: ({ doc, req }) => req.payload.logger.info(`Video ${doc.id} ("${doc.title}") is ready`),
+		onError: ({ doc, req }) => {
+			req.payload.logger.warn(`Video ${doc.id} failed: ${doc.error?.message ?? 'unknown error'}`)
+		},
+		onReady: ({ doc, req }) => {
+			req.payload.logger.info(`Video ${doc.id} ("${doc.title}") is ready`)
+		},
 	},
 	moderation: true,
 	ownership: { relationTo: 'members' },
@@ -90,7 +94,7 @@ const directUploadMaxBytes = process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYT
 	? Number(process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES)
 	: undefined
 const cloudflareOverrides =
-	directUploadMaxBytes !== undefined ? { upload: { directUploadMaxBytes } } : {}
+	directUploadMaxBytes === undefined ? {} : { upload: { directUploadMaxBytes } }
 // Lets the E2E suite send Mux uploads in several Content-Range chunks with small files.
 const muxChunkSize = process.env.MUX_UPLOAD_CHUNK_SIZE
 	? Number(process.env.MUX_UPLOAD_CHUNK_SIZE)
@@ -146,7 +150,7 @@ export default buildConfig({
 		user: 'users',
 	},
 	// Your own strings win over the plugin's admin strings (see docs/i18n.md). The E2E suite checks
-	// this override shows up above the videos list.
+	// This override shows up above the videos list.
 	i18n: {
 		translations: {
 			en: {

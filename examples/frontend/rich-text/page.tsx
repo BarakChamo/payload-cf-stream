@@ -3,7 +3,8 @@
  * `videoJSXConverters()` maps the block to `VideoBlock`; pass `player` to use your own player.
  */
 import config from '@payload-config'
-import { type JSXConvertersFunction, RichText } from '@payloadcms/richtext-lexical/react'
+import { RichText } from '@payloadcms/richtext-lexical/react'
+import type { JSXConvertersFunction } from '@payloadcms/richtext-lexical/react'
 import { notFound } from 'next/navigation.js'
 import { getPayload } from 'payload'
 import { videoJSXConverters } from 'payload-video-streaming/react'

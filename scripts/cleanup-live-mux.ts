@@ -4,7 +4,7 @@
  */
 import { MuxClient } from '../src/providers/mux/client.js'
 import '../test/helpers/env.js'
-import '../test/helpers/dns-over-https.js' // when VIDEO_LIVE_DNS_OVER_HTTPS=true
+import '../test/helpers/dns-over-https.js' // When VIDEO_LIVE_DNS_OVER_HTTPS=true
 
 const tokenId = process.env.MUX_TOKEN_ID
 const tokenSecret = process.env.MUX_TOKEN_SECRET

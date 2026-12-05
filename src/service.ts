@@ -65,13 +65,22 @@ const WEBHOOK_DEDUPE_SIZE = 1000
 const WEBHOOK_STATUS_KV_PREFIX = 'payload-video-streaming:webhook:'
 /** @description KV key prefix of cached viewing stats. */
 const STATS_KV_PREFIX = 'payload-video-streaming:stats:'
-type CachedStats = { clamped: boolean; fetchedAt: string; stats: VideoStats }
+interface CachedStats {
+	clamped: boolean
+	fetchedAt: string
+	stats: VideoStats
+}
 /**
  * @description KV key prefix of provider videos whose delete failed, for the next
  * `cleanupOrphans()` run.
  */
 const FAILED_DELETE_KV_PREFIX = `${PKG}:failed-delete:`
-type FailedDelete = { assetId: string; at: string; error: string; provider: string }
+interface FailedDelete {
+	assetId: string
+	at: string
+	error: string
+	provider: string
+}
 const DAY_MS = 24 * 60 * 60 * 1000
 /** @description Asset ids per reference query in `cleanupOrphans()`. */
 const ORPHAN_QUERY_CHUNK = 100
@@ -127,7 +136,11 @@ export const matchesAllowedType = (
 const CAPTION_SOURCE_KV_PREFIX = `${PKG}:caption-source:`
 export const CAPTION_SOURCE_TTL_SECONDS = 3600
 
-type CaptionSourceEntry = { expires: number; language: string; text: string }
+interface CaptionSourceEntry {
+	expires: number
+	language: string
+	text: string
+}
 
 const captionSourceSignature = (secret: string, id: string, expires: number): string =>
 	createHmac('sha256', secret).update(`caption-source:${id}:${expires}`).digest('base64url')
@@ -258,13 +271,13 @@ export class VideoService {
 		req: PayloadRequest,
 		overrideAccess = true,
 	): Promise<VideoDoc> {
-		return (await req.payload.findByID({
+		return await req.payload.findByID({
 			id,
 			collection: this.collectionSlug as never,
 			depth: 0,
 			overrideAccess,
 			req,
-		})) as unknown as VideoDoc
+		})
 	}
 
 	/**
@@ -283,7 +296,7 @@ export class VideoService {
 		if (ref.uploadId) {
 			match.push({ uploadId: { equals: ref.uploadId } })
 		}
-		if (!match.length) {
+		if (match.length === 0) {
 			return null
 		}
 		const { docs } = await req.payload.find({
@@ -307,7 +320,7 @@ export class VideoService {
 		const previous = req.context[SKIP_SYNC_CONTEXT_KEY]
 		req.context[SKIP_SYNC_CONTEXT_KEY] = true
 		try {
-			return (await req.payload.update({
+			return await req.payload.update({
 				id,
 				collection: this.collectionSlug as never,
 				context: { [SKIP_SYNC_CONTEXT_KEY]: true },
@@ -315,7 +328,7 @@ export class VideoService {
 				depth: 0,
 				overrideAccess: true,
 				req,
-			})) as unknown as VideoDoc
+			})
 		} finally {
 			req.context[SKIP_SYNC_CONTEXT_KEY] = previous
 		}
@@ -325,14 +338,14 @@ export class VideoService {
 		const previous = req.context[SKIP_SYNC_CONTEXT_KEY]
 		req.context[SKIP_SYNC_CONTEXT_KEY] = true
 		try {
-			return (await req.payload.create({
+			return await req.payload.create({
 				collection: this.collectionSlug as never,
 				context: { [SKIP_SYNC_CONTEXT_KEY]: true },
 				data: data as never,
 				depth: 0,
 				overrideAccess: true,
 				req,
-			})) as unknown as VideoDoc
+			})
 		} finally {
 			req.context[SKIP_SYNC_CONTEXT_KEY] = previous
 		}
@@ -389,9 +402,9 @@ export class VideoService {
 					{ duration: asset.duration },
 				)) ?? asset
 			)
-		} catch (err) {
+		} catch (error) {
 			req.payload.logger.warn({
-				err,
+				error,
 				msg: `[${PKG}] could not ${wanted ? 'sign' : 'unsign'} ${provider.label} video ${asset.assetId}`,
 			})
 			return asset
@@ -448,10 +461,10 @@ export class VideoService {
 						await this.updateDocSilently(doc.id, { signedPlayback: wanted }, req)
 					}
 					updated++
-				} catch (err) {
+				} catch (error) {
 					failed++
 					req.payload.logger.warn({
-						err,
+						error,
 						msg: `[${PKG}] could not update the signing of video ${doc.id}`,
 					})
 				}
@@ -527,7 +540,7 @@ export class VideoService {
 		if (!Number.isFinite(size) || size <= 0) {
 			throw httpError(400, 'size must be a positive number of bytes')
 		}
-		const existing = id !== undefined ? await this.findDoc(id, req) : undefined
+		const existing = id === undefined ? undefined : await this.findDoc(id, req)
 		const existingProvider =
 			existing && (existing.assetId || existing.uploadId) ? existing.provider : undefined
 		if (existingProvider && args.provider && args.provider !== existingProvider) {
@@ -600,7 +613,7 @@ export class VideoService {
 		try {
 			if (existing) {
 				// Keep the previous asset until the replacement is ready (deleted in applyAsset), so a
-				// cancelled or failed replacement upload never loses the original.
+				// Cancelled or failed replacement upload never loses the original.
 				const previousId = existing.assetId
 				const changed = Boolean(previousId && previousId !== ref.assetId)
 				const replacedAssetId =
@@ -609,10 +622,12 @@ export class VideoService {
 					// The previous upload never became ready – nothing worth keeping.
 					await provider
 						.deleteAsset({ assetId: previousId })
-						.catch((err: unknown) => this.recordFailedDelete(provider, previousId!, err, req))
+						.catch(async (error: unknown) =>
+							this.recordFailedDelete(provider, previousId!, error, req),
+						)
 				} else if (!previousId && existing.uploadId && existing.uploadId !== ref.uploadId) {
 					// A previous upload that never produced an asset (two-step providers): cancel it.
-					await provider.deleteAsset({ uploadId: existing.uploadId }).catch(() => undefined)
+					await provider.deleteAsset({ uploadId: existing.uploadId }).catch(() => {})
 				}
 				doc = await this.updateDocSilently(
 					existing.id,
@@ -622,12 +637,12 @@ export class VideoService {
 			} else {
 				doc = await this.createDocSilently(docData, req)
 			}
-		} catch (err) {
+		} catch (error) {
 			// Don't leave orphaned pending uploads around at the provider.
 			if (ref.assetId || ref.uploadId) {
 				await provider.deleteAsset(ref).catch(() => undefined)
 			}
-			throw err
+			throw error
 		}
 
 		return {
@@ -746,9 +761,7 @@ export class VideoService {
 	 * @description The watermarks an uploader may choose (those `req` may read), and the default's
 	 * id, for providers with `capabilities.watermarks`. Empty when `watermarks` is off.
 	 */
-	async listWatermarks(
-		reqArg?: PayloadRequest,
-	): Promise<{
+	async listWatermarks(reqArg?: PayloadRequest): Promise<{
 		default: null | number | string
 		watermarks: { id: number | string; name: string }[]
 	}> {
@@ -799,11 +812,11 @@ export class VideoService {
 				},
 				req,
 			)
-		} catch (err) {
+		} catch (error) {
 			if (deleteAssetOnFailure) {
 				await provider.deleteAsset({ assetId: asset.assetId }).catch(() => undefined)
 			}
-			throw err
+			throw error
 		}
 	}
 
@@ -843,9 +856,9 @@ export class VideoService {
 						{ thumbnailTime: wanted },
 						{ duration: asset.duration },
 					)) ?? asset
-			} catch (err) {
+			} catch (error) {
 				req.payload.logger.warn({
-					err,
+					error,
 					msg: `[${PKG}] could not set the poster frame of ${asset.assetId}`,
 				})
 			}
@@ -863,13 +876,15 @@ export class VideoService {
 		}
 		if (asset.readyToStream && target.replacedAssetId && target.replacedAssetId !== asset.assetId) {
 			if (this.options.deleteFromProvider) {
-				await provider.deleteAsset({ assetId: target.replacedAssetId }).catch((err: unknown) => {
-					req.payload.logger.warn({
-						err,
-						msg: `[${PKG}] failed to delete replaced video ${target.replacedAssetId}`,
+				await provider
+					.deleteAsset({ assetId: target.replacedAssetId })
+					.catch(async (error: unknown) => {
+						req.payload.logger.warn({
+							error,
+							msg: `[${PKG}] failed to delete replaced video ${target.replacedAssetId}`,
+						})
+						return this.recordFailedDelete(provider, target.replacedAssetId!, error, req)
 					})
-					return this.recordFailedDelete(provider, target.replacedAssetId!, err, req)
-				})
 			}
 			data.replacedAssetId = null
 		}
@@ -983,10 +998,10 @@ export class VideoService {
 				} else if (asset) {
 					await this.applyAsset(provider, asset, req, doc)
 				}
-			} catch (err) {
+			} catch (error) {
 				result.failed++
 				req.payload.logger.warn({
-					err,
+					error,
 					msg: `[${PKG}] failed to sync video ${doc.assetId ?? doc.uploadId}`,
 				})
 			}
@@ -1079,9 +1094,9 @@ export class VideoService {
 				provider: provider.id,
 			}
 			await req.payload.kv.set(`${FAILED_DELETE_KV_PREFIX}${provider.id}:${assetId}`, entry)
-		} catch (kvErr) {
+		} catch (error) {
 			req.payload.logger.warn({
-				err: kvErr,
+				err: error,
 				msg: `[${PKG}] could not record the failed delete of ${provider.label} video ${assetId}`,
 			})
 		}
@@ -1122,10 +1137,10 @@ export class VideoService {
 			const assetChunk = ids.slice(i, i + ORPHAN_QUERY_CHUNK)
 			const uploadChunk = uploadIds.slice(i, i + ORPHAN_QUERY_CHUNK)
 			const or: Where[] = [
-				...(assetChunk.length
+				...(assetChunk.length > 0
 					? [{ assetId: { in: assetChunk } }, { replacedAssetId: { in: assetChunk } }]
 					: []),
-				...(uploadChunk.length ? [{ uploadId: { in: uploadChunk } }] : []),
+				...(uploadChunk.length > 0 ? [{ uploadId: { in: uploadChunk } }] : []),
 			]
 			// Any provider: an id another provider's document holds is never deleted.
 			const { docs } = await req.payload.find({
@@ -1247,7 +1262,7 @@ export class VideoService {
 			}
 			const forget = async (key: string | undefined) => {
 				if (key && !dryRun) {
-					await kv.delete(key).catch(() => undefined)
+					await kv.delete(key).catch(() => {})
 				}
 			}
 			const pending = [...recorded.keys()].filter((id) => !found.has(id))
@@ -1295,7 +1310,7 @@ export class VideoService {
 				// A document may have been created for it meanwhile (e.g. `adoptExisting()`).
 				if (
 					(await this.referencedIds([asset.assetId], asset.uploadId ? [asset.uploadId] : [], req))
-						.size
+						.size > 0
 				) {
 					result.orphans.pop()
 					continue
@@ -1305,11 +1320,11 @@ export class VideoService {
 					orphan.deleted = true
 					result.deleted++
 					await forget(recorded.get(asset.assetId))
-				} catch (err) {
-					orphan.deleteError = String((err as Error)?.message ?? err)
+				} catch (error) {
+					orphan.deleteError = String((error as Error)?.message ?? error)
 					result.failed++
 					req.payload.logger.warn({
-						err,
+						error,
 						msg: `[${PKG}] could not delete orphaned ${provider.label} video ${asset.assetId}`,
 					})
 				}
@@ -1357,7 +1372,7 @@ export class VideoService {
 			}
 		}
 		let asset: NeutralAsset | null = null
-		if (Object.keys(patch).length) {
+		if (Object.keys(patch).length > 0) {
 			asset = await provider.updateAsset(refOf(doc), patch, { duration: doc.duration })
 		}
 		if (posterPatch) {
@@ -1368,14 +1383,14 @@ export class VideoService {
 						{ poster: posterPatch },
 						{ duration: doc.duration },
 					)) ?? asset
-			} catch (err) {
+			} catch (error) {
 				if (!('imageUrl' in posterPatch)) {
-					throw err
+					throw error
 				}
 				// The provider fetches the image itself, which fails for private or local URLs. The plugin's own
 				// URLs still use the image, so don't block the save.
 				req?.payload.logger.warn({
-					err,
+					error,
 					msg: `[${PKG}] ${provider.label} could not fetch the poster image ${posterPatch.imageUrl}; its own player keeps the previous thumbnail`,
 				})
 			}
@@ -1476,8 +1491,8 @@ export class VideoService {
 			const key = WEBHOOK_STATUS_KV_PREFIX + providerId
 			const previous = (await req.payload.kv.get<WebhookHealth>(key)) ?? {}
 			await req.payload.kv.set(key, { ...previous, ...change })
-		} catch (err) {
-			req.payload.logger.debug({ err, msg: `[${PKG}] could not record webhook status` })
+		} catch (error) {
+			req.payload.logger.debug({ error, msg: `[${PKG}] could not record webhook status` })
 		}
 	}
 
@@ -1510,7 +1525,7 @@ export class VideoService {
 						: undefined,
 					supported: provider.capabilities.webhooks,
 					url,
-					...(health ?? {}),
+					...health,
 				}
 			}),
 		)
@@ -1704,7 +1719,7 @@ export class VideoService {
 			generated: Boolean(c.generated),
 			label: c.label ?? null,
 			language: c.language,
-			status: (c.status ?? 'ready') as string,
+			status: c.status ?? 'ready',
 		})
 		await this.mirror(doc, { captions: captions.map(row) }, (doc.captions ?? []).map(row), req)
 		return captions
@@ -1729,7 +1744,7 @@ export class VideoService {
 			Boolean(captions.upload),
 		)
 		const caption = await captions.upload!(refOf(doc), language, vtt, {
-			publicUrl: () => this.publishCaptionSource(language, vtt, req),
+			publicUrl: async () => this.publishCaptionSource(language, vtt, req),
 		})
 		return { caption, captions: await this.syncCaptions(doc, req) }
 	}
@@ -1757,7 +1772,7 @@ export class VideoService {
 		for (const key of (await kv.keys()).filter((k) => k.startsWith(CAPTION_SOURCE_KV_PREFIX))) {
 			const entry = await kv.get<CaptionSourceEntry>(key).catch(() => null)
 			if (!entry || entry.expires < now) {
-				await kv.delete(key).catch(() => undefined)
+				await kv.delete(key).catch(() => {})
 			}
 		}
 		const id = randomBytes(16).toString('hex')
@@ -1979,12 +1994,12 @@ export class VideoService {
 		}
 		if (patch.default !== undefined) {
 			this.providers.require(provider, 'default audio tracks', caps.setDefault)
-			if (patch.default !== true) {
+			if (!patch.default) {
 				throw httpError(400, 'A default track can only be replaced: make another track the default')
 			}
 			change.default = true
 		}
-		if (!Object.keys(change).length) {
+		if (Object.keys(change).length === 0) {
 			throw httpError(400, 'Nothing to change: pass `label` or `default`')
 		}
 		const audioTrack = await audio.update!(refOf(doc), trackId, change)
@@ -2064,7 +2079,7 @@ export class VideoService {
 		}
 		const provider = this.providerFor(doc)
 		const ref = { assetId: doc.assetId, playbackId: doc.playbackId }
-		return this.cachedStats(provider, doc.assetId, options, req, (query) =>
+		return this.cachedStats(provider, doc.assetId, options, req, async (query) =>
 			provider.stats!.video(ref, query),
 		)
 	}
@@ -2098,7 +2113,9 @@ export class VideoService {
 			'library-wide viewing stats',
 			Boolean(capability && capability.library),
 		)
-		return this.cachedStats(provider, '*', options, req, (query) => provider.stats!.library!(query))
+		return this.cachedStats(provider, '*', options, req, async (query) =>
+			provider.stats!.library!(query),
+		)
 	}
 
 	private async cachedStats(
@@ -2138,11 +2155,11 @@ export class VideoService {
 		const fetchedAt = new Date().toISOString()
 		if (ttl > 0) {
 			// Awaited (a background write can be cut off on serverless hosts, and the next request would miss
-			// the cache); a failed write still returns the stats.
+			// The cache); a failed write still returns the stats.
 			try {
 				await req.payload.kv.set(key, { clamped, fetchedAt, stats } satisfies CachedStats)
-			} catch (err) {
-				req.payload.logger.debug({ err, msg: `[${PKG}] could not cache stats` })
+			} catch (error) {
+				req.payload.logger.debug({ error, msg: `[${PKG}] could not cache stats` })
 			}
 		}
 		return { ...stats, cached: false, clamped, fetchedAt, provider: provider.id }

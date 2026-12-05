@@ -2,24 +2,20 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { getVideo } from '../../src/index.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
-import {
-	CAPABILITIES,
-	getDoc,
-	setupTestPayload,
-	type TestContext,
-	waitFor,
-} from '../helpers/payload.js'
+import { CAPABILITIES, getDoc, setupTestPayload, waitFor } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let ctx: TestContext
 
 beforeAll(async () => {
 	ctx = await setupTestPayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
 
-const localReq = () => createLocalRequest(ctx.payload)
+const localReq = async () => createLocalRequest(ctx.payload)
 
 describe('server API (getVideo)', () => {
 	it.skipIf(!CAPABILITIES.serverUpload)(
@@ -50,7 +46,7 @@ describe('server API (getVideo)', () => {
 
 	it.skipIf(!CAPABILITIES.importFromUrl)('imports from URL and builds playback', async () => {
 		const api = getVideo(ctx.payload)
-		const doc = await api.importFromUrl({ url: 'https://example.com/a.mp4' }) // req is optional
+		const doc = await api.importFromUrl({ url: 'https://example.com/a.mp4' }) // Req is optional
 		expect(doc.title).toBe('a')
 		const playback = await api.getPlayback(doc)
 		expect(playback).toMatchObject({ assetId: doc.assetId, provider: ctx.providerId })

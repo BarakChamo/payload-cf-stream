@@ -8,7 +8,11 @@ import type { VideoPlayback } from '../types.js'
 import { sizedThumbnail, StatusPill } from './ui.js'
 import { useT } from './useT.js'
 
-type Preview = { playback?: VideoPlayback | null; status?: string; title?: string }
+interface Preview {
+	playback?: VideoPlayback | null
+	status?: string
+	title?: string
+}
 
 /**
  * @description Row label for the video block in blocks fields and Lexical: shows the selected video's thumbnail,
@@ -42,8 +46,10 @@ export const VideoBlockLabel: React.FC<{
 		})
 			.then((res) => (res.ok ? (res.json() as Promise<Preview>) : null))
 			.then(setPreview)
-			.catch(() => undefined)
-		return () => controller.abort()
+			.catch(() => {})
+		return () => {
+			controller.abort()
+		}
 	}, [apiBase, collectionSlug, data?.video, id])
 
 	const thumb = preview?.playback?.readyToStream ? preview.playback.urls?.thumbnail : undefined

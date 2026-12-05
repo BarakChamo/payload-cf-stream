@@ -1,4 +1,5 @@
-import { createPrivateKey, createSign, type KeyObject } from 'node:crypto'
+import { createPrivateKey, createSign } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
 
 /**
  * @description Token audiences (`aud`). A signed playback id needs one token per kind of request.
@@ -18,7 +19,7 @@ export const MUX_AUDIENCES = {
 
 export type MuxAudience = keyof typeof MUX_AUDIENCES
 
-export type MuxSigningKeyInput = {
+export interface MuxSigningKeyInput {
 	/** @description Signing key id (`MUX_SIGNING_KEY_ID`). */
 	keyId: string
 	/**
@@ -61,7 +62,7 @@ export const parseMuxSigningKey = (privateKey: string): KeyObject => {
 		pem = Buffer.from(pem, 'base64').toString('utf8').trim()
 	}
 	// PEMs pasted into env files often carry literal "\n" sequences.
-	pem = pem.replace(/\\n/g, '\n')
+	pem = pem.replaceAll('\\n', '\n')
 	if (!pem.includes('-----BEGIN')) {
 		throw new Error(
 			'A Mux signing key must be a PEM private key, or the base64-encoded PEM that Mux returns.',

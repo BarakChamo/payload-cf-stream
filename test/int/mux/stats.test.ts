@@ -10,6 +10,7 @@ let ctx: Awaited<ReturnType<typeof setupMuxPayload>>
 beforeAll(async () => {
 	ctx = await setupMuxPayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })

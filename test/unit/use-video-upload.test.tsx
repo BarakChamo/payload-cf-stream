@@ -13,7 +13,7 @@ vi.mock('tus-js-client', () => ({
 	Upload: class {
 		constructor(
 			_file: unknown,
-			private options: Record<string, unknown> & { onSuccess: () => void },
+			private readonly options: Record<string, unknown> & { onSuccess: () => void },
 		) {
 			uploads.push(options)
 		}
@@ -36,11 +36,15 @@ const run = async (upload: CreateUploadResult['upload']) => {
 		return null
 	}
 	const root = createRoot(document.createElement('div'))
-	await act(async () => root.render(<Probe />))
+	await act(async () => {
+		root.render(<Probe />)
+	})
 	await act(async () => {
 		await hook.start(new File(['abc'], 'clip.mp4', { type: 'video/mp4' }))
 	})
-	await act(async () => root.unmount())
+	await act(async () => {
+		root.unmount()
+	})
 	return uploads.at(-1)!
 }
 
@@ -59,7 +63,7 @@ describe('useVideoUpload (tus)', () => {
 			metadata: { filename: 'clip.mp4', filetype: 'video/mp4', title: 'Clip' },
 			uploadSize: 3,
 		})
-		// tus-js-client turns an explicit `chunkSize: undefined` into NaN, which sends empty requests.
+		// Tus-js-client turns an explicit `chunkSize: undefined` into NaN, which sends empty requests.
 		expect('chunkSize' in options).toBe(false)
 	})
 

@@ -35,7 +35,7 @@ const rememberEmbedded =
 	(collectionSlug: string): FieldHook =>
 	({ req, value }) => {
 		const ids = (Array.isArray(value) ? value : [value]).map(idOf).filter((id) => id !== undefined)
-		if (ids.length && req?.context) {
+		if (ids.length > 0 && req?.context) {
 			const key = embeddedVideosKey(collectionSlug)
 			const set =
 				(req.context[key] as Set<number | string> | undefined) ?? new Set<number | string>()

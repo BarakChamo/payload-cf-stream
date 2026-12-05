@@ -11,10 +11,10 @@ import {
 	pendingId,
 	setupTestPayload,
 	SLUG,
-	type TestContext,
 	USERS,
 	waitFor,
 } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let ctx: TestContext
 let allowUpload = true
@@ -22,6 +22,7 @@ let allowUpload = true
 beforeAll(async () => {
 	ctx = await setupTestPayload({ pluginOptions: { access: { upload: () => allowUpload } } })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -29,7 +30,7 @@ beforeEach(() => {
 	allowUpload = true
 })
 
-type UploadBody = {
+interface UploadBody {
 	assetId?: string
 	id: number | string
 	provider: string
@@ -117,7 +118,7 @@ describe('POST /upload (direct creator uploads)', () => {
 		expect(pendingId(second.body)).not.toBe(firstAssetId)
 		// The old asset survives while the replacement is pending (e.g. if the upload is cancelled).
 		expect(ctx.fake.hasAsset(firstAssetId)).toBe(true)
-		expect(await getDoc(ctx, first.body.id)).toMatchObject({
+		await expect(getDoc(ctx, first.body.id)).resolves.toMatchObject({
 			assetId: second.body.assetId ?? null,
 			replacedAssetId: firstAssetId,
 			size: 20,
@@ -136,7 +137,7 @@ describe('POST /upload (direct creator uploads)', () => {
 		const second = await uploadJson({ id: first.body.id, size: 20 })
 		// Deleted, or (two-step providers) the pending upload cancelled.
 		expect(ctx.fake.hasAsset(pendingId(first.body))).toBe(false)
-		expect(await getDoc(ctx, first.body.id)).toMatchObject({
+		await expect(getDoc(ctx, first.body.id)).resolves.toMatchObject({
 			assetId: second.body.assetId ?? null,
 			replacedAssetId: null,
 		})
@@ -181,7 +182,7 @@ describe.skipIf(!CAPABILITIES.importFromUrl)('POST /import (copy from URL)', () 
 		expect(['queued', 'processing']).toContain(doc.status)
 		await waitFor(async () => {
 			const synced = await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })
-			return ((await synced.json()) as any).doc.status === 'ready'
+			return (await synced.json()).doc.status === 'ready'
 		})
 	})
 
@@ -209,7 +210,7 @@ describe('POST /:id/sync', () => {
 			message: 'The upload is not a video',
 		})
 		const res = await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })
-		expect(((await res.json()) as any).doc).toMatchObject({
+		expect((await res.json()).doc).toMatchObject({
 			error: { code: 'ERR_NON_VIDEO', message: 'The upload is not a video' },
 			readyToStream: false,
 			status: 'error',
@@ -219,7 +220,7 @@ describe('POST /:id/sync', () => {
 	it('requires update access and returns 404 for unknown ids', async () => {
 		const { body } = await uploadJson({ size: 10 })
 		expect((await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'viewer' })).status).toBe(403)
-		const missing = typeof body.id === 'number' ? 999999 : '64b7f0f0f0f0f0f0f0f0f0f0'
+		const missing = typeof body.id === 'number' ? 999_999 : '64b7f0f0f0f0f0f0f0f0f0f0'
 		expect((await ctx.api('POST', `/${SLUG}/${missing}/sync`, { as: 'admin' })).status).toBe(404)
 	})
 
@@ -232,7 +233,7 @@ describe('POST /:id/sync', () => {
 	it('is a no-op for documents without a video', async () => {
 		const doc = await ctx.payload.create({
 			collection: SLUG,
-			data: { title: 'empty' } as never,
+			data: { title: 'empty' },
 			overrideAccess: true,
 		})
 		const res = await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })

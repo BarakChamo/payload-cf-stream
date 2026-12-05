@@ -57,7 +57,7 @@ export type UploadFileOptions = {
 export const hasCustomMeta = (meta: Record<string, unknown> | undefined): boolean =>
 	Boolean(meta && Object.keys(meta).some((key) => key !== 'name'))
 
-export type StreamClientOptions = {
+export interface StreamClientOptions {
 	accountId: string
 	/** @description Override the API base URL (used by tests / proxies). */
 	apiBaseUrl?: string
@@ -83,12 +83,12 @@ export class CloudflareStreamError extends ProviderError {
 	override get isNotFound(): boolean {
 		return (
 			this.status === 404 ||
-			this.errors.some((e) => e.code === 10003 || /not found/i.test(e.message))
+			this.errors.some((e) => e.code === 10_003 || /not found/i.test(e.message))
 		)
 	}
 }
 
-type RequestOptions = {
+interface RequestOptions {
 	body?: BodyInit | null
 	headers?: Record<string, string>
 	json?: unknown
@@ -109,7 +109,7 @@ const describeMessages = (errors: StreamApiMessage[], messages: StreamApiMessage
 	return parts.join('; ')
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = async (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** @description Minimal, dependency-free client for the Cloudflare Stream REST API. */
 export class StreamClient {
@@ -130,7 +130,7 @@ export class StreamClient {
 		this.accountId = options.accountId
 		this.apiToken = options.apiToken
 		this.apiBaseUrl = (options.apiBaseUrl || DEFAULT_API_BASE_URL).replace(/\/+$/, '')
-		this.fetchImpl = options.fetch ?? ((...args) => globalThis.fetch(...args))
+		this.fetchImpl = options.fetch ?? (async (...args) => globalThis.fetch(...args))
 		this.maxRetries = options.maxRetries ?? 3
 		this.retryBaseDelayMs = options.retryBaseDelayMs ?? 500
 	}
@@ -171,13 +171,13 @@ export class StreamClient {
 			let response: Response
 			try {
 				response = await this.fetchImpl(url, { body, headers, method })
-			} catch (err) {
+			} catch (error) {
 				if (idempotent && attempt < this.maxRetries) {
 					attempt++
 					await sleep(this.retryBaseDelayMs * 2 ** (attempt - 1))
 					continue
 				}
-				const cause = err as Error & { cause?: { code?: string; message?: string } }
+				const cause = error as Error & { cause?: { code?: string; message?: string } }
 				const detail = cause.cause?.code ?? cause.cause?.message ?? cause.message
 				throw new CloudflareStreamError(
 					`Could not reach the Cloudflare Stream API (${method} ${url.pathname}): ${detail}`,
@@ -195,7 +195,7 @@ export class StreamClient {
 					Number.isFinite(retryAfter) && retryAfter > 0
 						? Math.min(retryAfter * 1000, 30_000)
 						: this.retryBaseDelayMs * 2 ** (attempt - 1)
-				await response.body?.cancel().catch(() => undefined)
+				await response.body?.cancel().catch(() => {})
 				await sleep(delay)
 				continue
 			}
@@ -219,9 +219,9 @@ export class StreamClient {
 			errors = parsed.errors ?? []
 			messages = parsed.messages ?? []
 		} catch {
-			// non-JSON error body
+			// Non-JSON error body
 		}
-		const detail = errors.length ? describeMessages(errors, messages) : text.slice(0, 200)
+		const detail = errors.length > 0 ? describeMessages(errors, messages) : text.slice(0, 200)
 		return new CloudflareStreamError(
 			`Cloudflare Stream API error (HTTP ${response.status})${detail ? `: ${detail}` : ''}`,
 			response.status,
@@ -255,7 +255,7 @@ export class StreamClient {
 			}
 			return envelope.result
 		}
-		return envelope as T
+		return envelope
 	}
 
 	// ---------------------------------------------------------------------------
@@ -263,7 +263,7 @@ export class StreamClient {
 	// ---------------------------------------------------------------------------
 
 	/** @description Creates a one-time URL for a basic (≤200MB) browser upload. */
-	createDirectUpload(body: DirectUploadRequest): Promise<DirectUploadResult> {
+	async createDirectUpload(body: DirectUploadRequest): Promise<DirectUploadResult> {
 		return this.request<DirectUploadResult>('/direct_upload', { json: body, method: 'POST' })
 	}
 
@@ -303,7 +303,7 @@ export class StreamClient {
 		})
 		const location = response.headers.get('location')
 		const uid = response.headers.get('stream-media-id')
-		await response.body?.cancel().catch(() => undefined)
+		await response.body?.cancel().catch(() => {})
 		if (!location || !uid) {
 			throw new CloudflareStreamError(
 				'Cloudflare Stream did not return Location / stream-media-id headers for the tus upload',
@@ -314,7 +314,7 @@ export class StreamClient {
 	}
 
 	/** @description Asks Cloudflare to fetch a video from a public URL. */
-	uploadFromUrl({ input, url, ...rest }: CopyFromUrlRequest): Promise<StreamVideo> {
+	async uploadFromUrl({ input, url, ...rest }: CopyFromUrlRequest): Promise<StreamVideo> {
 		return this.request<StreamVideo>('/copy', {
 			json: { ...rest, input: input ?? url },
 			method: 'POST',
@@ -354,9 +354,9 @@ export class StreamClient {
 				watermarkUID: options.watermark?.uid,
 			})
 			if (hasCustomMeta(meta)) {
-				await this.updateVideo(uid, { meta }).catch(async (err: unknown) => {
+				await this.updateVideo(uid, { meta }).catch(async (error: unknown) => {
 					await this.deleteVideo(uid).catch(() => undefined)
-					throw err
+					throw error
 				})
 			}
 			await this.tusPatchAll(location, blob, options.chunkSize)
@@ -369,15 +369,15 @@ export class StreamClient {
 			...(options.allowedOrigins ? { allowedOrigins: options.allowedOrigins } : {}),
 			...(options.creator ? { creator: options.creator } : {}),
 			...(options.expiry ? { expiry: options.expiry } : {}),
-			...(options.requireSignedURLs !== undefined
-				? { requireSignedURLs: options.requireSignedURLs }
-				: {}),
-			...(options.scheduledDeletion !== undefined
-				? { scheduledDeletion: options.scheduledDeletion }
-				: {}),
-			...(options.thumbnailTimestampPct !== undefined
-				? { thumbnailTimestampPct: options.thumbnailTimestampPct }
-				: {}),
+			...(options.requireSignedURLs === undefined
+				? {}
+				: { requireSignedURLs: options.requireSignedURLs }),
+			...(options.scheduledDeletion === undefined
+				? {}
+				: { scheduledDeletion: options.scheduledDeletion }),
+			...(options.thumbnailTimestampPct === undefined
+				? {}
+				: { thumbnailTimestampPct: options.thumbnailTimestampPct }),
 			...(options.watermark ? { watermark: options.watermark } : {}),
 		})
 		const form = new FormData()
@@ -387,9 +387,9 @@ export class StreamClient {
 		try {
 			// The one-time URL needs no credentials. Not retried: it's a POST of the whole file.
 			response = await this.fetchImpl(direct.uploadURL, { body: form, method: 'POST' })
-		} catch (err) {
+		} catch (error) {
 			await this.deleteVideo(direct.uid).catch(() => undefined)
-			const cause = err as Error & { cause?: { code?: string; message?: string } }
+			const cause = error as Error & { cause?: { code?: string; message?: string } }
 			const detail = cause.cause?.code ?? cause.cause?.message ?? cause.message
 			throw new CloudflareStreamError(
 				`Could not upload the file to Cloudflare Stream: ${detail}`,
@@ -399,10 +399,10 @@ export class StreamClient {
 		if (!response.ok) {
 			const error = await this.toError(response)
 			// Don't leave the pending video (and its storage reservation) behind.
-			await this.deleteVideo(direct.uid).catch(() => undefined)
+			await this.deleteVideo(direct.uid).catch(() => {})
 			throw error
 		}
-		await response.body?.cancel().catch(() => undefined)
+		await response.body?.cancel().catch(() => {})
 		return this.getVideo(direct.uid)
 	}
 
@@ -425,7 +425,7 @@ export class StreamClient {
 				throw await this.toError(response)
 			}
 			const next = Number(response.headers.get('upload-offset'))
-			await response.body?.cancel().catch(() => undefined)
+			await response.body?.cancel().catch(() => {})
 			offset = Number.isFinite(next) && next > offset ? next : offset + chunk.size
 		}
 	}
@@ -434,11 +434,11 @@ export class StreamClient {
 	// Videos
 	// ---------------------------------------------------------------------------
 
-	getVideo(uid: string): Promise<StreamVideo> {
+	async getVideo(uid: string): Promise<StreamVideo> {
 		return this.request<StreamVideo>(`/${encodeURIComponent(uid)}`)
 	}
 
-	listVideos(query: ListVideosQuery = {}): Promise<StreamVideo[]> {
+	async listVideos(query: ListVideosQuery = {}): Promise<StreamVideo[]> {
 		return this.request<StreamVideo[]>('', {
 			query: {
 				after: query.after,
@@ -452,7 +452,7 @@ export class StreamClient {
 		})
 	}
 
-	updateVideo(uid: string, settings: StreamVideoSettings): Promise<StreamVideo> {
+	async updateVideo(uid: string, settings: StreamVideoSettings): Promise<StreamVideo> {
 		return this.request<StreamVideo>(`/${encodeURIComponent(uid)}`, {
 			json: settings,
 			method: 'POST',
@@ -464,15 +464,15 @@ export class StreamClient {
 		try {
 			await this.request(`/${encodeURIComponent(uid)}`, { method: 'DELETE' })
 			return true
-		} catch (err) {
-			if (err instanceof CloudflareStreamError && err.isNotFound) {
+		} catch (error) {
+			if (error instanceof CloudflareStreamError && error.isNotFound) {
 				return false
 			}
-			throw err
+			throw error
 		}
 	}
 
-	storageUsage(creator?: string): Promise<StreamStorageUsage> {
+	async storageUsage(creator?: string): Promise<StreamStorageUsage> {
 		return this.request<StreamStorageUsage>('/storage-usage', { query: { creator } })
 	}
 
@@ -492,11 +492,11 @@ export class StreamClient {
 		return result.token
 	}
 
-	createSigningKey(): Promise<StreamSigningKey> {
+	async createSigningKey(): Promise<StreamSigningKey> {
 		return this.request<StreamSigningKey>('/keys', { method: 'POST' })
 	}
 
-	listSigningKeys(): Promise<StreamSigningKey[]> {
+	async listSigningKeys(): Promise<StreamSigningKey[]> {
 		return this.request<StreamSigningKey[]>('/keys')
 	}
 
@@ -512,14 +512,17 @@ export class StreamClient {
 	 * @description Creates a watermark profile from an image URL Cloudflare downloads (PNG, up to 2
 	 * MiB).
 	 */
-	createWatermark(url: string, settings: StreamWatermarkSettings = {}): Promise<StreamWatermark> {
+	async createWatermark(
+		url: string,
+		settings: StreamWatermarkSettings = {},
+	): Promise<StreamWatermark> {
 		return this.request<StreamWatermark>('/watermarks', {
 			json: { ...settings, url },
 			method: 'POST',
 		})
 	}
 
-	getWatermark(uid: string): Promise<StreamWatermark> {
+	async getWatermark(uid: string): Promise<StreamWatermark> {
 		return this.request<StreamWatermark>(`/watermarks/${encodeURIComponent(uid)}`)
 	}
 
@@ -531,11 +534,11 @@ export class StreamClient {
 		try {
 			await this.request(`/watermarks/${encodeURIComponent(uid)}`, { method: 'DELETE' })
 			return true
-		} catch (err) {
-			if (err instanceof CloudflareStreamError && err.isNotFound) {
+		} catch (error) {
+			if (error instanceof CloudflareStreamError && error.isNotFound) {
 				return false
 			}
-			throw err
+			throw error
 		}
 	}
 
@@ -543,11 +546,11 @@ export class StreamClient {
 	// Captions
 	// ---------------------------------------------------------------------------
 
-	listCaptions(uid: string): Promise<StreamCaption[]> {
+	async listCaptions(uid: string): Promise<StreamCaption[]> {
 		return this.request<StreamCaption[]>(`/${encodeURIComponent(uid)}/captions`)
 	}
 
-	uploadCaption(
+	async uploadCaption(
 		uid: string,
 		language: string,
 		vtt: Blob | string,
@@ -565,14 +568,14 @@ export class StreamClient {
 		)
 	}
 
-	generateCaption(uid: string, language: string): Promise<StreamCaption> {
+	async generateCaption(uid: string, language: string): Promise<StreamCaption> {
 		return this.request<StreamCaption>(
 			`/${encodeURIComponent(uid)}/captions/${encodeURIComponent(language)}/generate`,
 			{ method: 'POST' },
 		)
 	}
 
-	getCaptionVtt(uid: string, language: string): Promise<string> {
+	async getCaptionVtt(uid: string, language: string): Promise<string> {
 		return this.request<string>(
 			`/${encodeURIComponent(uid)}/captions/${encodeURIComponent(language)}/vtt`,
 		)
@@ -599,7 +602,10 @@ export class StreamClient {
 	 * @description Adds a track Cloudflare downloads from `url` (the origin must answer HEAD and
 	 * range requests).
 	 */
-	copyAudioTrack(uid: string, body: { label: string; url: string }): Promise<StreamAudioTrack> {
+	async copyAudioTrack(
+		uid: string,
+		body: { label: string; url: string },
+	): Promise<StreamAudioTrack> {
 		return this.request<StreamAudioTrack>(`/${encodeURIComponent(uid)}/audio/copy`, {
 			json: body,
 			method: 'POST',
@@ -607,7 +613,7 @@ export class StreamClient {
 	}
 
 	/** @description Renames a track or makes it the default (which unsets the others). */
-	updateAudioTrack(
+	async updateAudioTrack(
 		uid: string,
 		audioUid: string,
 		body: { default?: boolean; label?: string },
@@ -629,11 +635,14 @@ export class StreamClient {
 	// Downloads
 	// ---------------------------------------------------------------------------
 
-	getDownloads(uid: string): Promise<StreamDownloads> {
+	async getDownloads(uid: string): Promise<StreamDownloads> {
 		return this.request<StreamDownloads>(`/${encodeURIComponent(uid)}/downloads`)
 	}
 
-	createDownload(uid: string, type: StreamDownloadType = 'default'): Promise<StreamDownloads> {
+	async createDownload(
+		uid: string,
+		type: StreamDownloadType = 'default',
+	): Promise<StreamDownloads> {
 		return this.request<StreamDownloads>(
 			`/${encodeURIComponent(uid)}/downloads${type === 'audio' ? '/audio' : ''}`,
 			{ method: 'POST' },
@@ -648,18 +657,18 @@ export class StreamClient {
 	// Webhooks
 	// ---------------------------------------------------------------------------
 
-	setWebhook(notificationUrl: string): Promise<StreamWebhook> {
+	async setWebhook(notificationUrl: string): Promise<StreamWebhook> {
 		return this.request<StreamWebhook>('/webhook', { json: { notificationUrl }, method: 'PUT' })
 	}
 
 	async getWebhook(): Promise<null | StreamWebhook> {
 		try {
 			return await this.request<StreamWebhook>('/webhook')
-		} catch (err) {
-			if (err instanceof CloudflareStreamError && err.isNotFound) {
+		} catch (error) {
+			if (error instanceof CloudflareStreamError && error.isNotFound) {
 				return null
 			}
-			throw err
+			throw error
 		}
 	}
 

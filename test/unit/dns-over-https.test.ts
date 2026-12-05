@@ -1,5 +1,6 @@
 import dns from 'node:dns'
-import { createServer, type Server } from 'node:http'
+import { createServer } from 'node:http'
+import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -10,14 +11,14 @@ import { installDnsOverHttps } from '../helpers/dns-over-https.js'
  * @description Calls dns.lookup the way node:net does (callback style), so the replacement is
  * exercised as in real use.
  */
-const lookup = (hostname: string, options: dns.LookupOptions = {}) =>
-	new Promise<dns.LookupAddress | dns.LookupAddress[]>((resolve, reject) =>
+const lookup = async (hostname: string, options: dns.LookupOptions = {}) =>
+	new Promise<dns.LookupAddress | dns.LookupAddress[]>((resolve, reject) => {
 		dns.lookup(hostname, options, (err, address, family) =>
 			err
 				? reject(err)
 				: resolve(typeof address === 'string' ? { address, family: family! } : address),
-		),
-	)
+		)
+	})
 
 describe('installDnsOverHttps', () => {
 	let server: Server
@@ -47,17 +48,27 @@ describe('installDnsOverHttps', () => {
 		endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}/resolve`
 	})
 
-	afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())))
+	afterAll(
+		async () =>
+			new Promise<void>((resolve) =>
+				server.close(() => {
+					resolve()
+				}),
+			),
+	)
 
 	it('resolves public names over DoH, keeps local names on the system resolver, and restores dns.lookup', async () => {
 		const original = dns.lookup
 		const uninstall = installDnsOverHttps(endpoint)
 		try {
-			expect(await lookup('api.example.test')).toEqual({ address: '203.0.113.7', family: 4 })
-			expect(await lookup('api.example.test', { all: true })).toEqual([
+			await expect(lookup('api.example.test')).resolves.toEqual({
+				address: '203.0.113.7',
+				family: 4,
+			})
+			await expect(lookup('api.example.test', { all: true })).resolves.toEqual([
 				{ address: '203.0.113.7', family: 4 },
 			])
-			expect(asked).toEqual(['api.example.test']) // the second lookup came from the cache
+			expect(asked).toEqual(['api.example.test']) // The second lookup came from the cache
 
 			expect(((await lookup('localhost')) as dns.LookupAddress).address).toMatch(
 				/^(127\.0\.0\.1|::1)$/,

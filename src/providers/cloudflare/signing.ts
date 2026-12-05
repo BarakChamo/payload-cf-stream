@@ -1,9 +1,5 @@
-import {
-	createPrivateKey,
-	createSign,
-	type JsonWebKey as NodeJsonWebKey,
-	type KeyObject,
-} from 'node:crypto'
+import { createPrivateKey, createSign } from 'node:crypto'
+import type { JsonWebKey as NodeJsonWebKey, KeyObject } from 'node:crypto'
 
 import type { StreamAccessRule } from './types.js'
 
@@ -67,7 +63,7 @@ export const parseSigningKey = (input: StreamSigningKeyInput): KeyObject => {
 			pem = Buffer.from(pem, 'base64').toString('utf8').trim()
 		}
 		// Support PEMs with literal "\n" sequences from env files
-		pem = pem.replace(/\\n/g, '\n')
+		pem = pem.replaceAll('\\n', '\n')
 		key = createPrivateKey({ format: 'pem', key: pem })
 	} else if (input.jwk) {
 		let jwk: unknown = input.jwk

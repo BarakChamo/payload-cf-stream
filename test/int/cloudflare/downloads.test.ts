@@ -12,6 +12,7 @@ let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
 beforeAll(async () => {
 	ctx = await setupCloudflarePayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -24,14 +25,14 @@ describe('Cloudflare captions', () => {
 			body: VTT,
 			headers: { 'content-type': 'text/vtt' },
 		})
-		expect(((await res.json()) as any).captions).toEqual([
+		expect((await res.json()).captions).toEqual([
 			{ generated: false, label: 'en', language: 'en', status: 'ready' },
 		])
 		expect(ctx.fake.videos.get(assetId)!.captions).toHaveLength(1)
 
 		const gen = await ctx.api('POST', `/${SLUG}/${doc.id}/captions/fr/generate`, { as: 'editor' })
 		// Cloudflare's `inprogress` is `processing` in the neutral shape.
-		expect(((await gen.json()) as any).caption).toMatchObject({
+		expect((await gen.json()).caption).toMatchObject({
 			generated: true,
 			status: 'processing',
 		})
@@ -49,18 +50,18 @@ describe('Cloudflare downloads', () => {
 		await ctx.api('POST', `/${SLUG}/${doc.id}/downloads`, { as: 'editor', body: { type: 'mp4' } })
 		expect(ctx.fake.videos.get(assetId)!.downloads.default).toBeDefined()
 		await waitFor(async () => {
-			const body = (await (
+			const body = await (
 				await ctx.api('GET', `/${SLUG}/${doc.id}/downloads`, { as: 'viewer' })
-			).json()) as any
+			).json()
 			return body.downloads.default?.status === 'ready'
 		})
-		const playback = (await (await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)).json()) as any
+		const playback = await (await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)).json()
 		expect(playback.urls.downloadMp4).toBe(
 			`${ctx.fake.deliveryBaseUrl}/${assetId}/downloads/default.mp4`,
 		)
-		const downloads = (await (
+		const downloads = await (
 			await ctx.api('GET', `/${SLUG}/${doc.id}/downloads`, { as: 'viewer' })
-		).json()) as any
+		).json()
 		expect(downloads.downloads.default).toEqual({
 			percent: 100,
 			status: 'ready',

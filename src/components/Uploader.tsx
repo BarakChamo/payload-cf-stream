@@ -10,7 +10,7 @@ import { Notice, Progress, PvsButton } from './ui.js'
 import { useT } from './useT.js'
 import { useVideoUpload } from './useVideoUpload.js'
 
-export type UploaderProps = {
+export interface UploaderProps {
 	api: PluginApi
 	/** @description Replace the video of this document instead of creating a new one. */
 	id?: number | string
@@ -53,7 +53,9 @@ const WatermarkSelect: React.FC<{
 	const t = useT()
 	const [options, setOptions] = useState<null | WatermarkOptions>(null)
 	useEffect(() => {
-		api.watermarks().then(setOptions, () => setOptions(null))
+		api.watermarks().then(setOptions, () => {
+			setOptions(null)
+		})
 	}, [api])
 	if (!options?.watermarks.length) {
 		return null
@@ -127,7 +129,7 @@ export const Uploader: React.FC<UploaderProps> = ({
 	const { cancel, pause, reset, resume, start, state } = useVideoUpload(api)
 
 	const handleFiles = (files: FileList | null | undefined) => {
-		const list = Array.from(files ?? [])
+		const list = [...(files ?? [])]
 		if (onFiles && list.length > 1) {
 			onFiles(list, id === undefined ? chosen : undefined, offerWatermark ? watermark : undefined)
 			return
@@ -203,7 +205,9 @@ export const Uploader: React.FC<UploaderProps> = ({
 					<select
 						className="pvs-input"
 						data-testid="video-provider-select"
-						onChange={(e) => setChosen(e.target.value)}
+						onChange={(e) => {
+							setChosen(e.target.value)
+						}}
 						value={chosen}
 					>
 						{providers.map((p) => (
@@ -219,7 +223,9 @@ export const Uploader: React.FC<UploaderProps> = ({
 				className={`pvs-dropzone${dragging ? ' pvs-dropzone--active' : ''}`}
 				data-testid="video-dropzone"
 				onClick={() => inputRef.current?.click()}
-				onDragLeave={() => setDragging(false)}
+				onDragLeave={() => {
+					setDragging(false)
+				}}
 				onDragOver={(e) => {
 					e.preventDefault()
 					setDragging(true)

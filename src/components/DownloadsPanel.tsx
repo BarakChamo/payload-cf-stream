@@ -32,8 +32,8 @@ export const DownloadsPanel: React.FC<{
 			const { downloads: d } = await api.downloads(id)
 			setDownloads(d)
 			setLoadError(null)
-		} catch (err) {
-			setLoadError((err as Error).message)
+		} catch (error_) {
+			setLoadError((error_ as Error).message)
 		}
 	}, [api, id])
 
@@ -46,7 +46,9 @@ export const DownloadsPanel: React.FC<{
 			return
 		}
 		const timer = setTimeout(() => void load(), 3000)
-		return () => clearTimeout(timer)
+		return () => {
+			clearTimeout(timer)
+		}
 	}, [downloads, load])
 
 	const run = async (fn: () => Promise<unknown>) => {
@@ -55,8 +57,8 @@ export const DownloadsPanel: React.FC<{
 		try {
 			await fn()
 			await load()
-		} catch (err) {
-			setActionError((err as Error).message)
+		} catch (error_) {
+			setActionError((error_ as Error).message)
 		} finally {
 			setBusy(false)
 		}
@@ -98,14 +100,14 @@ export const DownloadsPanel: React.FC<{
 									{d ? (
 										<PvsButton
 											disabled={busy}
-											onClick={() => void run(() => api.deleteDownload(id, type))}
+											onClick={() => void run(async () => api.deleteDownload(id, type))}
 										>
 											{t('payload-video-streaming:downloadRemove')}
 										</PvsButton>
 									) : (
 										<PvsButton
 											disabled={busy}
-											onClick={() => void run(() => api.createDownload(id, type))}
+											onClick={() => void run(async () => api.createDownload(id, type))}
 											testId={`video-enable-${type}`}
 										>
 											{t('payload-video-streaming:downloadEnable')}

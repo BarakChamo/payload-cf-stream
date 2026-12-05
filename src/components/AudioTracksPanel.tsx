@@ -61,9 +61,9 @@ export const AudioTracksPanel: React.FC<{
 			aria-label={placeholder}
 			className="pvs-input"
 			data-testid={`video-audio-${name}`}
-			onChange={(e) =>
+			onChange={(e) => {
 				setForm({ ...form, [name]: name === 'label' ? e.target.value : e.target.value.trim() })
-			}
+			}}
 			placeholder={placeholder}
 			style={style}
 			value={form[name]}
@@ -73,12 +73,13 @@ export const AudioTracksPanel: React.FC<{
 	const label = form.label.trim()
 	const languageOk = form.language ? LANGUAGE_RE.test(form.language) : !caps.language
 	const canAdd = !busy && Boolean(label) && languageOk
-	const add = (source: () => Promise<{ source?: number | string; url?: string }>) =>
+	const add = (source: () => Promise<{ source?: number | string; url?: string }>) => {
 		run(
 			async () =>
 				api.addAudioTrack(id, { label, language: form.language || undefined, ...(await source()) }),
 			done,
 		)
+	}
 
 	const done = () => {
 		setForm(EMPTY)
@@ -107,14 +108,14 @@ export const AudioTracksPanel: React.FC<{
 				{caps.setDefault &&
 					!track.default &&
 					track.status === 'ready' &&
-					button('payload-video-streaming:audioMakeDefault', () =>
-						run(() => api.updateAudioTrack(id, track.id, { default: true })),
-					)}
+					button('payload-video-streaming:audioMakeDefault', () => {
+						run(() => api.updateAudioTrack(id, track.id, { default: true }))
+					})}
 				{/* A default track can't be deleted until another one becomes the default. */}
 				{!track.default &&
-					button('payload-video-streaming:delete', () =>
-						run(() => api.deleteAudioTrack(id, track.id)),
-					)}
+					button('payload-video-streaming:delete', () => {
+						run(() => api.deleteAudioTrack(id, track.id))
+					})}
 			</span>
 		</li>
 	)
@@ -140,7 +141,9 @@ export const AudioTracksPanel: React.FC<{
 					<>
 						{button(
 							'payload-video-streaming:audioSave',
-							() => run(() => api.updateAudioTrack(id, renaming, { label }), done),
+							() => {
+								run(() => api.updateAudioTrack(id, renaming, { label }), done)
+							},
 							busy || !label,
 						)}
 						{button('payload-video-streaming:cancel', done, false)}
@@ -151,7 +154,9 @@ export const AudioTracksPanel: React.FC<{
 						{input('url', t('payload-video-streaming:audioUrl'), { flex: '1 1 16rem' })}
 						{button(
 							'payload-video-streaming:audioAdd',
-							() => add(async () => ({ url: form.url })),
+							() => {
+								add(async () => ({ url: form.url }))
+							},
 							!canAdd || !/^https?:\/\/\S+$/.test(form.url),
 							'video-audio-add',
 						)}
@@ -192,7 +197,7 @@ export const AudioTracksPanel: React.FC<{
 	)
 }
 
-export type AudioTracksFieldClientProps = {
+export interface AudioTracksFieldClientProps {
 	collectionSlug: string
 	defaultProvider?: string
 	providers?: ClientProviderInfo[]

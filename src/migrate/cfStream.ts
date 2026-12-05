@@ -24,7 +24,7 @@ import { createLocalRequest } from '../utils/localReq.js'
 export const CF_STREAM_LEGACY_SLUG = 'cf-stream-videos'
 
 /** @description A document as `payload-cf-stream` stored it. */
-export type LegacyCfStreamDoc = {
+export interface LegacyCfStreamDoc {
 	allowedOrigins?: null | string[]
 	captions?:
 		| null
@@ -233,7 +233,7 @@ export const cfStreamLegacyCollection = ({
 	versions: false,
 })
 
-export type MigrateFromCfStreamOptions = {
+export interface MigrateFromCfStreamOptions {
 	/** @description Documents read per query. Default 100. */
 	batchSize?: number
 	/** @description Count what would change without writing. */
@@ -251,7 +251,7 @@ export type MigrateFromCfStreamOptions = {
 	to?: string
 }
 
-export type MigrateFromCfStreamResult = {
+export interface MigrateFromCfStreamResult {
 	dryRun: boolean
 	/** @description Copy mode: old document id → new document id, for documents copied in this run. */
 	idMap: Record<string, number | string>
@@ -272,7 +272,7 @@ const hasField = (fields: Field[], name: string): boolean =>
 	fields.some(
 		(f) =>
 			('name' in f && f.name === name) ||
-			('fields' in f && Array.isArray(f.fields) && hasField(f.fields as Field[], name)),
+			('fields' in f && Array.isArray(f.fields) && hasField(f.fields, name)),
 	)
 
 /**

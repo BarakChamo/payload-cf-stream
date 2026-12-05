@@ -66,8 +66,8 @@ test.describe('Real playback on the frontend', () => {
 	})
 
 	test('hls.js loads the real HLS stream', async ({ page }) => {
-		// hls.js fetches playlists and media with XHR/fetch. Playwright's Chromium has no H.264 decoder,
-		// so the check is that real playlists and media segments arrive, not that frames decode.
+		// Hls.js fetches playlists and media with XHR/fetch. Playwright's Chromium has no H.264 decoder,
+		// So the check is that real playlists and media segments arrive, not that frames decode.
 		const loaded: { playlist: boolean; status: number; url: string }[] = []
 		page.on('response', (res) => {
 			if (
@@ -95,11 +95,15 @@ test.describe('Real playback on the frontend', () => {
 		// The poster loads from the provider's CDN too (in the browser, with the page's Referer).
 		const poster = (await hero.getAttribute('poster'))!
 		const posterWidth = await page.evaluate(
-			(src) =>
+			async (src) =>
 				new Promise<number>((resolve) => {
 					const img = new Image()
-					img.onload = () => resolve(img.naturalWidth)
-					img.onerror = () => resolve(0)
+					img.onload = () => {
+						resolve(img.naturalWidth)
+					}
+					img.onerror = () => {
+						resolve(0)
+					}
 					img.src = src
 				}),
 			poster,
@@ -125,13 +129,13 @@ test.describe('Real playback on the frontend', () => {
 		await page.getByRole('button', { name: 'Play' }).click()
 		await expect(state).toHaveAttribute('data-player-state', 'playing', { timeout: 30_000 })
 		await expect
-			.poll(async () => parseFloat((await state.textContent())!.split('·')[1]!), {
+			.poll(async () => Number.parseFloat((await state.textContent())!.split('·')[1]!), {
 				timeout: 30_000,
 			})
 			.toBeGreaterThan(0.5)
 		await page.getByRole('button', { name: 'Jump to 0:05' }).click()
 		await expect
-			.poll(async () => parseFloat((await state.textContent())!.split('·')[1]!), {
+			.poll(async () => Number.parseFloat((await state.textContent())!.split('·')[1]!), {
 				timeout: 30_000,
 			})
 			.toBeGreaterThanOrEqual(5)

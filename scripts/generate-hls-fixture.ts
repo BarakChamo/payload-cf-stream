@@ -15,7 +15,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(import.meta.dirname, '..')
 const input = path.join(root, 'test/fixtures/sample-2s.mp4')
 const outDir = path.join(root, 'test/fixtures/hls')
 const ffmpeg = createRequire(import.meta.url)('ffmpeg-static') as string
@@ -61,7 +61,7 @@ execFileSync(
 	{ stdio: 'inherit' },
 )
 
-// ffmpeg omits CODECS from the master playlist; players use it to pick a decoder up front.
+// Ffmpeg omits CODECS from the master playlist; players use it to pick a decoder up front.
 const master = path.join(outDir, 'video.m3u8')
 writeFileSync(
 	master,

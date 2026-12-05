@@ -18,10 +18,18 @@ export const ControlledBunnyPlayer = (props: VideoPlayerProps) => {
 	const [seconds, setSeconds] = useState(0)
 
 	const onReady = (ready: Player) => {
-		ready.on('play', () => setState('playing'))
-		ready.on('pause', () => setState('paused'))
-		ready.on('ended', () => setState('ended'))
-		ready.on('timeupdate', (data) => setSeconds(data.seconds))
+		ready.on('play', () => {
+			setState('playing')
+		})
+		ready.on('pause', () => {
+			setState('paused')
+		})
+		ready.on('ended', () => {
+			setState('ended')
+		})
+		ready.on('timeupdate', (data) => {
+			setSeconds(data.seconds)
+		})
 		setPlayer(ready)
 		setState('ready')
 	}
@@ -35,7 +43,7 @@ export const ControlledBunnyPlayer = (props: VideoPlayerProps) => {
 			<button
 				disabled={!player}
 				onClick={() => {
-					player?.mute() // browsers only allow muted autoplay without a user gesture inside the iframe
+					player?.mute() // Browsers only allow muted autoplay without a user gesture inside the iframe
 					player?.play()
 				}}
 				type="button"

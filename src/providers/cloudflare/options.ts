@@ -4,7 +4,7 @@ import { normalizeTusChunkSize, TUS_DEFAULT_CHUNK_SIZE } from './tus.js'
 import type { StreamAccessRule } from './types.js'
 import type { IframeOptions, ThumbnailOptions } from './urls.js'
 
-export type CloudflareSigningKey = {
+export interface CloudflareSigningKey {
 	/** @description JWK (object, JSON or base64 JSON as returned by Cloudflare). */
 	jwk?: object | string
 	/** @description Key id returned by `POST /stream/keys`. */
@@ -13,7 +13,7 @@ export type CloudflareSigningKey = {
 	pem?: string
 }
 
-export type CloudflareStreamOptions = {
+export interface CloudflareStreamOptions {
 	/** @description Cloudflare account id. */
 	accountId: string
 	/**
@@ -103,7 +103,7 @@ export type CloudflareStreamOptions = {
 	}
 }
 
-export type ResolvedCloudflareStreamOptions = {
+export interface ResolvedCloudflareStreamOptions {
 	accountId: string
 	analyticsToken?: string
 	apiBaseUrl?: string
@@ -154,7 +154,7 @@ export const resolveCloudflareOptions = (
 	}
 
 	const maxDurationSeconds = options.upload?.maxDurationSeconds ?? 3600
-	if (!(maxDurationSeconds >= 1 && maxDurationSeconds <= 36000)) {
+	if (!(maxDurationSeconds >= 1 && maxDurationSeconds <= 36_000)) {
 		fail('`upload.maxDurationSeconds` must be between 1 and 36000')
 	}
 	const directUploadMaxBytes = options.upload?.directUploadMaxBytes ?? BASIC_UPLOAD_MAX_BYTES

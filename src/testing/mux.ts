@@ -1,13 +1,16 @@
-import { generateKeyPairSync, randomBytes, randomUUID, verify, type KeyObject } from 'node:crypto'
+import { generateKeyPairSync, randomBytes, randomUUID, verify } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import nodePath from 'node:path'
 
 import type { VideoStatus } from '../core/status.js'
 import { MUX_CHUNK_MULTIPLE } from '../providers/mux/client.js'
 import type { MuxVideoOptions } from '../providers/mux/options.js'
-import { MUX_AUDIENCES, type MuxAudience } from '../providers/mux/signing.js'
+import { MUX_AUDIENCES } from '../providers/mux/signing.js'
+import type { MuxAudience } from '../providers/mux/signing.js'
 import type {
 	MuxAsset,
 	MuxInput,
@@ -48,7 +51,7 @@ type FakeUpload = MuxUpload & { received: number }
  * @description Where a text or audio track's file came from (`POST …/tracks` `url`), for
  * assertions.
  */
-export type FakeMuxTrackSource = {
+export interface FakeMuxTrackSource {
 	assetId: string
 	label?: string
 	language: string
@@ -84,16 +87,18 @@ const json = (
 
 const muxError = (type: string, ...messages: string[]) => ({ error: { messages, type } })
 
-const readBody = (req: IncomingMessage): Promise<Buffer> =>
+const readBody = async (req: IncomingMessage): Promise<Buffer> =>
 	new Promise((resolve, reject) => {
 		const chunks: Buffer[] = []
 		req.on('data', (c: Buffer) => chunks.push(c))
-		req.on('end', () => resolve(Buffer.concat(chunks)))
+		req.on('end', () => {
+			resolve(Buffer.concat(chunks))
+		})
 		req.on('error', reject)
 	})
 
 /** @description Mux-style ids: long, URL-safe, alphanumeric. */
-const newId = () => randomBytes(18).toString('base64url').replace(/[-_]/g, 'x')
+const newId = () => randomBytes(18).toString('base64url').replaceAll(/[-_]/g, 'x')
 
 const placeholderSvg =
 	'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#433"/><polygon points="65,30 65,60 95,45" fill="#fff"/></svg>'
@@ -251,9 +256,9 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 
 	async start(): Promise<this> {
 		this.server = createServer((req, res) => {
-			this.route(req, res).catch((err: unknown) =>
-				json(res, 500, muxError('internal_error', (err as Error).message)),
-			)
+			this.route(req, res).catch((error: unknown) => {
+				json(res, 500, muxError('internal_error', (error as Error).message))
+			})
 		})
 		await new Promise<void>((resolve, reject) => {
 			this.server!.once('error', reject)
@@ -261,9 +266,9 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 				this.server!.off('error', reject)
 				resolve()
 			})
-		}).catch((err: unknown) => {
+		}).catch((error: unknown) => {
 			this.server = null
-			throw err
+			throw error
 		})
 		const { port } = this.server.address() as AddressInfo
 		this.baseUrl = this.options.publicUrl ?? `http://127.0.0.1:${port}`
@@ -276,7 +281,11 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 		}
 		this.timers.clear()
 		if (this.server) {
-			await new Promise<void>((resolve) => this.server!.close(() => resolve()))
+			await new Promise<void>((resolve) =>
+				this.server!.close(() => {
+					resolve()
+				}),
+			)
 			this.server.closeAllConnections?.()
 			this.server = null
 		}
@@ -540,7 +549,9 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 			...(settings.max_resolution_tier
 				? { max_resolution_tier: settings.max_resolution_tier }
 				: {}),
-			...(settings.meta && Object.keys(settings.meta).length ? { meta: { ...settings.meta } } : {}),
+			...(settings.meta && Object.keys(settings.meta).length > 0
+				? { meta: { ...settings.meta } }
+				: {}),
 			...(settings.passthrough ? { passthrough: settings.passthrough } : {}),
 			playback_ids: (settings.playback_policies ?? []).map((policy) => ({ id: newId(), policy })),
 			progress: { progress: 0, state: 'ingesting' },
@@ -552,7 +563,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 		}
 		this.assets.set(id, asset)
 		const overlays = (settings.inputs ?? []).filter((input) => input.overlay_settings)
-		if (overlays.length) {
+		if (overlays.length > 0) {
 			this.overlays.set(id, overlays)
 		}
 		return asset
@@ -667,7 +678,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 			return
 		}
 		const { body, headers } = this.signedEvent(event, this.webhook.secret)
-		await fetch(this.webhook.url, { body, headers, method: 'POST' }).catch(() => undefined)
+		await fetch(this.webhook.url, { body, headers, method: 'POST' }).catch(() => {})
 	}
 
 	private publicUpload(upload: FakeUpload): MuxUpload {
@@ -754,7 +765,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 			.split('\n')
 			.map((line) =>
 				line.startsWith('#')
-					? line.replace(/URI="([^"]+)"/g, (_m, uri: string) => `URI="${rewrite(uri)}"`)
+					? line.replaceAll(/URI="([^"]+)"/g, (_m, uri: string) => `URI="${rewrite(uri)}"`)
 					: line.trim()
 						? rewrite(line.trim())
 						: line,
@@ -967,18 +978,21 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 			req.headers.authorization !==
 			`Basic ${Buffer.from(`${this.tokenId}:${this.tokenSecret}`).toString('base64')}`
 		) {
-			return json(res, 401, muxError('unauthorized', 'Unauthorized request'))
+			json(res, 401, muxError('unauthorized', 'Unauthorized request'))
+			return
 		}
 		if (!this.dataAccess) {
-			return json(
+			json(
 				res,
 				403,
 				muxError('forbidden', 'This access token does not have permission to access this resource'),
 			)
+			return
 		}
 		const frame = url.searchParams.getAll('timeframe[]').map(Number)
 		if (frame.length !== 2 || frame.some((n) => !Number.isInteger(n)) || frame[0]! > frame[1]!) {
-			return json(res, 400, muxError('bad_request', 'Invalid timeframe value provided'))
+			json(res, 400, muxError('bad_request', 'Invalid timeframe value provided'))
+			return
 		}
 		const assetFilter = url.searchParams
 			.getAll('filters[]')
@@ -997,13 +1011,14 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 			}
 			return out
 		}
-		const envelope = (data: unknown, rows: null | number) =>
+		const envelope = (data: unknown, rows: null | number) => {
 			json(res, 200, {
 				data,
 				meta: { aggregation: 'view_start', granularity: groupBy ?? 'day' },
 				timeframe: [start, end],
 				total_row_count: rows,
 			})
+		}
 		const viewsIn = (from: number, to: number) =>
 			hours(from, to).length * FAKE_MUX_DATA.viewsPerHour * assets
 
@@ -1011,7 +1026,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 		if (heatmap) {
 			const known = this.assets.has(decodeURIComponent(heatmap[1]!))
 			// Engagement falls from everyone at the start to 60% at the end; an asset without views is all zeros.
-			return envelope(
+			envelope(
 				{
 					asset_id: decodeURIComponent(heatmap[1]!),
 					heatmap: Array.from({ length: known ? 10 : 100 }, (_v, i) =>
@@ -1020,12 +1035,14 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 				},
 				null,
 			)
+			return
 		}
 		const metric = /^\/data\/v1\/metrics\/([a-z_]+)\/(overall|timeseries|breakdown)$/.exec(
 			url.pathname,
 		)
 		if (!metric || !['playing_time', 'unique_viewers', 'views'].includes(metric[1]!)) {
-			return json(res, 404, muxError('not_found', 'Not Found'))
+			json(res, 404, muxError('not_found', 'Not Found'))
+			return
 		}
 		const [, id, view] = metric
 		const value = (from: number, to: number) => {
@@ -1038,7 +1055,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 		}
 		if (view === 'overall') {
 			const views = viewsIn(start, end)
-			return envelope(
+			envelope(
 				{
 					global_value: null,
 					total_playing_time: views ? views * FAKE_MUX_DATA.playingTimeMsPerView : null,
@@ -1048,20 +1065,24 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 				},
 				null,
 			)
+			return
 		}
 		if (view === 'timeseries') {
 			if (groupBy !== 'day' && groupBy !== 'hour') {
-				return json(res, 400, muxError('bad_request', 'group_by must be set'))
+				json(res, 400, muxError('bad_request', 'group_by must be set'))
+				return
 			}
 			const rows: (null | number | string)[][] = []
 			for (let t = start; t <= end; t += unit) {
 				const views = viewsIn(t, t + unit - 1)
 				rows.push([muxIso(t), views ? value(t, t + unit - 1) : null, views || null])
 			}
-			return envelope(rows, rows.length)
+			envelope(rows, rows.length)
+			return
 		}
 		if (groupBy !== 'country') {
-			return json(res, 400, muxError('bad_request', 'The fake breaks down by country only'))
+			json(res, 400, muxError('bad_request', 'The fake breaks down by country only'))
+			return
 		}
 		const byCountry = new Map<string, number>()
 		for (const h of hours(start, end)) {
@@ -1083,7 +1104,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 					views,
 				}
 			})
-		return envelope(rows, rows.length)
+		envelope(rows, rows.length)
 	}
 
 	private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -1102,17 +1123,20 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 		if (assetControl && method === 'POST') {
 			const id = decodeURIComponent(assetControl[1]!)
 			if (!this.assets.has(id)) {
-				return json(res, 404, muxError('not_found', 'Asset not found'), CORS)
+				json(res, 404, muxError('not_found', 'Asset not found'), CORS)
+				return
 			}
 			const body = JSON.parse((await readBody(req)).toString() || '{}') as {
 				error?: { code: string; message: string }
 				status?: VideoStatus
 			}
 			if (!body.status || !(body.status in NEUTRAL_TO_MUX)) {
-				return json(res, 400, muxError('invalid_parameters', 'status is required'), CORS)
+				json(res, 400, muxError('invalid_parameters', 'status is required'), CORS)
+				return
 			}
 			this.setStatus(id, body.status, body.error)
-			return json(res, 200, { data: this.mustGet(id) }, CORS)
+			json(res, 200, { data: this.mustGet(id) }, CORS)
+			return
 		}
 		// ---- Test control (Mux fake only): POST /__fake/webhook { url, secret } ----
 		if (url.pathname === '/__fake/webhook' && method === 'POST') {
@@ -1121,7 +1145,8 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 				url?: null | string
 			}
 			this.setWebhook(body.url ?? null, body.secret)
-			return json(res, 200, { data: { url: body.url ?? null } }, CORS)
+			json(res, 200, { data: { url: body.url ?? null } }, CORS)
+			return
 		}
 
 		const uploadMatch = /^\/upload\/([^/]+)$/.exec(url.pathname)
@@ -1135,43 +1160,49 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 
 		// ---- API ----
 		if (url.pathname.startsWith('/data/v1/')) {
-			return this.routeData(url, req, res)
+			this.routeData(url, req, res)
+			return
 		}
 		if (!url.pathname.startsWith('/video/v1/') && !url.pathname.startsWith('/system/v1/')) {
-			return json(res, 404, muxError('not_found', 'Not Found'))
+			json(res, 404, muxError('not_found', 'Not Found'))
+			return
 		}
 		const expected = `Basic ${Buffer.from(`${this.tokenId}:${this.tokenSecret}`).toString('base64')}`
 		if (req.headers.authorization !== expected) {
-			return json(res, 401, muxError('unauthorized', 'Unauthorized request'))
+			json(res, 401, muxError('unauthorized', 'Unauthorized request'))
+			return
 		}
 		const raw = await readBody(req)
 		let body: Record<string, any> = {}
-		if (raw.length) {
+		if (raw.length > 0) {
 			try {
 				body = JSON.parse(raw.toString('utf8')) as Record<string, any>
 			} catch {
-				return json(res, 400, muxError('invalid_parameters', 'Invalid JSON'))
+				json(res, 400, muxError('invalid_parameters', 'Invalid JSON'))
+				return
 			}
 		}
-		const segments = url.pathname.split('/').filter(Boolean).slice(2) // drop "video|system", "v1"
+		const segments = url.pathname.split('/').filter(Boolean).slice(2) // Drop "video|system", "v1"
 		const [first, second, third, fourth, fifth] = segments
 
 		if (url.pathname.startsWith('/system/v1/')) {
 			if (first === 'signing-keys') {
 				if (method === 'POST' && !second) {
 					const { keyId, privateKey } = this.createSigningKey()
-					return json(res, 201, {
+					json(res, 201, {
 						data: {
 							created_at: String(Math.floor(Date.now() / 1000)),
 							id: keyId,
 							private_key: privateKey,
 						},
 					})
+					return
 				}
 				if (method === 'GET' && !second) {
-					return json(res, 200, {
+					json(res, 200, {
 						data: [...this.keys.keys()].map((id) => ({ created_at: '0', id })),
 					})
+					return
 				}
 				if (method === 'DELETE' && second) {
 					this.keys.delete(second)
@@ -1180,17 +1211,20 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 					return
 				}
 			}
-			return json(res, 404, muxError('not_found', 'Not Found'))
+			json(res, 404, muxError('not_found', 'Not Found'))
+			return
 		}
 
 		if (first === 'uploads') {
 			if (!second && method === 'POST') {
 				if (typeof body.cors_origin !== 'string' || !body.cors_origin) {
-					return json(res, 400, muxError('invalid_parameters', 'cors_origin is required'))
+					json(res, 400, muxError('invalid_parameters', 'cors_origin is required'))
+					return
 				}
 				const invalid = this.invalidOverlay(body.new_asset_settings?.inputs)
 				if (invalid) {
-					return json(res, 400, muxError('invalid_parameters', invalid))
+					json(res, 400, muxError('invalid_parameters', invalid))
+					return
 				}
 				const id = newId()
 				const upload: FakeUpload = {
@@ -1204,27 +1238,34 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 					url: `${this.baseUrl}/upload/${id}`,
 				}
 				this.uploads.set(id, upload)
-				return json(res, 201, { data: this.publicUpload(upload) })
+				json(res, 201, { data: this.publicUpload(upload) })
+				return
 			}
 			const upload = second ? this.uploads.get(second) : undefined
 			if (!upload) {
-				return json(res, 404, muxError('not_found', 'Upload not found'))
+				json(res, 404, muxError('not_found', 'Upload not found'))
+				return
 			}
 			if (!third && method === 'GET') {
-				return json(res, 200, { data: this.publicUpload(upload) })
+				json(res, 200, { data: this.publicUpload(upload) })
+				return
 			}
 			if (third === 'cancel' && method === 'PUT') {
 				if (upload.status !== 'waiting') {
-					return json(res, 400, muxError('invalid_parameters', `Upload is ${upload.status}`))
+					json(res, 400, muxError('invalid_parameters', `Upload is ${upload.status}`))
+					return
 				}
 				upload.status = 'cancelled'
-				return json(res, 200, { data: this.publicUpload(upload) })
+				json(res, 200, { data: this.publicUpload(upload) })
+				return
 			}
-			return json(res, 404, muxError('not_found', 'Not Found'))
+			json(res, 404, muxError('not_found', 'Not Found'))
+			return
 		}
 
 		if (first !== 'assets') {
-			return json(res, 404, muxError('not_found', 'Not Found'))
+			json(res, 404, muxError('not_found', 'Not Found'))
+			return
 		}
 
 		if (!second) {
@@ -1233,15 +1274,18 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 					? (body.inputs[0] as undefined | { url?: string })
 					: undefined
 				if (!input?.url) {
-					return json(res, 400, muxError('invalid_parameters', 'inputs[0].url is required'))
+					json(res, 400, muxError('invalid_parameters', 'inputs[0].url is required'))
+					return
 				}
 				const invalid = this.invalidOverlay(body.inputs)
 				if (invalid) {
-					return json(res, 400, muxError('invalid_parameters', invalid))
+					json(res, 400, muxError('invalid_parameters', invalid))
+					return
 				}
 				const asset = this.newAsset(body as MuxNewAssetSettings)
 				this.ingest(asset)
-				return json(res, 201, { data: asset })
+				json(res, 201, { data: asset })
+				return
 			}
 			if (method === 'GET') {
 				const limit = Math.max(1, Math.min(Number(url.searchParams.get('limit') ?? 25), 100))
@@ -1261,32 +1305,36 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 					offset + limit < list.length
 						? Buffer.from(String(offset + limit)).toString('base64url')
 						: null
-				return json(res, 200, { data: page, next_cursor: next })
+				json(res, 200, { data: page, next_cursor: next })
+				return
 			}
 		}
 
 		const asset = second ? this.assets.get(second) : undefined
 		if (!asset) {
-			return json(res, 404, muxError('not_found', 'Asset not found'))
+			json(res, 404, muxError('not_found', 'Asset not found'))
+			return
 		}
 
 		if (!third) {
 			if (method === 'GET') {
-				return json(res, 200, { data: asset })
+				json(res, 200, { data: asset })
+				return
 			}
 			if (method === 'PATCH') {
 				if (body.thumbnail_time !== undefined) {
 					// Like Mux: only on a ready asset, from 0 to just below its duration.
 					const time = body.thumbnail_time as unknown
 					if (asset.status !== 'ready') {
-						return json(
+						json(
 							res,
 							400,
 							muxError('invalid_parameters', 'thumbnail_time can only be set on a ready asset'),
 						)
+						return
 					}
 					if (typeof time !== 'number' || time < 0 || time >= (asset.duration ?? 0)) {
-						return json(
+						json(
 							res,
 							400,
 							muxError(
@@ -1294,6 +1342,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 								'thumbnail_time must be at least 0 and less than the duration',
 							),
 						)
+						return
 					}
 				}
 				if (body.meta && typeof body.meta === 'object') {
@@ -1305,7 +1354,8 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 				if (typeof body.thumbnail_time === 'number') {
 					asset.thumbnail_time = body.thumbnail_time
 				}
-				return json(res, 200, { data: asset })
+				json(res, 200, { data: asset })
+				return
 			}
 			if (method === 'DELETE') {
 				this.assets.delete(asset.id)
@@ -1331,10 +1381,11 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 					value,
 				)
 			) {
-				return json(res, 400, muxError('invalid_parameters', 'mp4_support is invalid'))
+				json(res, 400, muxError('invalid_parameters', 'mp4_support is invalid'))
+				return
 			}
 			if (value !== 'none' && asset.static_renditions?.files?.some((f) => f.id)) {
-				return json(
+				json(
 					res,
 					400,
 					muxError(
@@ -1342,24 +1393,29 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 						'mp4_support cannot be used on an asset with static renditions',
 					),
 				)
+				return
 			}
 			this.setMp4Support(asset.id, value)
-			return json(res, 200, { data: asset })
+			json(res, 200, { data: asset })
+			return
 		}
 
 		if (third === 'playback-ids') {
 			if (!fourth && method === 'POST') {
 				const policy = body.policy as MuxPlaybackPolicy
 				if (policy !== 'public' && policy !== 'signed') {
-					return json(res, 400, muxError('invalid_parameters', 'policy must be public or signed'))
+					json(res, 400, muxError('invalid_parameters', 'policy must be public or signed'))
+					return
 				}
 				const playback = { id: newId(), policy }
 				asset.playback_ids = [...(asset.playback_ids ?? []), playback]
-				return json(res, 201, { data: playback })
+				json(res, 201, { data: playback })
+				return
 			}
 			if (fourth && method === 'DELETE') {
 				if (!asset.playback_ids?.some((p) => p.id === fourth)) {
-					return json(res, 404, muxError('not_found', 'Playback ID not found'))
+					json(res, 404, muxError('not_found', 'Playback ID not found'))
+					return
 				}
 				asset.playback_ids = asset.playback_ids.filter((p) => p.id !== fourth)
 				res.writeHead(204)
@@ -1375,23 +1431,18 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 					(body.type !== 'text' && body.type !== 'audio') ||
 					typeof body.language_code !== 'string'
 				) {
-					return json(
-						res,
-						400,
-						muxError('invalid_parameters', 'url, type and language_code are required'),
-					)
+					json(res, 400, muxError('invalid_parameters', 'url, type and language_code are required'))
+					return
 				}
 				if (asset.status !== 'ready') {
-					return json(res, 400, muxError('invalid_parameters', 'Asset is not ready'))
+					json(res, 400, muxError('invalid_parameters', 'Asset is not ready'))
+					return
 				}
 				if (body.type === 'audio') {
 					const name = typeof body.name === 'string' && body.name ? body.name : body.language_code
 					if (asset.tracks?.some((t) => t.type === 'audio' && t.name === name)) {
-						return json(
-							res,
-							400,
-							muxError('invalid_parameters', `Track name '${name}' is not unique`),
-						)
+						json(res, 400, muxError('invalid_parameters', `Track name '${name}' is not unique`))
+						return
 					}
 					const audio: MuxTrack = {
 						id: newId(),
@@ -1410,7 +1461,8 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 						url: body.url,
 					})
 					this.schedule(() => (audio.status = 'ready'), this.options.processingDelayMs)
-					return json(res, 201, { data: audio })
+					json(res, 201, { data: audio })
+					return
 				}
 				const track: MuxTrack = {
 					closed_captions: Boolean(body.closed_captions),
@@ -1432,37 +1484,34 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 				this.schedule(() => {
 					track.status = 'ready'
 				}, this.options.processingDelayMs)
-				return json(res, 201, { data: track })
+				json(res, 201, { data: track })
+				return
 			}
 			const track = asset.tracks?.find((t) => t.id === fourth)
 			if (!track) {
-				return json(res, 404, muxError('not_found', 'Track not found'))
+				json(res, 404, muxError('not_found', 'Track not found'))
+				return
 			}
 			if (!fifth && method === 'PATCH') {
 				if (
 					typeof body.name === 'string' &&
 					asset.tracks!.some((t) => t !== track && t.type === track.type && t.name === body.name)
 				) {
-					return json(
-						res,
-						400,
-						muxError('invalid_parameters', `Track name '${body.name}' is not unique`),
-					)
+					json(res, 400, muxError('invalid_parameters', `Track name '${body.name}' is not unique`))
+					return
 				}
 				Object.assign(
 					track,
 					typeof body.name === 'string' ? { name: body.name } : {},
 					typeof body.language_code === 'string' ? { language_code: body.language_code } : {},
 				)
-				return json(res, 200, { data: track })
+				json(res, 200, { data: track })
+				return
 			}
 			if (!fifth && method === 'DELETE') {
 				if (track.type === 'video' || track.primary) {
-					return json(
-						res,
-						400,
-						muxError('invalid_parameters', "Can't delete a primary audio track"),
-					)
+					json(res, 400, muxError('invalid_parameters', "Can't delete a primary audio track"))
+					return
 				}
 				asset.tracks = asset.tracks!.filter((t) => t !== track)
 				res.writeHead(204)
@@ -1471,11 +1520,12 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 			}
 			if (fifth === 'generate-subtitles' && method === 'POST') {
 				if (track.type !== 'audio') {
-					return json(
+					json(
 						res,
 						400,
 						muxError('invalid_parameters', 'Subtitles can only be generated from an audio track'),
 					)
+					return
 				}
 				const requested = (
 					Array.isArray(body.generated_subtitles) ? body.generated_subtitles : []
@@ -1496,14 +1546,15 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 						t.status = 'ready'
 					}
 				}, this.options.processingDelayMs)
-				return json(res, 201, { data: created })
+				json(res, 201, { data: created })
+				return
 			}
 		}
 
 		if (third === 'static-renditions') {
 			if (!fourth && method === 'POST') {
 				if (asset.mp4_support && asset.mp4_support !== 'none') {
-					return json(
+					json(
 						res,
 						400,
 						muxError(
@@ -1511,19 +1562,18 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 							'Static renditions cannot be created on an asset with mp4_support enabled',
 						),
 					)
+					return
 				}
 				const resolution = body.resolution as MuxStaticRenditionResolution
 				const name = RENDITION_FILES[resolution]
 				if (!name) {
-					return json(
-						res,
-						400,
-						muxError('invalid_parameters', 'The fake supports highest and audio-only'),
-					)
+					json(res, 400, muxError('invalid_parameters', 'The fake supports highest and audio-only'))
+					return
 				}
 				const files = asset.static_renditions?.files ?? []
 				if (files.some((f) => f.resolution === resolution)) {
-					return json(res, 400, muxError('invalid_parameters', 'Static rendition already exists'))
+					json(res, 400, muxError('invalid_parameters', 'Static rendition already exists'))
+					return
 				}
 				const file: MuxStaticRendition = {
 					ext: name.endsWith('.m4a') ? 'm4a' : 'mp4',
@@ -1543,12 +1593,14 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 						}),
 					)
 				}, this.options.processingDelayMs)
-				return json(res, 201, { data: file })
+				json(res, 201, { data: file })
+				return
 			}
 			if (fourth && method === 'DELETE') {
 				const files = asset.static_renditions?.files ?? []
 				if (!files.some((f) => f.id === fourth)) {
-					return json(res, 404, muxError('not_found', 'Static rendition not found'))
+					json(res, 404, muxError('not_found', 'Static rendition not found'))
+					return
 				}
 				asset.static_renditions = { files: files.filter((f) => f.id !== fourth) }
 				res.writeHead(204)
@@ -1557,10 +1609,10 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 			}
 		}
 
-		return json(res, 404, muxError('not_found', 'Not Found'))
+		json(res, 404, muxError('not_found', 'Not Found'))
 	}
 }
 
 /** @description Starts a fake Mux server. Remember to `await fake.stop()`. */
-export const startFakeMux = (options?: FakeMuxOptions): Promise<FakeMux> =>
+export const startFakeMux = async (options?: FakeMuxOptions): Promise<FakeMux> =>
 	new FakeMux(options).start()

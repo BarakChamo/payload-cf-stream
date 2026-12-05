@@ -115,10 +115,14 @@ describe('posters', () => {
 		const choices = Object.assign(Object.create(provider), {
 			capabilities: { ...provider.capabilities, posterFrame: 'choices' },
 		})
-		expect(() => validateProvider(choices)).toThrow(/posterChoices/)
+		expect(() => {
+			validateProvider(choices)
+		}).toThrow(/posterChoices/)
 		const generated = Object.assign(Object.create(provider), {
 			capabilities: { ...provider.capabilities, storyboard: 'generated' },
 		})
-		expect(() => validateProvider(generated)).toThrow(/frameUrl/)
+		expect(() => {
+			validateProvider(generated)
+		}).toThrow(/frameUrl/)
 	})
 })

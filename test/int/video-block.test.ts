@@ -9,13 +9,8 @@ import { videoBlock, videoBlockReferences } from '../../src/blocks.js'
 import { videoJSXConverters } from '../../src/frontend/converters.js'
 import { blockPlayerOptions, getVideoSource, videoIframeSrc } from '../../src/frontend/source.js'
 import { VideoBlock } from '../../src/frontend/Video.js'
-import {
-	createVideoDoc,
-	Posts,
-	setupTestPayload,
-	type TestContext,
-	Users,
-} from '../helpers/payload.js'
+import { createVideoDoc, Posts, setupTestPayload, Users } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 /** @description Layout builder: the registered block by slug plus an inline copy with its own slug. */
 const Pages: CollectionConfig = {
@@ -101,11 +96,12 @@ describe('video block in layout blocks and Lexical', () => {
 			await createVideoDoc(ctx, { duration: 3600, signedPlayback: true, title: 'Private' })
 		).doc.id
 	})
+
 	afterAll(async () => {
 		await ctx?.cleanup()
 	})
 
-	const createPage = () =>
+	const createPage = async () =>
 		ctx.payload.create({
 			collection: 'pages' as never,
 			data: {

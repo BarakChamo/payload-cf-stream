@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { getVideo } from '../../src/index.js'
-import { setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 import { StubProvider } from '../helpers/stubProvider.js'
 
 let ctx: TestContext
@@ -15,6 +16,7 @@ beforeAll(async () => {
 	stub = new StubProvider({ stats: true })
 	ctx = await setupTestPayload({ extraProviders: [stub] })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -93,7 +95,7 @@ describe('viewing stats', () => {
 		})
 		const { id } = (await res.json()) as { id: number | string }
 		// The test provider's video has no asset until its upload completes; give it one directly (one the
-		// fake knows, so providers with stats answer for it).
+		// Fake knows, so providers with stats answer for it).
 		const { assetId, playbackId } = ctx.fake.addAsset({ status: 'ready' })
 		const data = { assetId, ...(playbackId ? { playbackId } : {}), status: 'ready' }
 		await ctx.payload.update({
@@ -113,7 +115,7 @@ describe('viewing stats', () => {
 			as: 'admin',
 		})
 		expect(res.status).toBe(200)
-		expect(await res.json()).toMatchObject({ provider: 'stub', totals: { views: 7 } })
+		await expect(res.json()).resolves.toMatchObject({ provider: 'stub', totals: { views: 7 } })
 		expect(
 			(await ctx.api('GET', `/${SLUG}/stats/library?provider=stub`, { as: 'viewer' })).status,
 		).toBe(403)

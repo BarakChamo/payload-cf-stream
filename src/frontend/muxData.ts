@@ -11,13 +11,13 @@
 import type { VideoSource } from './source.js'
 
 /** @description The part of `mux-embed`'s default export these helpers use. */
-export type MuxEmbed = {
+export interface MuxEmbed {
 	destroyMonitor?: (element: HTMLMediaElement | string) => void
 	monitor: (element: HTMLMediaElement | string, options: Record<string, unknown>) => void
 	utils?: { now?: () => number }
 }
 
-export type MuxDataOptions = {
+export interface MuxDataOptions {
 	/**
 	 * @description Extra Mux Data metadata (`video_series`, `custom_1`…), merged over the generated
 	 * fields.

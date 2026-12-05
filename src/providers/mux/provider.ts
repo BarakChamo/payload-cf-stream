@@ -111,7 +111,7 @@ const assertStaticRenditions = (asset: MuxAsset): void => {
 	}
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = async (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const languageName = (language: string): string => {
 	try {
@@ -128,7 +128,7 @@ const languageName = (language: string): string => {
 export const metaToPassthrough = (
 	meta: Record<string, unknown> | undefined,
 ): string | undefined => {
-	if (!meta || !Object.keys(meta).length) {
+	if (!meta || Object.keys(meta).length === 0) {
 		return undefined
 	}
 	const json = JSON.stringify(meta)
@@ -177,7 +177,7 @@ export class MuxVideoProvider implements VideoProvider {
 		this.stats = createMuxStats(this.client)
 
 		this.captions = {
-			generate: (ref, language) => this.generateCaption(ref, language),
+			generate: async (ref, language) => this.generateCaption(ref, language),
 			list: async (ref) =>
 				muxTracksToCaptions((await this.client.getAsset(requireAssetId(ref))).tracks),
 			remove: async (ref, language) => {
@@ -186,7 +186,8 @@ export class MuxVideoProvider implements VideoProvider {
 					await this.client.deleteTrack(asset.id, track.id)
 				}
 			},
-			upload: (ref, language, vtt, context) => this.uploadCaption(ref, language, vtt, context),
+			upload: async (ref, language, vtt, context) =>
+				this.uploadCaption(ref, language, vtt, context),
 		}
 
 		this.audioTracks = {
@@ -206,7 +207,7 @@ export class MuxVideoProvider implements VideoProvider {
 			},
 			list: async (ref) =>
 				muxTracksToAudio((await this.client.getAsset(requireAssetId(ref))).tracks),
-			remove: (ref, id) => this.client.deleteTrack(requireAssetId(ref), id),
+			remove: async (ref, id) => this.client.deleteTrack(requireAssetId(ref), id),
 			update: async (ref, id, { label }) =>
 				muxTracksToAudio([
 					{
@@ -217,7 +218,7 @@ export class MuxVideoProvider implements VideoProvider {
 		}
 
 		this.downloads = {
-			create: (ref, type) => this.createDownload(ref, type),
+			create: async (ref, type) => this.createDownload(ref, type),
 			list: async (ref) => this.downloadsOf(await this.client.getAsset(requireAssetId(ref))),
 			remove: async (ref, type) => {
 				const asset = await this.client.getAsset(requireAssetId(ref))
@@ -273,13 +274,13 @@ export class MuxVideoProvider implements VideoProvider {
 		const meta = {
 			...(input.title ? { title: input.title.slice(0, 512) } : {}),
 			...(input.creator ? { creator_id: input.creator.slice(0, 128) } : {}),
-			...(input.docId !== undefined ? { external_id: String(input.docId).slice(0, 128) } : {}),
+			...(input.docId === undefined ? {} : { external_id: String(input.docId).slice(0, 128) }),
 		}
 		const { upload } = this.options
 		return {
 			// Uploads have no video input: the file is the video, so the overlay is the only input.
 			...(input.watermark ? { inputs: [muxOverlayInput(input.watermark)] } : {}),
-			...(Object.keys(meta).length ? { meta } : {}),
+			...(Object.keys(meta).length > 0 ? { meta } : {}),
 			...(upload.maxResolutionTier ? { max_resolution_tier: upload.maxResolutionTier } : {}),
 			...(metaToPassthrough(input.meta) ? { passthrough: metaToPassthrough(input.meta) } : {}),
 			playback_policies: [input.signedPlayback ? 'signed' : 'public'],
@@ -357,11 +358,11 @@ export class MuxVideoProvider implements VideoProvider {
 		let upload
 		try {
 			upload = await this.client.getUpload(uploadId)
-		} catch (err) {
-			if (err instanceof MuxError && err.isNotFound) {
+		} catch (error_) {
+			if (error_ instanceof MuxError && error_.isNotFound) {
 				return null
 			}
-			throw err
+			throw error_
 		}
 		if (upload.asset_id) {
 			return { assetId: upload.asset_id, uploadId }
@@ -377,11 +378,11 @@ export class MuxVideoProvider implements VideoProvider {
 	async getAsset(ref: ProviderRef): Promise<NeutralAsset | null> {
 		try {
 			return muxAssetToNeutral(await this.client.getAsset(requireAssetId(ref)))
-		} catch (err) {
-			if (err instanceof MuxError && err.isNotFound) {
+		} catch (error) {
+			if (error instanceof MuxError && error.isNotFound) {
 				return null
 			}
-			throw err
+			throw error
 		}
 	}
 
@@ -413,14 +414,14 @@ export class MuxVideoProvider implements VideoProvider {
 			}
 		}
 		// Mux only takes a poster time on a ready asset, below its duration (400 otherwise). Until it's
-		// ready, the time is applied when the asset becomes ready (the core pushes it then).
+		// Ready, the time is applied when the asset becomes ready (the core pushes it then).
 		if (typeof patch.thumbnailTime === 'number' && asset.status === 'ready') {
 			const duration = asset.duration
 			body.thumbnail_time = duration
 				? Math.min(Math.max(0, patch.thumbnailTime), Math.max(0, duration - 0.1))
 				: Math.max(0, patch.thumbnailTime)
 		}
-		if (Object.keys(body).length) {
+		if (Object.keys(body).length > 0) {
 			asset = await this.client.updateAsset(assetId, body)
 			changed = true
 		}
@@ -449,9 +450,9 @@ export class MuxVideoProvider implements VideoProvider {
 			ids.find((p) => p.policy === policy) ?? (await this.client.createPlaybackId(asset.id, policy))
 		const old = ids.filter((p) => p.policy !== policy && p.policy !== 'drm')
 		for (const p of old) {
-			await this.client.deletePlaybackId(asset.id, p.id).catch((err: unknown) => {
-				if (!(err instanceof MuxError && err.isNotFound)) {
-					throw err
+			await this.client.deletePlaybackId(asset.id, p.id).catch((error: unknown) => {
+				if (!(error instanceof MuxError && error.isNotFound)) {
+					throw error
 				}
 			})
 		}
@@ -475,8 +476,8 @@ export class MuxVideoProvider implements VideoProvider {
 		}
 		try {
 			await this.client.cancelUpload(ref.uploadId)
-		} catch (err) {
-			if (err instanceof MuxError && err.isNotFound) {
+		} catch (error) {
+			if (error instanceof MuxError && error.isNotFound) {
 				return
 			}
 			// The file may have arrived meanwhile: delete the asset it became.
@@ -485,7 +486,7 @@ export class MuxVideoProvider implements VideoProvider {
 				await this.client.deleteAsset(upload.asset_id)
 				return
 			}
-			throw err
+			throw error
 		}
 	}
 
@@ -509,11 +510,13 @@ export class MuxVideoProvider implements VideoProvider {
 		const restriction = playbackRestrictionId
 			? { playback_restriction_id: playbackRestrictionId }
 			: {}
-		const sign = (type: MuxAudience, claims: Record<string, number | string | undefined> = {}) =>
+		const sign = (type: MuxAudience, claims: object = {}) =>
 			signMuxToken({
 				claims: Object.fromEntries(
-					Object.entries({ ...claims, ...restriction }).filter(([, v]) => v !== undefined),
-				) as Record<string, number | string>,
+					Object.entries({ ...claims, ...restriction }).filter(
+						(e): e is [string, number | string] => typeof e[1] === 'string' || typeof e[1] === 'number',
+					),
+				),
 				expiresIn,
 				keyId: key.keyId,
 				playbackId,

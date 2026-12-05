@@ -80,7 +80,7 @@ export const ipToTokenBytes = (ip: string): Buffer => {
 	return bytes
 }
 
-export type CdnTokenOptions = {
+export interface CdnTokenOptions {
 	/** @description Comma-separated ISO country codes allowed to use the token. */
 	countriesAllowed?: string
 	/** @description Comma-separated ISO country codes blocked from using the token. */
@@ -177,7 +177,7 @@ export const parseDirectoryToken = (
 	if (!match) {
 		return null
 	}
-	return { params: new URLSearchParams(match[1]!), path: match[2]! }
+	return { params: new URLSearchParams(match[1]), path: match[2]! }
 }
 
 /**

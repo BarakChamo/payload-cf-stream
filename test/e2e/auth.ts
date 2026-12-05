@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test'
+import { expect } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 /**
  * @description Signs the page's browser context in as the dev admin through Payload's login API (the session

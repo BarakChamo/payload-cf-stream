@@ -2,25 +2,21 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { getVideo } from '../../src/index.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
-import {
-	CAPABILITIES,
-	pendingId,
-	setupTestPayload,
-	SLUG,
-	type TestContext,
-} from '../helpers/payload.js'
+import { CAPABILITIES, pendingId, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let ctx: TestContext
 
 beforeAll(async () => {
 	ctx = await setupTestPayload({ pluginOptions: { syncPendingTask: true } })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
 
-const localReq = () => createLocalRequest(ctx.payload)
-const getDoc = (id: number | string) =>
+const localReq = async () => createLocalRequest(ctx.payload)
+const getDoc = async (id: number | string) =>
 	ctx.payload.findByID({ id, collection: SLUG, overrideAccess: true }) as Promise<any>
 
 /** @description Lets the provider receive the file of an upload, returning its asset id. */
@@ -69,14 +65,17 @@ describe('syncPending (no webhooks needed)', () => {
 			.map((r) => r.path)
 		expect(fetched.some((p) => p.includes(readyId))).toBe(false)
 
-		expect(await getDoc(processing.id)).toMatchObject({ readyToStream: true, status: 'ready' })
-		expect(await getDoc(vanished.id)).toMatchObject({
+		await expect(getDoc(processing.id)).resolves.toMatchObject({
+			readyToStream: true,
+			status: 'ready',
+		})
+		await expect(getDoc(vanished.id)).resolves.toMatchObject({
 			error: { code: 'notFound' },
 			readyToStream: false,
 			status: 'error',
 		})
 		// Nothing left to do.
-		expect(await api.syncPending()).toEqual({ checked: 0, failed: 0, missing: 0 })
+		await expect(api.syncPending()).resolves.toEqual({ checked: 0, failed: 0, missing: 0 })
 	})
 
 	it('respects the limit and counts API failures without aborting', async () => {
@@ -90,7 +89,7 @@ describe('syncPending (no webhooks needed)', () => {
 		const method = ctx.provider.resolveUpload ? 'resolveUpload' : 'getAsset'
 		const spy = vi.spyOn(ctx.provider, method).mockRejectedValueOnce(new Error('network down'))
 		try {
-			expect(await api.syncPending()).toEqual({ checked: 2, failed: 1, missing: 0 })
+			await expect(api.syncPending()).resolves.toEqual({ checked: 2, failed: 1, missing: 0 })
 		} finally {
 			spy.mockRestore()
 		}
@@ -107,7 +106,7 @@ describe('syncPending (no webhooks needed)', () => {
 		expect((await ctx.api('POST', `/${SLUG}/sync-pending`)).status).toBe(403)
 		const res = await ctx.api('POST', `/${SLUG}/sync-pending?limit=10`, { as: 'editor' })
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ checked: 1, failed: 0, missing: 0 })
+		await expect(res.json()).resolves.toEqual({ checked: 1, failed: 0, missing: 0 })
 		expect((await getDoc(upload.id)).status).toBe('ready')
 	})
 
@@ -123,7 +122,7 @@ describe('syncPending (no webhooks needed)', () => {
 		const jobs = ctx.payload.jobs as any
 		await jobs.queue({ input: {}, overrideAccess: true, task: 'videoSyncPending' })
 		await jobs.run({ overrideAccess: true })
-		expect(await getDoc(upload.id)).toMatchObject({ readyToStream: true, status: 'ready' })
+		await expect(getDoc(upload.id)).resolves.toMatchObject({ readyToStream: true, status: 'ready' })
 	})
 })
 
@@ -146,7 +145,7 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('adoptExisting', () => {
 
 		const result = await api.adoptExisting()
 		expect(result.created).toBe(2)
-		expect(result.skipped).toBeGreaterThanOrEqual(1) // the tracked upload
+		expect(result.skipped).toBeGreaterThanOrEqual(1) // The tracked upload
 
 		const adopted = await ctx.payload.find({
 			collection: SLUG,
@@ -175,6 +174,9 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('adoptExisting', () => {
 		const api = getVideo(ctx.payload)
 		ctx.fake.addAsset({ creator: 'team-b' })
 		ctx.fake.addAsset({ creator: 'someone-else' })
-		expect(await api.adoptExisting({ creator: 'team-b' })).toEqual({ created: 1, skipped: 0 })
+		await expect(api.adoptExisting({ creator: 'team-b' })).resolves.toEqual({
+			created: 1,
+			skipped: 0,
+		})
 	})
 })

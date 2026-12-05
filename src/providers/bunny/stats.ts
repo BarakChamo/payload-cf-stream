@@ -89,7 +89,7 @@ export const heatmapToRetention = (
 	const points = Object.entries(heatmap?.heatmap ?? {})
 		.map(([key, value]) => [Number(key), value] as const)
 		.filter(([i, value]) => Number.isInteger(i) && i >= 0 && typeof value === 'number')
-	if (!points.length || points.every(([, value]) => !value)) {
+	if (points.length === 0 || points.every(([, value]) => !value)) {
 		return undefined
 	}
 	const out = Array.from({ length: Math.max(...points.map(([i]) => i)) + 1 }, () => 0)

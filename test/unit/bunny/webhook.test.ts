@@ -18,7 +18,7 @@ const body = JSON.stringify({
 	Status: 3,
 	Timestamp: new Date().toISOString().replace('Z', ''),
 	VideoGuid: 'guid-1',
-	VideoLibraryId: 424242,
+	VideoLibraryId: 424_242,
 })
 
 describe('verifyBunnyWebhook', () => {
@@ -115,10 +115,10 @@ describe('provider webhook handling', () => {
 	const provider = bunnyStream({
 		apiKey: 'k',
 		cdnHostname: 'vz-1.b-cdn.net',
-		libraryId: 424242,
+		libraryId: 424_242,
 		webhookSecret: SECRET,
 	})
-	const handle = (raw: string, secret = SECRET) =>
+	const handle = async (raw: string, secret = SECRET) =>
 		provider.webhook!.handle({
 			headers: new Headers(bunnyWebhookHeaders(secret, raw)),
 			rawBody: raw,
@@ -129,7 +129,7 @@ describe('provider webhook handling', () => {
 			Status: 3,
 			Timestamp: new Date().toISOString(),
 			VideoGuid: 'g',
-			VideoLibraryId: 424242,
+			VideoLibraryId: 424_242,
 			...overrides,
 		})
 
@@ -142,44 +142,50 @@ describe('provider webhook handling', () => {
 	})
 
 	it('turns a notification into a re-fetch of the video, keyed by EventId', async () => {
-		expect(await handle(payload())).toEqual({
+		await expect(handle(payload())).resolves.toEqual({
 			events: [{ eventId: 'e', ref: { assetId: 'g' } }],
 			ok: true,
 		})
 		// No asset in the event: the core reads the current state from the API (robust to ordering).
-		expect(await handle(payload({ EventId: undefined, Status: 9 }))).toEqual({
+		await expect(handle(payload({ EventId: undefined, Status: 9 }))).resolves.toEqual({
 			events: [{ ref: { assetId: 'g' } }],
 			ok: true,
 		})
 	})
 
 	it('rejects bad signatures, bad JSON and stale events; ignores other libraries and live streams', async () => {
-		expect(await handle(payload(), 'wrong')).toMatchObject({ ok: false, status: 401 })
-		expect(await handle('{nope')).toMatchObject({ ok: false, status: 400 })
-		expect(await handle(JSON.stringify({ Status: 3 }))).toMatchObject({ ok: false, status: 400 })
-		const old = new Date(Date.now() - 7 * 3600_000).toISOString().replace('Z', '')
-		expect(await handle(payload({ Timestamp: old }))).toMatchObject({
+		await expect(handle(payload(), 'wrong')).resolves.toMatchObject({ ok: false, status: 401 })
+		await expect(handle('{nope')).resolves.toMatchObject({ ok: false, status: 400 })
+		await expect(handle(JSON.stringify({ Status: 3 }))).resolves.toMatchObject({
+			ok: false,
+			status: 400,
+		})
+		const old = new Date(Date.now() - 7 * 3_600_000).toISOString().replace('Z', '')
+		await expect(handle(payload({ Timestamp: old }))).resolves.toMatchObject({
 			ok: false,
 			reason: 'stale notification',
 			status: 400,
 		})
-		expect(await handle(payload({ VideoLibraryId: 1 }))).toEqual({ events: [], ok: true })
-		expect(await handle(payload({ IsLiveStreamWebhook: true }))).toEqual({ events: [], ok: true })
+		await expect(handle(payload({ VideoLibraryId: 1 }))).resolves.toEqual({ events: [], ok: true })
+		await expect(handle(payload({ IsLiveStreamWebhook: true }))).resolves.toEqual({
+			events: [],
+			ok: true,
+		})
 	})
 
 	it('can disable the age check', async () => {
 		const lenient = bunnyStream({
 			apiKey: 'k',
 			cdnHostname: 'h',
-			libraryId: 424242,
+			libraryId: 424_242,
 			webhook: { secret: SECRET, toleranceSeconds: 0 },
 		})
 		const raw = payload({ Timestamp: '2001-01-01T00:00:00' })
-		expect(
-			await lenient.webhook!.handle({
+		await expect(
+			lenient.webhook!.handle({
 				headers: new Headers(bunnyWebhookHeaders(SECRET, raw)),
 				rawBody: raw,
 			}),
-		).toMatchObject({ ok: true })
+		).resolves.toMatchObject({ ok: true })
 	})
 })

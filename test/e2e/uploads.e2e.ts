@@ -1,7 +1,8 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { type Browser, expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Browser, Page } from '@playwright/test'
 
 import { login as loginAdmin } from './auth.js'
 
@@ -10,14 +11,14 @@ import { login as loginAdmin } from './auth.js'
  * uploading from a `videoField` in another collection, and site members uploading from the frontend
  * (examples/frontend/member-upload) with ownership, moderation and upload rules.
  */
-const fixtures = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures')
+const fixtures = path.resolve(import.meta.dirname, '../fixtures')
 const SMALL = path.join(fixtures, 'sample-2s.mp4')
 const LARGE = path.join(fixtures, 'sample-4s-large.mp4')
 const VTT = path.join(fixtures, 'sample.en.vtt')
 const real = process.env.E2E_REAL_PROVIDER === '1'
 const READY_TIMEOUT = real ? 480_000 : 30_000
 
-type Doc = {
+interface Doc {
 	id: number | string
 	moderation?: string
 	owner?: unknown
@@ -152,7 +153,7 @@ test.describe('Upload flows', () => {
 		await expect(mine).toContainText('Waiting for review')
 
 		// Video documents are private in the dev app (admins, and each member's own). Visitors watch
-		// videos embedded in public pages, once an admin approves them.
+		// Videos embedded in public pages, once an admin approves them.
 		const admin = await freshPage(browser)
 		await loginAdmin(admin)
 		const [video] = await findVideos(admin, 'Member clip')

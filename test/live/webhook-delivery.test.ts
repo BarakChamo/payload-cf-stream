@@ -8,7 +8,8 @@
  * URL you already have (quick tunnels are rate limited), set VIDEO_LIVE_WEBHOOK_PUBLIC_URL and
  * VIDEO_LIVE_WEBHOOK_PORT instead, as for the Mux and Bunny delivery tests.
  */
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -17,7 +18,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { StreamClient } from '../../src/providers/cloudflare/client.js'
 import type { StreamWebhook } from '../../src/providers/cloudflare/types.js'
 import { setupCloudflarePayload, SLUG } from '../helpers/payload.js'
-import { servePayload, type ServedPayload, waitForStatus } from '../helpers/serve.js'
+import { servePayload, waitForStatus } from '../helpers/serve.js'
+import type { ServedPayload } from '../helpers/serve.js'
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_STREAM_API_TOKEN
@@ -57,7 +59,7 @@ const startTunnel = async (
 	}
 }
 
-const startTunnelOnce = (port: number): Promise<{ proc: ChildProcess; url: string }> =>
+const startTunnelOnce = async (port: number): Promise<{ proc: ChildProcess; url: string }> =>
 	new Promise((resolve, reject) => {
 		const proc = spawn(
 			'cloudflared',
@@ -77,8 +79,8 @@ const startTunnelOnce = (port: number): Promise<{ proc: ChildProcess; url: strin
 				resolve({ proc, url: match[0] })
 			}
 		}
-		proc.stdout!.on('data', onData)
-		proc.stderr!.on('data', onData)
+		proc.stdout.on('data', onData)
+		proc.stderr.on('data', onData)
 		proc.on('exit', (code) => {
 			clearTimeout(timer)
 			reject(new Error(`cloudflared exited early (code ${code})`))
@@ -131,13 +133,13 @@ describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payl
 	afterAll(async () => {
 		if (registered) {
 			if (previous?.notificationUrl) {
-				await client.setWebhook(previous.notificationUrl).catch(() => undefined)
+				await client.setWebhook(previous.notificationUrl).catch(() => {})
 			} else {
-				await client.deleteWebhook().catch(() => undefined)
+				await client.deleteWebhook().catch(() => {})
 			}
 		}
 		for (const uid of created) {
-			await client.deleteVideo(uid).catch(() => undefined)
+			await client.deleteVideo(uid).catch(() => {})
 		}
 		tunnel?.proc.kill()
 		await served?.close()

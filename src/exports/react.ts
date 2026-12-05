@@ -1,5 +1,5 @@
 // Frontend rendering for videos from any provider. No Payload or Next.js imports: use it in any React
-// app (Server or Client Components). Files that need the browser carry their own 'use client'.
+// App (Server or Client Components). Files that need the browser carry their own 'use client'.
 export type { ClientVideoProps } from '../frontend/ClientVideo.js'
 export { ClientVideo } from '../frontend/ClientVideo.js'
 export { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS } from '../frontend/constants.js'

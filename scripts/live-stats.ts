@@ -19,7 +19,7 @@ import { webkit } from '@playwright/test'
 import { getPayload } from 'payload'
 
 import '../test/helpers/env.js'
-import '../test/helpers/dns-over-https.js' // when VIDEO_LIVE_DNS_OVER_HTTPS=true
+import '../test/helpers/dns-over-https.js' // When VIDEO_LIVE_DNS_OVER_HTTPS=true
 
 process.env.DEV_DB_FILE = path.join(mkdtempSync(path.join(tmpdir(), 'pvs-live-stats-')), 'live.db')
 process.env.DEV_AUTOLOGIN = '0'
@@ -38,12 +38,14 @@ const POLL_MINUTES = 30
 
 const payload = await getPayload({ config })
 const videos = getVideo(payload)
-const log = (...args: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...args)
+const log = (...args: unknown[]) => {
+	console.log(new Date().toISOString().slice(11, 19), ...args)
+}
 const useMuxEmbed = process.argv.includes('--mux-embed')
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
 const providers = videos.providers.all
 	.map((p) => p.id)
-	.filter((id) => (wanted.length ? wanted.includes(id) : true))
+	.filter((id) => (wanted.length > 0 ? wanted.includes(id) : true))
 log('providers:', providers.join(', ') || '(none configured)')
 
 type Doc = Awaited<ReturnType<typeof videos.importFromUrl>>
@@ -79,14 +81,14 @@ try {
 		for (let session = 1; session <= SESSIONS; session++) {
 			const page = await browser.newPage()
 			if (provider === 'mux' && useMuxEmbed) {
-				// hls.js + mux-embed, as monitorMuxData sets them up in examples/players/MuxDataHlsJsPlayer.tsx.
+				// Hls.js + mux-embed, as monitorMuxData sets them up in examples/players/MuxDataHlsJsPlayer.tsx.
 				const source = getVideoSource({ ...doc, playback })!
 				await page.goto('https://example.com/')
 				await page.setContent('<video muted playsinline autoplay loop style="width:640px"></video>')
 				await page.addScriptTag({ path: require.resolve('hls.js/dist/hls.min.js') })
 				await page.addScriptTag({
 					path: path.join(path.dirname(require.resolve('mux-embed')), 'mux.js'),
-				}) // the UMD build (not exported)
+				}) // The UMD build (not exported)
 				const data = muxDataMetadata(source, { playerName: 'live-stats mux-embed' })
 				await page.evaluate(
 					([hlsUrl, metadata]) => {
@@ -122,7 +124,7 @@ try {
 				)
 			}
 			await page.waitForTimeout(SESSION_MS)
-			await page.goto('about:blank').catch(() => undefined) // players send their last report on unload
+			await page.goto('about:blank').catch(() => {}) // Players send their last report on unload
 			await page.waitForTimeout(3000)
 			await page.close()
 			log(`played ${provider}, session ${session}/${SESSIONS}`)
@@ -132,7 +134,7 @@ try {
 
 	const started = Date.now()
 	const pending = new Set([...docs].filter(([, d]) => d.status === 'ready').map(([p]) => p))
-	while (pending.size && Date.now() - started < POLL_MINUTES * 60_000) {
+	while (pending.size > 0 && Date.now() - started < POLL_MINUTES * 60_000) {
 		for (const provider of [...pending]) {
 			try {
 				const stats = await videos.stats(docs.get(provider)!.id, { range: '7d', refresh: true })
@@ -154,27 +156,31 @@ try {
 					)
 					pending.delete(provider)
 				}
-			} catch (err) {
-				log(provider, 'stats error:', (err as Error).message)
+			} catch (error) {
+				log(provider, 'stats error:', (error as Error).message)
 			}
 		}
-		if (pending.size) {
+		if (pending.size > 0) {
 			await new Promise((r) => setTimeout(r, 60_000))
 		}
 	}
-	if (pending.size) {
+	if (pending.size > 0) {
 		log(`✘ no data after ${POLL_MINUTES} min:`, [...pending].join(', '))
 		process.exitCode = 1
 	}
-} catch (err) {
-	log('failed:', err)
+} catch (error) {
+	log('failed:', error)
 	process.exitCode = 1
 } finally {
 	for (const [provider, doc] of docs) {
 		await payload
 			.delete({ id: doc.id, collection: 'videos', overrideAccess: true })
-			.then(() => log('deleted', provider))
-			.catch((err: Error) => log('could not delete', provider, err.message))
+			.then(() => {
+				log('deleted', provider)
+			})
+			.catch((error: Error) => {
+				log('could not delete', provider, error.message)
+			})
 	}
 	process.exit()
 }

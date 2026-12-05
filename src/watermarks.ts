@@ -12,7 +12,8 @@ import { APIError } from 'payload'
 import type { WatermarkInput, WatermarkPosition, WatermarkSpec } from './core/provider.js'
 import { WATERMARK_POSITIONS } from './core/provider.js'
 import type { VideoService } from './service.js'
-import { i18nLabel as l, type LooseT, translate } from './translations/index.js'
+import { i18nLabel as l, translate } from './translations/index.js'
+import type { LooseT } from './translations/index.js'
 import type { ResolvedWatermarks, WatermarkDoc } from './types.js'
 import { resolveCollectionAccess } from './utils/access.js'
 import { resolveImageUrl } from './utils/imageUrl.js'
@@ -78,16 +79,16 @@ export const ensureWatermarkProfiles = async (
 		}
 		try {
 			profiles[provider.id] = { id: await provider.watermarks.createProfile(spec), key }
-		} catch (err) {
+		} catch (error) {
 			const message = translate(
 				req.t as LooseT | undefined,
 				'payload-video-streaming:watermarkProfileFailed',
 				{
-					error: (err as Error).message,
+					error: (error as Error).message,
 					provider: provider.label,
 				},
 			)
-			req.payload.logger.error({ err, msg: `[${PKG}] ${message}` })
+			req.payload.logger.error({ error, msg: `[${PKG}] ${message}` })
 			throw httpError(400, message)
 		}
 	}
@@ -110,9 +111,9 @@ const deleteProfiles = async (
 			continue
 		}
 		const provider = service.providers.get(providerId)
-		await provider.watermarks?.deleteProfile(profile.id).catch((err: unknown) => {
+		await provider.watermarks?.deleteProfile(profile.id).catch((error: unknown) => {
 			req.payload.logger.warn({
-				err,
+				error,
 				msg: `[${PKG}] could not delete ${provider.label} watermark profile ${profile.id}`,
 			})
 		})
@@ -142,7 +143,18 @@ export const resolveWatermark = async (
 	const provider = service.provider(providerId)
 	const supported = Boolean(provider.capabilities.watermarks)
 	let doc: null | WatermarkDoc = null
-	if (choice !== undefined) {
+	if (choice === undefined) {
+		if (!options.default || !supported) {
+			return undefined
+		}
+		doc = await findDefaultWatermark(service, req)
+		if (!doc) {
+			req.payload.logger.warn(
+				`[${PKG}] the default watermark "${options.default}" doesn't exist; uploading without one`,
+			)
+			return undefined
+		}
+	} else {
 		service.providers.require(provider, 'watermarks', supported)
 		doc = (await req.payload
 			.findByID({
@@ -156,17 +168,6 @@ export const resolveWatermark = async (
 			.catch(() => null)) as null | WatermarkDoc
 		if (!doc) {
 			throw httpError(400, `Unknown watermark "${String(choice)}"`)
-		}
-	} else {
-		if (!options.default || !supported) {
-			return undefined
-		}
-		doc = await findDefaultWatermark(service, req)
-		if (!doc) {
-			req.payload.logger.warn(
-				`[${PKG}] the default watermark "${options.default}" doesn't exist; uploading without one`,
-			)
-			return undefined
 		}
 	}
 	if (!doc.imageUrl) {
@@ -295,17 +296,16 @@ export const buildWatermarksCollection = (
 		min: number,
 		max: number,
 		description?: Key,
-	): Field =>
-		({
-			name,
-			type: 'number',
-			admin: { description: description && l(description) },
-			defaultValue,
-			label: l(label),
-			max,
-			min,
-			required: true,
-		}) as Field
+	): Field => ({
+		name,
+		type: 'number',
+		admin: { description: description && l(description) },
+		defaultValue,
+		label: l(label),
+		max,
+		min,
+		required: true,
+	})
 
 	const fields: Field[] = [
 		{

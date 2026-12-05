@@ -10,14 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { videoBlock } from '../../src/blocks.js'
 import { videoField } from '../../src/fields.js'
-import {
-	createVideoDoc,
-	Posts,
-	setupTestPayload,
-	SLUG,
-	type TestContext,
-	Users,
-} from '../helpers/payload.js'
+import { createVideoDoc, Posts, setupTestPayload, SLUG, Users } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const Pages: CollectionConfig = {
 	slug: 'pages',
@@ -49,6 +43,7 @@ beforeAll(async () => {
 		pluginOptions: { access: { playback: () => !denyPlayback }, collection: {} },
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -107,7 +102,7 @@ describe('logged-out visitors and embedded videos', () => {
 		await ctx.payload.update({
 			id: doc.id,
 			collection: SLUG,
-			data: { meta: { internal: 'secret' } } as never,
+			data: { meta: { internal: 'secret' } },
 			overrideAccess: true,
 		})
 		const post = await ctx.payload.create({

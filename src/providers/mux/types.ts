@@ -18,14 +18,14 @@ export type MuxUploadStatus = (typeof MUX_UPLOAD_STATUSES)[number]
 
 export type MuxPlaybackPolicy = 'drm' | 'public' | 'signed'
 
-export type MuxPlaybackId = {
+export interface MuxPlaybackId {
 	id: string
 	policy: MuxPlaybackPolicy
 }
 
 export type MuxTrackStatus = 'deleted' | 'errored' | 'preparing' | 'ready' | 'skipped'
 
-export type MuxTrack = {
+export interface MuxTrack {
 	closed_captions?: boolean
 	duration?: number
 	id: string
@@ -59,7 +59,7 @@ export type MuxStaticRenditionResolution =
 	| 'audio-only'
 	| 'highest'
 
-export type MuxStaticRendition = {
+export interface MuxStaticRendition {
 	ext?: 'm4a' | 'mp4'
 	filesize?: string
 	id?: string
@@ -80,18 +80,18 @@ export type MuxMp4Support =
 	| 'none'
 	| 'standard'
 
-export type MuxAssetMeta = {
+export interface MuxAssetMeta {
 	creator_id?: string
 	external_id?: string
 	title?: string
 }
 
-export type MuxAssetProgress = {
+export interface MuxAssetProgress {
 	progress: number
 	state: 'completed' | 'errored' | 'ingesting' | 'live' | 'optimizing' | 'transcoding'
 }
 
-export type MuxAsset = {
+export interface MuxAsset {
 	aspect_ratio?: string
 	/** @description Unix seconds, as a string. */
 	created_at?: string
@@ -128,7 +128,7 @@ export type MuxAsset = {
 	video_quality?: 'basic' | 'plus' | 'premium'
 }
 
-export type MuxUpload = {
+export interface MuxUpload {
 	asset_id?: string
 	cors_origin?: string
 	error?: { message?: string; type?: string }
@@ -146,7 +146,7 @@ export type MuxUpload = {
  * are percentages (`"5%"`, of the video's width or height) or pixels (`"40px"`, as if the video
  * were 1920×1080).
  */
-export type MuxOverlaySettings = {
+export interface MuxOverlaySettings {
 	height?: string
 	horizontal_align?: 'center' | 'left' | 'right'
 	horizontal_margin?: string
@@ -162,14 +162,14 @@ export type MuxOverlaySettings = {
  * @description An asset input: the video (first; omitted for uploads) or an overlay image with
  * `overlay_settings`.
  */
-export type MuxInput = {
+export interface MuxInput {
 	generated_subtitles?: { language_code: string; name?: string }[]
 	overlay_settings?: MuxOverlaySettings
 	url?: string
 }
 
 /** @description Settings shared by `POST /video/v1/assets` and an upload's `new_asset_settings`. */
-export type MuxNewAssetSettings = {
+export interface MuxNewAssetSettings {
 	inputs?: MuxInput[]
 	max_resolution_tier?: '1080p' | '1440p' | '2160p'
 	meta?: MuxAssetMeta
@@ -180,7 +180,7 @@ export type MuxNewAssetSettings = {
 	video_quality?: 'basic' | 'plus' | 'premium'
 }
 
-export type MuxCreateUploadRequest = {
+export interface MuxCreateUploadRequest {
 	cors_origin: string
 	new_asset_settings: MuxNewAssetSettings
 	test?: boolean
@@ -189,7 +189,7 @@ export type MuxCreateUploadRequest = {
 
 export type MuxCreateAssetRequest = MuxNewAssetSettings & { inputs: MuxInput[] }
 
-export type MuxUpdateAssetRequest = {
+export interface MuxUpdateAssetRequest {
 	meta?: MuxAssetMeta
 	passthrough?: string
 	thumbnail_time?: number
@@ -202,9 +202,12 @@ export type MuxCreateTrackRequest = {
 	url: string
 } & ({ closed_captions?: boolean; text_type: 'subtitles'; type: 'text' } | { type: 'audio' })
 
-export type MuxUpdateTrackRequest = { language_code?: string; name?: string }
+export interface MuxUpdateTrackRequest {
+	language_code?: string
+	name?: string
+}
 
-export type MuxSigningKey = {
+export interface MuxSigningKey {
 	/** @description Unix seconds, as a string. */
 	created_at: string
 	id: string
@@ -212,14 +215,14 @@ export type MuxSigningKey = {
 	private_key?: string
 }
 
-export type MuxListAssetsQuery = {
+export interface MuxListAssetsQuery {
 	cursor?: string
 	limit?: number
 	page?: number
 	upload_id?: string
 }
 
-export type MuxListAssetsResponse = {
+export interface MuxListAssetsResponse {
 	data: MuxAsset[]
 	next_cursor?: null | string
 }
@@ -228,7 +231,7 @@ export type MuxListAssetsResponse = {
  * @description A webhook notification. `data` is an asset, an upload, a track or a static
  * rendition, by `type`.
  */
-export type MuxWebhookEvent = {
+export interface MuxWebhookEvent {
 	attempts?: unknown[]
 	created_at?: string
 	data: Record<string, unknown>
@@ -276,7 +279,7 @@ export const MUX_GENERATED_CAPTION_LANGUAGES = [
  * @description `meta` and `timeframe` (epoch seconds, as Mux snapped them to its buckets) of a Data
  * API response.
  */
-type MuxDataEnvelope<T> = {
+interface MuxDataEnvelope<T> {
 	data: T
 	meta?: { aggregation?: string; granularity?: string }
 	timeframe?: number[]

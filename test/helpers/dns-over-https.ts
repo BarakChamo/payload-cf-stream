@@ -15,7 +15,8 @@
  *
  * `VIDEO_LIVE_DNS_OVER_HTTPS_URL` picks the server (a JSON DoH endpoint; default Google's).
  */
-import dns, { type LookupAddress, type LookupOptions } from 'node:dns'
+import dns from 'node:dns'
+import type { LookupAddress, LookupOptions } from 'node:dns'
 import { isIP } from 'node:net'
 
 type Callback = (
@@ -23,7 +24,10 @@ type Callback = (
 	address: LookupAddress[] | string,
 	family?: number,
 ) => void
-type Answer = { data: string; type: number }
+interface Answer {
+	data: string
+	type: number
+}
 
 const LOCAL = /(^localhost$|\.localhost$|\.local$|\.internal$|\.ts\.net$|^[^.]+$)/i
 const DEFAULT_ENDPOINT = 'https://dns.google/resolve'
@@ -69,7 +73,7 @@ export const installDnsOverHttps = (endpoint = DEFAULT_ENDPOINT): (() => void) =
 		return addresses
 	}
 
-	const lookup = function (
+	const lookup = function lookup(
 		this: unknown,
 		hostname: string,
 		options: Callback | LookupOptions | number,
@@ -78,21 +82,21 @@ export const installDnsOverHttps = (endpoint = DEFAULT_ENDPOINT): (() => void) =
 		const cb = (typeof options === 'function' ? options : callback) as Callback
 		const opts: LookupOptions =
 			typeof options === 'object' ? options : typeof options === 'number' ? { family: options } : {}
-		const fallback = () =>
-			(systemLookup as (...args: unknown[]) => void).call(this, hostname, opts, cb)
-		if (isIP(hostname) || LOCAL.test(hostname) || hostname === dohHost || opts.family === 6) {
-			return fallback()
+		const fallback = () => {
+			;(systemLookup as (...args: unknown[]) => void).call(this, hostname, opts, cb)
 		}
-		resolve(hostname).then(
-			(addresses) =>
-				opts.all
-					? cb(
-							null,
-							addresses.map((address) => ({ address, family: 4 })),
-						)
-					: cb(null, addresses[0]!, 4),
-			fallback,
-		)
+		if (isIP(hostname) || LOCAL.test(hostname) || hostname === dohHost || opts.family === 6) {
+			fallback()
+			return
+		}
+		resolve(hostname).then((addresses) => {
+			opts.all
+				? cb(
+						null,
+						addresses.map((address) => ({ address, family: 4 })),
+					)
+				: cb(null, addresses[0]!, 4)
+		}, fallback)
 	}
 
 	dns.lookup = lookup as typeof dns.lookup

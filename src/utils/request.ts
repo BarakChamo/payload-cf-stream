@@ -43,7 +43,7 @@ export const readJsonBody = async <T extends Record<string, unknown>>(
 ): Promise<Partial<T>> => {
 	const preParsed = (req as unknown as { data?: unknown }).data
 	if (preParsed && typeof preParsed === 'object') {
-		return preParsed as Partial<T>
+		return preParsed
 	}
 	const text = await readRawBody(req)
 	if (!text.trim()) {
@@ -53,7 +53,7 @@ export const readJsonBody = async <T extends Record<string, unknown>>(
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
 		throw new SyntaxError('Expected a JSON object')
 	}
-	return parsed as Partial<T>
+	return parsed
 }
 
 export const routeParam = (req: PayloadRequest, name: string): string | undefined => {

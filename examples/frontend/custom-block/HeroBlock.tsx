@@ -11,7 +11,7 @@ import { Video } from 'payload-video-streaming/react'
 
 import { HlsJsPlayer } from '../../players/HlsJsPlayer.js'
 
-export type HeroBlockData = {
+export interface HeroBlockData {
 	background?: unknown
 	blockType: 'hero'
 	cta?: { href?: null | string; label?: null | string }

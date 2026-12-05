@@ -26,6 +26,7 @@ describe('Cloudflare playback with a self-signing key', () => {
 			},
 		})
 	})
+
 	afterAll(async () => {
 		await ctx?.cleanup()
 	})

@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
 import { E2E_PROVIDER } from './providers.js'
@@ -15,7 +16,7 @@ const PNG = Buffer.from(
 	'base64',
 )
 
-type Doc = {
+interface Doc {
 	id: number | string
 	playback?: { urls: { animated?: string; poster: string; storyboard?: string; thumbnail: string } }
 	poster?: Record<string, unknown>
@@ -57,7 +58,7 @@ const save = async (page: Page) => {
 const scrubTo = async (page: Page, seconds: number) => {
 	const video = page.getByTestId('poster-video')
 	await expect
-		.poll(() => video.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 })
+		.poll(async () => video.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 })
 		.toBeGreaterThanOrEqual(1)
 	await video.evaluate((el: HTMLVideoElement, s) => (el.currentTime = s), seconds)
 	await expect(page.getByTestId('poster-current-time')).toHaveText(
@@ -177,7 +178,7 @@ test.describe('Posters and seek previews', () => {
 			await visitor.goto(`/examples/custom-player/${pageId}`, { waitUntil: 'domcontentloaded' })
 			const player = visitor.locator('video[data-player="hls.js"]').first()
 			await expect
-				.poll(() => player.evaluate((el: HTMLVideoElement) => el.duration || 0), {
+				.poll(async () => player.evaluate((el: HTMLVideoElement) => el.duration || 0), {
 					timeout: 30_000,
 				})
 				.toBeGreaterThan(0)
@@ -198,7 +199,9 @@ test.describe('Posters and seek previews', () => {
 			// Clicking jumps there.
 			await bar.click({ position: { x: box.width * 0.5, y: box.height / 2 } })
 			await expect
-				.poll(() => player.evaluate((el: HTMLVideoElement) => Math.round(el.currentTime * 10) / 10))
+				.poll(async () =>
+					player.evaluate((el: HTMLVideoElement) => Math.round(el.currentTime * 10) / 10),
+				)
 				.toBeGreaterThan(0)
 		} finally {
 			await visitor.close()

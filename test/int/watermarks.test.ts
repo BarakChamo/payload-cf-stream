@@ -11,8 +11,8 @@ import {
 	pendingId,
 	setupTestPayload,
 	SLUG,
-	type TestContext,
 } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const WM = 'video-watermarks'
 const LOGO = 'https://example.com/logo.png'
@@ -23,6 +23,7 @@ let ctx: TestContext
 beforeAll(async () => {
 	ctx = await setupTestPayload({ pluginOptions: { watermarks: { default: 'Brand' } } })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -35,7 +36,7 @@ const createWatermark = async (
 		as,
 		body: { position: 'bottom-right', url: LOGO, ...data },
 	})
-	return { body: (await res.json()) as any, status: res.status }
+	return { body: await res.json(), status: res.status }
 }
 
 /**
@@ -57,7 +58,7 @@ const upload = async (body: Record<string, unknown>) => {
 		as: 'editor',
 		body: { filename: 'clip.mp4', size: 1000, ...body },
 	})
-	return { body: (await res.json()) as any, status: res.status }
+	return { body: await res.json(), status: res.status }
 }
 
 describe('watermarks collection', () => {
@@ -110,21 +111,21 @@ describe('watermarks collection', () => {
 			})
 
 			// A new name is only a label: the profile stays.
-			const renamed = (await (
+			const renamed = await (
 				await ctx.api('PATCH', `/${WM}/${body.doc.id}`, {
 					as: 'editor',
 					body: { name: 'Profiled 2' },
 				})
-			).json()) as any
+			).json()
 			expect(renamed.doc.profiles[ctx.providerId].id).toBe(first)
 
 			// Profiles can't change: new settings make a new one and delete the old one.
-			const moved = (await (
+			const moved = await (
 				await ctx.api('PATCH', `/${WM}/${body.doc.id}`, {
 					as: 'editor',
 					body: { position: 'center' },
 				})
-			).json()) as any
+			).json()
 			const second = moved.doc.profiles[ctx.providerId].id as string
 			expect(second).not.toBe(first)
 			expect(fake.watermarks.has(first)).toBe(false)
@@ -173,7 +174,7 @@ describe('uploading with a watermark', () => {
 	it('lists the watermarks uploaders can choose, with the default', async () => {
 		const res = await ctx.api('GET', `/${SLUG}/watermarks/options`, { as: 'editor' })
 		expect(res.status).toBe(200)
-		const body = (await res.json()) as any
+		const body = await res.json()
 		expect(body.default).toBe(brand.id)
 		expect(body.watermarks.map((w: { name: string }) => w.name)).toEqual(
 			expect.arrayContaining(['Brand', 'Other']),

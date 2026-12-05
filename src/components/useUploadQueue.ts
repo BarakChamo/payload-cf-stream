@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { CreateUploadResult } from '../types.js'
 import type { PluginApi } from './api.js'
-import { uploadVideoFile, type VideoUploadController } from './uploadFile.js'
+import { uploadVideoFile } from './uploadFile.js'
+import type { VideoUploadController } from './uploadFile.js'
 
 export type QueuedUploadStatus = 'cancelled' | 'done' | 'error' | 'paused' | 'queued' | 'uploading'
 
-export type QueuedUpload = {
+export interface QueuedUpload {
 	error?: string
 	file: File
 	/** @description Stable key for lists. */
@@ -20,7 +21,7 @@ export type QueuedUpload = {
 	total: number
 }
 
-export type UploadQueueOptions = {
+export interface UploadQueueOptions {
 	/** @description Uploads running at once. Default 3. */
 	concurrency?: number
 	/** @description Called when a file has reached the provider. */
@@ -60,8 +61,12 @@ export const useUploadQueue = (
 				item.file,
 				{ provider, watermark },
 				{
-					onCreated: (result) => patch(item.key, { result }),
-					onProgress: (loaded, total) => patch(item.key, { loaded, total }),
+					onCreated: (result) => {
+						patch(item.key, { result })
+					},
+					onProgress: (loaded, total) => {
+						patch(item.key, { loaded, total })
+					},
 				},
 			)
 			controllers.current.set(item.key, controller)
@@ -70,19 +75,17 @@ export const useUploadQueue = (
 					patch(item.key, { loaded: item.file.size, result, status: 'done' })
 					onUploadedRef.current?.(result, item.file)
 				},
-				(err: Error) => {
+				(error: Error) => {
 					setItems((prev) =>
 						prev.map((i) =>
 							i.key === item.key && i.status !== 'cancelled'
-								? { ...i, error: err.message || 'Upload failed', status: 'error' }
+								? { ...i, error: error.message || 'Upload failed', status: 'error' }
 								: i,
 						),
 					)
 				},
 			)
-			void controller.done
-				.catch(() => undefined)
-				.finally(() => controllers.current.delete(item.key))
+			void controller.done.catch(() => {}).finally(() => controllers.current.delete(item.key))
 		},
 		[api, patch, provider, watermark],
 	)
@@ -103,11 +106,13 @@ export const useUploadQueue = (
 	// Stop everything still running when the component goes away.
 	useEffect(() => {
 		const running = controllers.current
-		return () => running.forEach((c) => c.cancel())
+		return () => {
+			running.forEach((c) => c.cancel())
+		}
 	}, [])
 
 	const add = useCallback((files: File[] | FileList) => {
-		const added = Array.from(files).map((file): QueuedUpload => ({
+		const added = [...files].map((file): QueuedUpload => ({
 			file,
 			key: `upload-${++nextKey}`,
 			loaded: 0,
@@ -143,8 +148,9 @@ export const useUploadQueue = (
 
 	/** @description Uploads a failed or cancelled file again, as a new document. */
 	const retry = useCallback(
-		(key: string) =>
-			patch(key, { error: undefined, loaded: 0, result: undefined, status: 'queued' }),
+		(key: string) => {
+			patch(key, { error: undefined, loaded: 0, result: undefined, status: 'queued' })
+		},
 		[patch],
 	)
 

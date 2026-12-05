@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { WatermarkSpec } from '../../../src/core/provider.js'
 import { muxOverlayInput } from '../../../src/providers/mux/mapping.js'
-import { muxVideo, type MuxVideoProvider } from '../../../src/providers/mux/provider.js'
+import { muxVideo } from '../../../src/providers/mux/provider.js'
+import type { MuxVideoProvider } from '../../../src/providers/mux/provider.js'
 import { FakeMux } from '../../../src/testing/mux.js'
 
 const SPEC: WatermarkSpec = {
@@ -53,6 +54,7 @@ describe('Mux overlays against the fake', () => {
 	beforeAll(async () => {
 		fake = await new FakeMux({ autoProcess: false }).start()
 	})
+
 	afterAll(async () => {
 		await fake.stop()
 	})

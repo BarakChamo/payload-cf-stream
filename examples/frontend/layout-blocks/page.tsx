@@ -27,11 +27,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 			<h1>{page.title}</h1>
 			{page.layout?.map((block, i) => {
 				switch (block.blockType) {
-					case 'video':
+					case 'video': {
 						// Applies the editor's settings (autoplay, loop, start time, aspect ratio…) and caption.
 						return <VideoBlock block={block} key={block.id ?? i} />
-					default:
-						return null // …your other blocks
+					}
+					default: {
+						return null
+					} // …your other blocks
 				}
 			})}
 		</main>

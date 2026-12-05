@@ -11,6 +11,7 @@ let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
 beforeAll(async () => {
 	ctx = await setupCloudflarePayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -21,7 +22,7 @@ beforeEach(() => {
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000)
 
-type Stats = {
+interface Stats {
 	countries: { country: string; watchTimeSeconds: number }[]
 	definitions: Record<string, string>
 	provider: string

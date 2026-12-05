@@ -5,7 +5,7 @@
  * @see https://www.mux.com/docs/guides/player-mux-com
  */
 
-export type MuxDeliveryBaseUrls = {
+export interface MuxDeliveryBaseUrls {
 	/** @description Default `https://image.mux.com`. */
 	image: string
 	/** @description Default `https://player.mux.com`. */
@@ -24,7 +24,7 @@ export const MUX_DELIVERY_BASE_URLS: MuxDeliveryBaseUrls = {
  * @description Thumbnail options. For public playback ids they go in the URL, for signed ones in
  * the `t` token.
  */
-export type MuxThumbnailOptions = {
+export interface MuxThumbnailOptions {
 	fit_mode?: 'crop' | 'pad' | 'preserve' | 'smartcrop' | 'stretch'
 	height?: number
 	/** @description Seconds. Default: the asset's `thumbnail_time`, else the middle of the video. */
@@ -33,7 +33,7 @@ export type MuxThumbnailOptions = {
 }
 
 /** @description Animated preview options (max 10 seconds, max 640px). */
-export type MuxAnimatedOptions = {
+export interface MuxAnimatedOptions {
 	end?: number
 	fps?: number
 	height?: number
@@ -42,18 +42,20 @@ export type MuxAnimatedOptions = {
 }
 
 /** @description Tokens for a signed playback id, one per audience. */
-export type MuxPlaybackTokens = {
+export interface MuxPlaybackTokens {
 	gif: string
 	storyboard: string
 	thumbnail: string
 	video: string
 }
 
-const withQuery = (url: string, params: Record<string, number | string | undefined>): string => {
+/** @description Appends the string and number fields of `params` (other values are skipped). */
+const withQuery = (url: string, params: object): string => {
 	const entries = Object.entries(params).filter(
-		(e): e is [string, number | string] => e[1] !== undefined && e[1] !== '',
+		(e): e is [string, number | string] =>
+			(typeof e[1] === 'string' && e[1] !== '') || typeof e[1] === 'number',
 	)
-	if (!entries.length) {
+	if (entries.length === 0) {
 		return url
 	}
 	const query = new URLSearchParams(entries.map(([k, v]) => [k, String(v)]))
@@ -62,7 +64,7 @@ const withQuery = (url: string, params: Record<string, number | string | undefin
 
 const enc = encodeURIComponent
 
-export type MuxPlaybackUrlOptions = {
+export interface MuxPlaybackUrlOptions {
 	animated?: MuxAnimatedOptions
 	/** @description `animated.gif` (default) or the much smaller `animated.webp`. */
 	animatedFormat?: 'gif' | 'webp'
@@ -104,9 +106,9 @@ export const buildMuxPlaybackUrls = (
 	const pid = enc(playbackId)
 	const tokens = options.tokens
 	const imageParams = (
-		params: Record<string, number | string | undefined> | undefined,
+		params: object | undefined,
 		token: string | undefined,
-	) => (token ? { token } : (params ?? {}))
+	): object => (token ? { token } : (params ?? {}))
 	const playerParams = tokens
 		? {
 				'playback-token': tokens.video,

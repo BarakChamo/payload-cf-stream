@@ -4,7 +4,7 @@
  */
 import { BunnyStreamClient } from '../src/providers/bunny/client.js'
 import '../test/helpers/env.js'
-import '../test/helpers/dns-over-https.js' // when VIDEO_LIVE_DNS_OVER_HTTPS=true
+import '../test/helpers/dns-over-https.js' // When VIDEO_LIVE_DNS_OVER_HTTPS=true
 
 const libraryId = process.env.BUNNY_STREAM_LIBRARY_ID
 const apiKey = process.env.BUNNY_STREAM_API_KEY

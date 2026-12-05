@@ -8,7 +8,7 @@ import { Notice, PvsButton, StatusPill } from './ui.js'
 import { useT } from './useT.js'
 import { useTrackList } from './useTrackList.js'
 
-type Caption = {
+interface Caption {
 	generated?: boolean | null
 	label?: null | string
 	language: string
@@ -34,7 +34,7 @@ export const CaptionsManager: React.FC<{
 		items: captions,
 		run: runList,
 	} = useTrackList<Caption>(useCallback(async () => (await api.captions(id)).captions, [api, id]))
-	const run = (fn: () => Promise<{ captions: unknown[] }>) =>
+	const run = async (fn: () => Promise<{ captions: unknown[] }>) =>
 		runList(async () => (await fn()).captions as Caption[])
 
 	const validLanguage = LANGUAGE_RE.test(language)
@@ -62,7 +62,7 @@ export const CaptionsManager: React.FC<{
 							<span className="pvs-actions pvs-actions--end">
 								<PvsButton
 									disabled={busy}
-									onClick={() => void run(() => api.deleteCaption(id, c.language))}
+									onClick={() => void run(async () => api.deleteCaption(id, c.language))}
 								>
 									{t('payload-video-streaming:delete')}
 								</PvsButton>
@@ -76,7 +76,9 @@ export const CaptionsManager: React.FC<{
 					aria-label={t('payload-video-streaming:captionLanguage')}
 					className="pvs-input"
 					data-testid="video-caption-language"
-					onChange={(e) => setLanguage(e.target.value.trim())}
+					onChange={(e) => {
+						setLanguage(e.target.value.trim())
+					}}
 					placeholder="en"
 					style={{ width: '6rem' }}
 					value={language}
@@ -93,7 +95,7 @@ export const CaptionsManager: React.FC<{
 				{canGenerate && (
 					<PvsButton
 						disabled={busy || !validLanguage}
-						onClick={() => void run(() => api.generateCaption(id, language))}
+						onClick={() => void run(async () => api.generateCaption(id, language))}
 					>
 						{t('payload-video-streaming:captionsGenerate')}
 					</PvsButton>
@@ -106,7 +108,7 @@ export const CaptionsManager: React.FC<{
 						const file = e.target.files?.[0]
 						e.target.value = ''
 						if (file) {
-							void run(() => api.uploadCaption(id, language, file))
+							void run(async () => api.uploadCaption(id, language, file))
 						}
 					}}
 					ref={fileRef}

@@ -31,7 +31,7 @@ export const HlsJsPlayer = ({ className, options, source, title }: VideoPlayerPr
 			}
 		}
 		// Prefer hls.js wherever Media Source Extensions exist: recent Chrome also answers yes to
-		// canPlayType(HLS), but hls.js gives the same adaptive playback and captions in every browser.
+		// CanPlayType(HLS), but hls.js gives the same adaptive playback and captions in every browser.
 		if (!('MediaSource' in window || 'ManagedMediaSource' in window)) {
 			playNatively()
 			return

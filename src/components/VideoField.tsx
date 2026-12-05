@@ -21,7 +21,7 @@ import { Uploader } from './Uploader.js'
 import { usePluginApi } from './usePluginApi.js'
 import { useT } from './useT.js'
 
-export type VideoFieldClientProps = {
+export interface VideoFieldClientProps {
 	collectionSlug: string
 	defaultProvider?: string
 	/** @description How often to poll while the provider is processing, in ms. */
@@ -67,7 +67,7 @@ const Player: React.FC<{ api: PluginApi; id: number | string; refreshKey: string
 		api
 			.playback(id)
 			.then((p) => !cancelled && setPlayback(p))
-			.catch((err: Error) => !cancelled && setError(err.message))
+			.catch((error_: Error) => !cancelled && setError(error_.message))
 		return () => {
 			cancelled = true
 		}
@@ -234,8 +234,8 @@ export const VideoField: React.FC<
 			const { doc } = await api.sync(id)
 			applyDoc(doc)
 			setSyncError(null)
-		} catch (err) {
-			setSyncError((err as Error).message)
+		} catch (error_) {
+			setSyncError((error_ as Error).message)
 		}
 	}, [api, applyDoc, id])
 
@@ -293,7 +293,11 @@ export const VideoField: React.FC<
 							: t('payload-video-streaming:videoHeading')}
 					</h3>
 					{replacing && (
-						<PvsButton onClick={() => setReplacing(false)}>
+						<PvsButton
+							onClick={() => {
+								setReplacing(false)
+							}}
+						>
 							{t('payload-video-streaming:cancel')}
 						</PvsButton>
 					)}
@@ -308,7 +312,7 @@ export const VideoField: React.FC<
 					}
 					onComplete={async () => {
 						// Leave replace mode only once the document is re-read: the form still holds the
-						// original video's fields, which would briefly show the panels for a video that's gone.
+						// Original video's fields, which would briefly show the panels for a video that's gone.
 						await sync()
 						setReplacing(false)
 					}}
@@ -341,7 +345,11 @@ export const VideoField: React.FC<
 					<PvsButton onClick={() => void sync()} testId="video-sync">
 						{t('payload-video-streaming:refreshStatus')}
 					</PvsButton>
-					<PvsButton onClick={() => setReplacing(true)}>
+					<PvsButton
+						onClick={() => {
+							setReplacing(true)
+						}}
+					>
 						{t('payload-video-streaming:replaceVideo')}
 					</PvsButton>
 				</div>
@@ -391,10 +399,10 @@ export const VideoField: React.FC<
 							</dd>
 						</div>
 					) : null}
-					{info.size ? (
+					{(info.size ?? 0) > 0 ? (
 						<div>
 							<dt>{t('payload-video-streaming:factFile')}</dt>
-							<dd>{formatBytes(info.size)}</dd>
+							<dd>{formatBytes(info.size ?? 0)}</dd>
 						</div>
 					) : null}
 					<div>

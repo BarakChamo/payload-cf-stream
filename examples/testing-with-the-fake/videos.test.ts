@@ -9,14 +9,13 @@ import path from 'node:path'
  * (This file also runs as part of the plugin's own integration suite, so it stays correct.)
  */
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
-import { buildConfig, getPayload, type Payload } from 'payload'
+import { buildConfig, getPayload } from 'payload'
+import type { Payload } from 'payload'
 import { getVideo, videoField, videoPlugin } from 'payload-video-streaming'
 import { cloudflareStream } from 'payload-video-streaming/cloudflare'
-import {
-	type FakeCloudflareStream,
-	startFakeCloudflareStream,
-} from 'payload-video-streaming/testing'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { startFakeCloudflareStream } from 'payload-video-streaming/testing'
+import type { FakeCloudflareStream } from 'payload-video-streaming/testing'
+import { afterAll, beforeAll, expect, it, test } from 'vitest'
 
 let fake: FakeCloudflareStream
 let payload: Payload
@@ -47,7 +46,7 @@ afterAll(async () => {
 	rmSync(dir, { force: true, recursive: true })
 })
 
-it('a lesson exposes playback URLs once its video is ready', async () => {
+test('a lesson exposes playback URLs once its video is ready', async () => {
 	const videos = getVideo(payload)
 	const video = await videos.uploadFile({
 		data: { title: 'Lesson 1' },
@@ -56,7 +55,7 @@ it('a lesson exposes playback URLs once its video is ready', async () => {
 	})
 
 	// The fake "encodes" uploads after `processingDelayMs`. (Use `fake.setState(uid, 'ready' | 'error')`
-	// to force a state for videos that were never uploaded, e.g. from `createUpload`.)
+	// To force a state for videos that were never uploaded, e.g. from `createUpload`.)
 	while (!fake.videos.get(video.assetId!)?.readyToStream) {
 		await new Promise((r) => setTimeout(r, 10))
 	}

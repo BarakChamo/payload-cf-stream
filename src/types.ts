@@ -12,7 +12,7 @@ import type { StatsAdminSection, StatsRangeName } from './core/stats.js'
 import type { VideoStatus } from './core/status.js'
 
 /** @description The shape of a video document stored by the plugin. */
-export type VideoDoc = {
+export interface VideoDoc {
 	allowedOrigins?: null | string[]
 	/**
 	 * @description Provider id and asset id joined (`cloudflare:abc…`); unique, maintained by the
@@ -128,7 +128,7 @@ export const DEFAULT_WATERMARKS_SLUG = 'video-watermarks'
  * @description A watermark document (`watermarks` option). Margin and scale are percentages of the
  * video's width.
  */
-export type WatermarkDoc = {
+export interface WatermarkDoc {
 	id: number | string
 	/** @description An upload (with `watermarks.imageCollection`), or `url`. */
 	image?: null | number | string | { id: number | string; url?: null | string }
@@ -148,7 +148,7 @@ export type WatermarkDoc = {
 	url?: null | string
 }
 
-export type VideoAccessArgs = {
+export interface VideoAccessArgs {
 	/** @description The video document, when the operation targets an existing video. */
 	doc?: VideoDoc
 	req: PayloadRequest
@@ -166,7 +166,7 @@ export type VideoModerationStatus = 'approved' | 'pending' | 'rejected'
 export type VideoPosterMode = 'animated' | 'frame' | 'image'
 
 /** @description Arguments of the lifecycle hooks (`hooks` option). */
-export type VideoStatusChangeArgs = {
+export interface VideoStatusChangeArgs {
 	doc: VideoDoc
 	/** @description The document before the change; undefined when it was just created. */
 	previousDoc?: VideoDoc
@@ -182,7 +182,7 @@ export type VideoLifecycleHook = (args: VideoStatusChangeArgs) => Promise<void> 
  * @description What `upload.validate` is asked about. Exactly one of `size` (browser upload) or
  * `url` (import) is set.
  */
-export type VideoUploadCheck = {
+export interface VideoUploadCheck {
 	/** @description The document being replaced, if any. */
 	doc?: VideoDoc
 	filename?: string
@@ -195,7 +195,7 @@ export type VideoUploadCheck = {
 }
 
 /** @description The settings of `ownership`, resolved. */
-export type ResolvedOwnership = {
+export interface ResolvedOwnership {
 	/** @description Who may change a video's owner. Server code without a user always may. */
 	canAssign: (args: { req: PayloadRequest }) => boolean | Promise<boolean>
 	field: string
@@ -204,7 +204,7 @@ export type ResolvedOwnership = {
 }
 
 /** @description The settings of `moderation`, resolved. */
-export type ResolvedModeration = {
+export interface ResolvedModeration {
 	/** @description Who may approve or reject videos. Server code without a user always may. */
 	canModerate: (args: { req: PayloadRequest }) => boolean | Promise<boolean>
 	/** @description The status of a new video. */
@@ -215,7 +215,7 @@ export type ResolvedModeration = {
 	field: string
 }
 
-export type VideoPluginOptions = {
+export interface VideoPluginOptions {
 	/**
 	 * @description Extra access checks. Collection access (read/create/update/delete) is always enforced first;
 	 * these let you restrict plugin-specific actions further.
@@ -592,7 +592,7 @@ export type ResolvedWatermarks = { slug: string } & Omit<
 	'slug'
 >
 
-export type ResolvedVideoOptions = {
+export interface ResolvedVideoOptions {
 	access: NonNullable<VideoPluginOptions['access']>
 	audioTracks: {
 		enabled: boolean
@@ -657,7 +657,7 @@ export type ResolvedVideoOptions = {
 }
 
 /** @description Result of the playback endpoint / server API, and the virtual `playback` field. */
-export type VideoPlayback = {
+export interface VideoPlayback {
 	assetId: string
 	/** @description ISO timestamp when the signed token expires. */
 	expiresAt?: string
@@ -680,7 +680,7 @@ export type VideoPlayback = {
 }
 
 /** @description Result of `syncPending()` / `POST /sync-pending`. */
-export type SyncPendingResult = {
+export interface SyncPendingResult {
 	/** @description Documents that were checked against their provider. */
 	checked: number
 	/** @description Documents whose refresh failed (logged; retried on the next run). */
@@ -690,7 +690,7 @@ export type SyncPendingResult = {
 }
 
 /** @description Result of `adoptExisting()`. */
-export type AdoptExistingResult = {
+export interface AdoptExistingResult {
 	/** @description Documents created for assets that weren't tracked yet. */
 	created: number
 	/** @description Assets that already had a document. */
@@ -698,7 +698,7 @@ export type AdoptExistingResult = {
 }
 
 /** @description A provider video found by `cleanupOrphans()`. */
-export type OrphanVideo = {
+export interface OrphanVideo {
 	assetId: string
 	/** @description ISO timestamp. */
 	createdAt: null | string
@@ -723,7 +723,7 @@ export type OrphanVideo = {
 }
 
 /** @description Result of `cleanupOrphans()`. */
-export type CleanupOrphansResult = {
+export interface CleanupOrphansResult {
 	/** @description The creator filter used; null when every video was considered. */
 	creator: null | string
 	/** @description Orphans deleted (0 in a dry run). */
@@ -747,7 +747,7 @@ export type CleanupOrphansResult = {
 }
 
 /** @description Result of `createUpload()` / `POST /upload`. */
-export type CreateUploadResult = {
+export interface CreateUploadResult {
 	/**
 	 * @description The provider's asset id, when it exists already (not for Mux until the upload
 	 * completes).
@@ -761,7 +761,7 @@ export type CreateUploadResult = {
 }
 
 /** @description The latest webhook delivery and rejection a server saw for a provider. */
-export type WebhookHealth = {
+export interface WebhookHealth {
 	/**
 	 * @description The last accepted delivery; `matched` is false when it was about a video this site
 	 * doesn't track.

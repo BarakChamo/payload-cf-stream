@@ -15,7 +15,7 @@ import type { VideoStatus } from './status.js'
  * @description Identifies a provider asset. Mux knows only the upload id until the file has
  * arrived.
  */
-export type ProviderRef = {
+export interface ProviderRef {
 	/** @description The provider's asset id (Cloudflare uid, Mux asset id, Bunny guid). */
 	assetId?: null | string
 	/** @description Playback id, for providers that separate it from the asset id (Mux). */
@@ -26,7 +26,7 @@ export type ProviderRef = {
 
 export type DownloadType = 'audio' | 'default'
 
-export type DownloadState = {
+export interface DownloadState {
 	/** @description Percentage complete while `processing`. */
 	percent?: null | number
 	status: 'error' | 'processing' | 'ready'
@@ -35,7 +35,7 @@ export type DownloadState = {
 
 export type Downloads = Partial<Record<DownloadType, DownloadState>>
 
-export type CaptionTrack = {
+export interface CaptionTrack {
 	generated?: boolean
 	label?: null | string
 	/** @description BCP 47 language tag. */
@@ -44,7 +44,7 @@ export type CaptionTrack = {
 }
 
 /** @description An extra audio track (a dub, another language). The video's own audio isn't listed. */
-export type AudioTrack = {
+export interface AudioTrack {
 	/** @description Plays by default instead of the video's own audio. */
 	default?: boolean
 	id: string
@@ -56,10 +56,14 @@ export type AudioTrack = {
 }
 
 /** @description A new audio track, downloaded by the provider from a public http(s) `url`. */
-export type AudioTrackInput = { label: string; language?: string; url: string }
+export interface AudioTrackInput {
+	label: string
+	language?: string
+	url: string
+}
 
 /** @description A provider asset in neutral form, as returned by every read. */
-export type NeutralAsset = {
+export interface NeutralAsset {
 	allowedOrigins?: null | string[]
 	assetId: string
 	createdAt?: null | string
@@ -117,7 +121,7 @@ export type StoredPoster =
 	  }
 
 /** @description What the core knows about a stored video when it asks a provider for playback URLs. */
-export type StoredAsset = {
+export interface StoredAsset {
 	assetId: string
 	downloads?: null | { audio?: null | string; mp4?: null | string }
 	duration?: null | number
@@ -145,7 +149,7 @@ export const WATERMARK_POSITIONS: readonly WatermarkPosition[] = [
  * @description An image burned into the video while it's encoded. `margin` and `scale` (the image's width) are
  * percentages of the video's width, `opacity` 0–100. `imageUrl` is fetched by the provider.
  */
-export type WatermarkSpec = {
+export interface WatermarkSpec {
 	imageUrl: string
 	margin: number
 	name: string
@@ -158,7 +162,7 @@ export type WatermarkSpec = {
 export type WatermarkInput = { profileId?: string } & WatermarkSpec
 
 /** @description Settings shared by every way of creating an asset. */
-export type AssetSettings = {
+export interface AssetSettings {
 	/** @description Embed allow-list. Omit to use the provider's default. */
 	allowedOrigins?: string[]
 	/**
@@ -242,7 +246,7 @@ export type DirectUpload = (
 export type UploadProtocol = DirectUpload['protocol']
 
 /** @description Editable settings pushed to the provider when an editor saves a document. */
-export type AssetPatch = {
+export interface AssetPatch {
 	allowedOrigins?: string[]
 	/**
 	 * @description The poster, for providers that store it: one of their generated thumbnails
@@ -261,7 +265,7 @@ export type AssetPatch = {
 	title?: string
 }
 
-export type PlaybackOptions = {
+export interface PlaybackOptions {
 	/**
 	 * @description Let the provider make network calls to sign (e.g. Cloudflare's /token API). False
 	 * on reads.
@@ -283,7 +287,7 @@ export type PlaybackOptions = {
 	sign: boolean
 }
 
-export type PlaybackUrls = {
+export interface PlaybackUrls {
 	/**
 	 * @description Animated preview (GIF/WebP), when the provider has one: the editor's clip when
 	 * they chose one.
@@ -315,7 +319,7 @@ export type PlaybackUrls = {
 	watch?: string
 }
 
-export type PlaybackResult = {
+export interface PlaybackResult {
 	/** @description ISO timestamp when the signed token expires. */
 	expiresAt?: string
 	/**
@@ -333,7 +337,7 @@ export type PlaybackResult = {
 	urls: null | PlaybackUrls
 }
 
-export type WebhookEvent = {
+export interface WebhookEvent {
 	/**
 	 * @description The asset's current state, when the notification carries it. Otherwise the core
 	 * fetches it.
@@ -353,7 +357,7 @@ export type WebhookResult =
  * webhook status and error messages. Steps may contain `{url}`, replaced with the endpoint URL to
  * register.
  */
-export type WebhookSetup = {
+export interface WebhookSetup {
 	/**
 	 * @description The URL can be registered through the provider's API (`npx payload-video-streaming
 	 * webhooks --register`).
@@ -371,7 +375,7 @@ export type WebhookSetup = {
 }
 
 /** @description Present only when webhooks are configured (e.g. a signing secret was given). */
-export type ProviderWebhook = {
+export interface ProviderWebhook {
 	/**
 	 * @description Verifies a notification and turns it into events. `rawBody` is the exact request
 	 * body.
@@ -380,7 +384,7 @@ export type ProviderWebhook = {
 }
 
 /** @description An extra endpoint, mounted at `/api/<collection>/providers/<provider id><path>`. */
-export type ProviderEndpoint = {
+export interface ProviderEndpoint {
 	/**
 	 * @description Who may call it, checked against the videos collection's access: `update` (default) for callers
 	 * who may update videos, `read` for callers who may read them, or `public` for anyone (e.g. a
@@ -392,7 +396,7 @@ export type ProviderEndpoint = {
 	path: string
 }
 
-export type ProviderCapabilities = {
+export interface ProviderCapabilities {
 	/** @description `listAssets` is implemented, so `adoptExisting()` works. */
 	adoptExisting: boolean
 	/** @description Per-video embed allow-list (`allowedOrigins`). */
@@ -459,7 +463,7 @@ export type ProviderCapabilities = {
 }
 
 /** @description What the core offers a provider when it uploads a caption file. */
-export type CaptionUploadContext = {
+export interface CaptionUploadContext {
 	/**
 	 * @description Publishes the caption file at a short-lived, signed public URL served by the
 	 * plugin, for providers that fetch captions from a URL instead of accepting the file (Mux). The
@@ -612,7 +616,7 @@ export const posterCapabilities = (caps: ProviderCapabilities) => ({
 })
 
 /** @description What the admin components need to know about a provider. */
-export type ClientProviderInfo = {
+export interface ClientProviderInfo {
 	capabilities: ProviderCapabilities
 	id: string
 	label: string

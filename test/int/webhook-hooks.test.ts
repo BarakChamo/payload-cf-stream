@@ -1,13 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import {
-	CAPABILITIES,
-	createVideoDoc,
-	getDoc,
-	setupTestPayload,
-	SLUG,
-	type TestContext,
-} from '../helpers/payload.js'
+import { CAPABILITIES, createVideoDoc, getDoc, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const SECRET = 'whsec-test'
 let ctx: TestContext
@@ -15,11 +9,12 @@ let ctx: TestContext
 beforeAll(async () => {
 	ctx = await setupTestPayload({ providerOptions: (fake) => fake.webhookOptions(SECRET) })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
 
-const postWebhook = (
+const postWebhook = async (
 	body: string,
 	headers: Record<string, string> = {},
 	provider = ctx.providerId,
@@ -36,8 +31,11 @@ describe.skipIf(!CAPABILITIES.webhooks)('webhook endpoint', () => {
 		const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
 		const res = await postWebhook(body, headers)
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ matched: true, ok: true })
-		expect(await getDoc(ctx, doc.id)).toMatchObject({ readyToStream: true, status: 'ready' })
+		await expect(res.json()).resolves.toEqual({ matched: true, ok: true })
+		await expect(getDoc(ctx, doc.id)).resolves.toMatchObject({
+			readyToStream: true,
+			status: 'ready',
+		})
 	})
 
 	it('applies error notifications', async () => {
@@ -51,7 +49,7 @@ describe.skipIf(!CAPABILITIES.webhooks)('webhook endpoint', () => {
 		})
 		const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
 		expect((await postWebhook(body, headers)).status).toBe(200)
-		expect(await getDoc(ctx, doc.id)).toMatchObject({
+		await expect(getDoc(ctx, doc.id)).resolves.toMatchObject({
 			error: { code: 'ERR_DURATION_EXCEED_CONSTRAINT', message: 'Too long' },
 			status: 'error',
 		})
@@ -72,7 +70,7 @@ describe.skipIf(!CAPABILITIES.webhooks)('webhook endpoint', () => {
 		const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
 		const res = await postWebhook(body, headers)
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ matched: false, ok: true })
+		await expect(res.json()).resolves.toEqual({ matched: false, ok: true })
 	})
 
 	it('routes by provider: unknown providers are 404', async () => {

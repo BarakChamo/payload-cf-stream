@@ -9,7 +9,8 @@ import { useStoryboard } from 'payload-video-streaming/react'
  * Players with built-in support only need the URL: Vidstack `thumbnails={source.storyboard}`, Plyr
  * `previewThumbnails: { enabled: true, src: source.storyboard }`. See ./README.md.
  */
-import { type RefObject, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { RefObject } from 'react'
 
 const WIDTH = 160
 
@@ -29,10 +30,14 @@ export const StoryboardSeekBar = ({
 		if (!el) {
 			return
 		}
-		const update = () => setDuration(Number.isFinite(el.duration) ? el.duration : 0)
+		const update = () => {
+			setDuration(Number.isFinite(el.duration) ? el.duration : 0)
+		}
 		update()
 		el.addEventListener('durationchange', update)
-		return () => el.removeEventListener('durationchange', update)
+		return () => {
+			el.removeEventListener('durationchange', update)
+		}
 	}, [video])
 
 	const cue = hover ? frameAt(hover.seconds) : null
@@ -43,7 +48,9 @@ export const StoryboardSeekBar = ({
 		<div
 			data-testid="storyboard-seekbar"
 			onClick={() => hover && video.current && (video.current.currentTime = hover.seconds)}
-			onPointerLeave={() => setHover(null)}
+			onPointerLeave={() => {
+				setHover(null)
+			}}
 			onPointerMove={(e) => {
 				const box = e.currentTarget.getBoundingClientRect()
 				const ratio = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))

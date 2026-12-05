@@ -59,7 +59,7 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
 	}
 
 	/** @description A GET shared with identical requests already in flight. */
-	const read = <T>(path: string): Promise<T> => {
+	const read = async <T>(path: string): Promise<T> => {
 		const key = `${base}${path}`
 		const pending = inflight.get(key)
 		if (pending) {
@@ -70,7 +70,10 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
 		return request
 	}
 
-	type AudioResult = { audioTrack: AudioTrack; audioTracks: AudioTrack[] }
+	interface AudioResult {
+		audioTrack: AudioTrack
+		audioTracks: AudioTrack[]
+	}
 	const track = (id: number | string, trackId: string) =>
 		`/${id}/audio-tracks/${encodeURIComponent(trackId)}`
 
@@ -79,15 +82,15 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
 		 * @description Adds an audio track from a public `url`, or from a `source` file (id) of
 		 * `audioTracks.sourceCollection`.
 		 */
-		addAudioTrack: (
+		addAudioTrack: async (
 			id: number | string,
 			body: { label: string; language?: string; source?: number | string; url?: string },
 		) => call<AudioResult>(`/${id}/audio-tracks`, { body: JSON.stringify(body), method: 'POST' }),
-		audioTracks: (id: number | string) =>
+		audioTracks: async (id: number | string) =>
 			call<{ audioTracks: AudioTrack[] }>(`/${id}/audio-tracks`),
-		deleteAudioTrack: (id: number | string, trackId: string) =>
+		deleteAudioTrack: async (id: number | string, trackId: string) =>
 			call<{ audioTracks: AudioTrack[] }>(track(id, trackId), { method: 'DELETE' }),
-		updateAudioTrack: (
+		updateAudioTrack: async (
 			id: number | string,
 			trackId: string,
 			patch: { default?: true; label?: string },
@@ -116,13 +119,13 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
 			}
 			return json.doc.id
 		},
-		captions: (id: number | string) => call<{ captions: CaptionTrack[] }>(`/${id}/captions`),
-		createDownload: (id: number | string, type: DownloadType) =>
+		captions: async (id: number | string) => call<{ captions: CaptionTrack[] }>(`/${id}/captions`),
+		createDownload: async (id: number | string, type: DownloadType) =>
 			call<{ downloads: Downloads }>(`/${id}/downloads`, {
 				body: JSON.stringify({ type }),
 				method: 'POST',
 			}),
-		createUpload: (body: {
+		createUpload: async (body: {
 			filename: string
 			id?: number | string
 			provider?: string
@@ -132,21 +135,21 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
 			/** @description A watermark id, `null` for none; omitted: the default. */
 			watermark?: null | number | string
 		}) => call<CreateUploadResult>('/upload', { body: JSON.stringify(body), method: 'POST' }),
-		deleteCaption: (id: number | string, language: string) =>
+		deleteCaption: async (id: number | string, language: string) =>
 			call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}`, {
 				method: 'DELETE',
 			}),
-		deleteDownload: (id: number | string, type: DownloadType) =>
+		deleteDownload: async (id: number | string, type: DownloadType) =>
 			call<{ downloads: Downloads }>(`/${id}/downloads/${type}`, { method: 'DELETE' }),
-		downloads: (id: number | string) => call<{ downloads: Downloads }>(`/${id}/downloads`),
+		downloads: async (id: number | string) => call<{ downloads: Downloads }>(`/${id}/downloads`),
 		/** @description Reads a video document (collection read access applies). */
-		get: (id: number | string) => call<VideoDoc>(`/${id}?depth=0`),
-		generateCaption: (id: number | string, language: string) =>
+		get: async (id: number | string) => call<VideoDoc>(`/${id}?depth=0`),
+		generateCaption: async (id: number | string, language: string) =>
 			call<{ captions: CaptionTrack[] }>(
 				`/${id}/captions/${encodeURIComponent(language)}/generate`,
 				{ method: 'POST' },
 			),
-		importFromUrl: (
+		importFromUrl: async (
 			url: string,
 			title?: string,
 			provider?: string,
@@ -156,14 +159,15 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
 				body: JSON.stringify({ provider, title, url, watermark }),
 				method: 'POST',
 			}),
-		playback: (id: number | string) => read<VideoPlayback>(`/${id}/playback`),
+		playback: async (id: number | string) => read<VideoPlayback>(`/${id}/playback`),
 		/**
 		 * @description Generated thumbnails editors can choose as the poster (providers with
 		 * `posterFrame: 'choices'`).
 		 */
-		posterChoices: (id: number | string) => read<{ choices: string[] }>(`/${id}/poster-choices`),
+		posterChoices: async (id: number | string) =>
+			read<{ choices: string[] }>(`/${id}/poster-choices`),
 		/** @description A provider's library-wide viewing stats. */
-		libraryStats: (
+		libraryStats: async (
 			options: { provider?: string } & Omit<StatsOptions, 'from' | 'to'> & {
 					from?: string
 					to?: string
@@ -173,19 +177,19 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
 		 * @description A video's viewing stats (cached on the server; `refresh` asks the provider
 		 * again).
 		 */
-		stats: (
+		stats: async (
 			id: number | string,
 			options: Omit<StatsOptions, 'from' | 'to'> & { from?: string; to?: string } = {},
 		) => read<VideoStatsResult>(`/${id}/stats${statsQuery(options)}`),
-		sync: (id: number | string) => call<{ doc: VideoDoc }>(`/${id}/sync`, { method: 'POST' }),
-		webhookStatus: () => read<{ providers: WebhookStatus[] }>('/webhooks/status'),
+		sync: async (id: number | string) => call<{ doc: VideoDoc }>(`/${id}/sync`, { method: 'POST' }),
+		webhookStatus: async () => read<{ providers: WebhookStatus[] }>('/webhooks/status'),
 		/** @description The watermarks uploaders may choose, and the default's id (`watermarks` option). */
-		watermarks: () =>
+		watermarks: async () =>
 			read<{
 				default: null | number | string
 				watermarks: { id: number | string; name: string }[]
 			}>('/watermarks/options'),
-		uploadCaption: (id: number | string, language: string, file: File) => {
+		uploadCaption: async (id: number | string, language: string, file: File) => {
 			const form = new FormData()
 			form.append('file', file, file.name)
 			return call<{ captions: CaptionTrack[] }>(`/${id}/captions/${encodeURIComponent(language)}`, {

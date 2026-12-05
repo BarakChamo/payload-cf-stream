@@ -14,7 +14,8 @@ import { VIDEO_STATUSES } from './core/status.js'
 import { buildEndpoints } from './endpoints/index.js'
 import type { VideoService } from './service.js'
 import { SKIP_SYNC_CONTEXT_KEY } from './service.js'
-import { i18nLabel as l, type LooseT, STATUS_KEYS, translate } from './translations/index.js'
+import { i18nLabel as l, STATUS_KEYS, translate } from './translations/index.js'
+import type { LooseT } from './translations/index.js'
 import type {
 	ResolvedModeration,
 	ResolvedOwnership,
@@ -144,7 +145,7 @@ const moderationField = (moderation: ResolvedModeration): Field => {
 		if (operation === 'update') {
 			return canModerate ? (value ?? previous ?? null) : (previous ?? null)
 		}
-		return canModerate && value ? value : await moderation.defaultStatus({ canModerate, req })
+		return canModerate && value ? value : moderation.defaultStatus({ canModerate, req })
 	}
 	return {
 		name: moderation.field,
@@ -161,7 +162,7 @@ const moderationField = (moderation: ResolvedModeration): Field => {
 			{ label: l('payload-video-streaming:moderationApproved'), value: 'approved' },
 			{ label: l('payload-video-streaming:moderationRejected'), value: 'rejected' },
 		],
-	} as Field
+	}
 }
 
 /**
@@ -336,7 +337,7 @@ const posterSection = (
 			},
 		],
 		label: l('payload-video-streaming:sectionPoster'),
-	} as Field
+	}
 }
 
 /** @description Fields managed by the providers (kept in sync by the plugin). */
@@ -361,9 +362,9 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
 			return allowed
 				? playback
 				: { ...playback, expiresAt: undefined, signed: false, token: undefined, urls: null }
-		} catch (err) {
+		} catch (error) {
 			req.payload.logger.warn({
-				err,
+				error,
 				msg: `[${PKG}] could not build playback URLs for ${doc.assetId}`,
 			})
 			return null
@@ -744,7 +745,7 @@ export const buildVideosCollection = (
 		}
 		const internal = context?.[SKIP_SYNC_CONTEXT_KEY] || req.context?.[SKIP_SYNC_CONTEXT_KEY]
 		// Signing is set by the provider's configuration (`signedPlayback`), the same for all its videos:
-		// editors and API clients can't change it per video.
+		// Editors and API clients can't change it per video.
 		if (!internal && (operation === 'create' || operation === 'update') && data) {
 			const providerId = (data.provider ??
 				(originalDoc as VideoDoc | undefined)?.provider ??
@@ -810,7 +811,7 @@ export const buildVideosCollection = (
 			video.status === 'error' ? onError : undefined,
 		]
 		// Status changes mostly come from the plugin's own silent writes. Their "don't push" flag must not
-		// reach writes the hooks make (e.g. a title change), or those would never reach the provider.
+		// Reach writes the hooks make (e.g. a title change), or those would never reach the provider.
 		const skipSync = req.context[SKIP_SYNC_CONTEXT_KEY]
 		delete req.context[SKIP_SYNC_CONTEXT_KEY]
 		try {
@@ -820,9 +821,9 @@ export const buildVideosCollection = (
 				}
 				try {
 					await hook(args)
-				} catch (err) {
+				} catch (error) {
 					req.payload.logger.error({
-						err,
+						error,
 						msg: `[${PKG}] a lifecycle hook failed for video ${String(video.id)}`,
 					})
 				}
@@ -848,16 +849,16 @@ export const buildVideosCollection = (
 		if (video.replacedAssetId) {
 			await provider
 				.deleteAsset({ assetId: video.replacedAssetId })
-				.catch((err: unknown) =>
-					service.recordFailedDelete(provider, video.replacedAssetId!, err, req),
+				.catch(async (error: unknown) =>
+					service.recordFailedDelete(provider, video.replacedAssetId!, error, req),
 				)
 		}
 		if (!video.assetId) {
 			// An upload that never became an asset (two-step providers such as Mux): cancel it.
 			if (video.uploadId) {
-				await provider.deleteAsset({ uploadId: video.uploadId }).catch((err: unknown) => {
+				await provider.deleteAsset({ uploadId: video.uploadId }).catch((error: unknown) => {
 					req.payload.logger.warn({
-						err,
+						error,
 						msg: `[${PKG}] failed to cancel ${provider.label} upload ${video.uploadId}`,
 					})
 				})
@@ -882,13 +883,13 @@ export const buildVideosCollection = (
 				playbackId: video.playbackId,
 				uploadId: video.uploadId,
 			})
-		} catch (err) {
+		} catch (error) {
 			// Not retried here: the next `cleanupOrphans()` run deletes it.
 			req.payload.logger.error({
-				err,
+				error,
 				msg: `[${PKG}] failed to delete ${provider.label} video ${video.assetId}; the next orphan cleanup deletes it`,
 			})
-			await service.recordFailedDelete(provider, video.assetId, err, req)
+			await service.recordFailedDelete(provider, video.assetId, error, req)
 		}
 		return doc
 	}
@@ -946,7 +947,7 @@ export const buildVideosCollection = (
 		// Payload 4: `select` function (replaces forceSelect). Leave exclusion-style selects untouched.
 		compat.select = ({ select }: { select?: Record<string, unknown> }) => {
 			if (!select || Object.values(select).some((v) => v === false)) {
-				return undefined
+				return
 			}
 			return { ...select, ...forced }
 		}

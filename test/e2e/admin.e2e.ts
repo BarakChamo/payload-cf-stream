@@ -1,12 +1,13 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
 import { E2E_PROVIDER, expected } from './providers.js'
 
-const fixtures = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures')
+const fixtures = path.resolve(import.meta.dirname, '../fixtures')
 const SMALL = path.join(fixtures, 'sample-2s.mp4')
 const LARGE = path.join(fixtures, 'sample-4s-large.mp4') // > 1MB → resumable upload (tus, or several Mux chunks)
 const VTT = path.join(fixtures, 'sample.en.vtt')
@@ -26,7 +27,7 @@ const IMPORT_URL = real
 	? 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
 	: 'https://example.com/clips/imported-clip.mp4'
 
-type Doc = {
+interface Doc {
 	id: number | string
 	replacedAssetId?: null | string
 	assetId: string
@@ -58,7 +59,7 @@ const holdUploads = async (page: Page) => {
 		if (route.request().method() === P.uploadRequests.method) {
 			await gate
 		}
-		await route.continue().catch(() => undefined) // the browser may have aborted it meanwhile
+		await route.continue().catch(() => {}) // The browser may have aborted it meanwhile
 	})
 	return release
 }
@@ -135,7 +136,7 @@ test.describe('Video admin UI', () => {
 		await expect(page.locator('img[src*="thumbnail.jpg"]').first()).toBeVisible({ timeout: 30_000 })
 
 		// Delete (via the REST API with the browser session – Payload's delete UI differs between v3 and v4;
-		// the provider clean-up hook itself is covered by the integration suite).
+		// The provider clean-up hook itself is covered by the integration suite).
 		const id = docUrl.split('/').pop()!
 		const res = await page.request.delete(`/api/videos/${id}`)
 		expect(res.status()).toBe(200)
@@ -220,7 +221,7 @@ test.describe('Video admin UI', () => {
 		await captions.getByRole('button', { name: 'Generate with AI' }).click()
 		if (real && bunny) {
 			// Bunny accepts the request and transcribes in the background (verified on a real library);
-			// the track is listed as pending AI work until Bunny reports it, and can be removed meanwhile.
+			// The track is listed as pending AI work until Bunny reports it, and can be removed meanwhile.
 			await expect(row('es-auto')).toContainText('(AI)', { timeout: 30_000 })
 			await row('es-auto').getByRole('button', { name: 'Delete' }).click()
 			await expect(captions.getByText('No captions yet.')).toBeVisible({ timeout: 30_000 })
@@ -240,7 +241,7 @@ test.describe('Video admin UI', () => {
 			await expect(captions.getByText('No captions yet.')).toBeVisible({ timeout: 30_000 })
 		}
 		if (bunny) {
-			return // downloads are a library setting (covered in the first test)
+			return // Downloads are a library setting (covered in the first test)
 		}
 
 		// Cloudflare can't create audio downloads for the audio-less real sample, so use MP4 there.
@@ -258,7 +259,7 @@ test.describe('Video admin UI', () => {
 	test('errors from caption and download actions stay visible', async ({ page }) => {
 		test.skip(real, 'simulates API failures')
 		await openReadyVideo(page, 'e2e action errors')
-		const fail = (message: string) => (route: import('@playwright/test').Route) =>
+		const fail = (message: string) => async (route: import('@playwright/test').Route) =>
 			route.fulfill({
 				body: JSON.stringify({ errors: [{ message }] }),
 				contentType: 'application/json',
@@ -271,9 +272,9 @@ test.describe('Video admin UI', () => {
 			await expect(captions.getByRole('alert')).toContainText('Missing Audio')
 			await page.waitForTimeout(4000)
 			await expect(captions.getByRole('alert')).toContainText('Missing Audio')
-			return // no per-video downloads
+			return // No per-video downloads
 		}
-		await page.route('**/downloads', (route) =>
+		await page.route('**/downloads', async (route) =>
 			route.request().method() === 'POST'
 				? fail('Downloads are not available')(route)
 				: route.continue(),
@@ -328,7 +329,7 @@ test.describe('Video admin UI', () => {
 			page.locator('input[name="signedPlayback"], #field-signedPlayback').first(),
 		).toBeDisabled()
 		// A JWT (three base64url segments) in the player URL: in place of the video id (Cloudflare), or as
-		// playback-token next to the signed playback id (Mux).
+		// Playback-token next to the signed playback id (Mux).
 		const player = page.getByTestId('video-player')
 		await expect(player).toHaveAttribute('src', P.signedIframe, { timeout: 30_000 })
 		await expect(

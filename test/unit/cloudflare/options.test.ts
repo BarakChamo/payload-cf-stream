@@ -42,7 +42,7 @@ describe('resolveCloudflareOptions', () => {
 
 	it.each([
 		[{ upload: { maxDurationSeconds: 0 } }, /maxDurationSeconds/],
-		[{ upload: { maxDurationSeconds: 36001 } }, /maxDurationSeconds/],
+		[{ upload: { maxDurationSeconds: 36_001 } }, /maxDurationSeconds/],
 		[{ upload: { directUploadMaxBytes: 300 * 1024 * 1024 } }, /directUploadMaxBytes/],
 		[{ signingKey: { keyId: '' } }, /keyId/],
 		[{ signingKey: { keyId: 'k' } }, /pem.*jwk/],
@@ -75,7 +75,9 @@ describe('resolveCloudflareOptions', () => {
 
 	it('is a valid provider whose capabilities match what it implements', () => {
 		const provider = cloudflareStream(base)
-		expect(() => validateProvider(provider)).not.toThrow()
+		expect(() => {
+			validateProvider(provider)
+		}).not.toThrow()
 		expect(provider.capabilities).toBe(CLOUDFLARE_CAPABILITIES)
 		expect(provider.webhook).toBeUndefined()
 		expect(cloudflareStream({ ...base, webhook: { secret: 's' } }).webhook).toBeDefined()
@@ -108,7 +110,7 @@ describe('cloudflareOptionsFromEnv', () => {
 			signingKey: { keyId: 'kid', pem: 'pem' },
 			upload: {
 				allowedOrigins: ['example.com', '*.example.com'],
-				directUploadMaxBytes: 1048576,
+				directUploadMaxBytes: 1_048_576,
 				maxDurationSeconds: 120,
 				watermarkUID: 'wm',
 			},
@@ -222,13 +224,13 @@ describe('customer code discovery', () => {
 
 	it('prefers deliveryBaseUrl, then customerCode', async () => {
 		const f = vi.fn()
-		expect(
-			await provider(f as never, {
+		await expect(
+			provider(f as never, {
 				customerCode: 'cc',
 				deliveryBaseUrl: 'https://v.example.com',
 			}).getCustomerCode(),
-		).toBe('https://v.example.com')
-		expect(await provider(f as never, { customerCode: 'cc' }).getCustomerCode()).toBe('cc')
+		).resolves.toBe('https://v.example.com')
+		await expect(provider(f as never, { customerCode: 'cc' }).getCustomerCode()).resolves.toBe('cc')
 		expect(f).not.toHaveBeenCalled()
 	})
 
@@ -236,25 +238,25 @@ describe('customer code discovery', () => {
 		const f = vi.fn(async () =>
 			ok([{ preview: 'https://customer-zzz9.cloudflarestream.com/u/watch', uid: 'u' }]),
 		)
-		const p = provider(f as never)
-		expect(
-			await p.getCustomerCode({
+		const p = provider(f)
+		await expect(
+			p.getCustomerCode({
 				assetId: 'x',
 				providerData: {
 					playback: { hls: 'https://customer-abc1.cloudflarestream.com/x/manifest/video.m3u8' },
 				},
 			}),
-		).toBe('abc1')
+		).resolves.toBe('abc1')
 		expect(f).not.toHaveBeenCalled()
 
-		const p2 = provider(f as never)
-		expect(await p2.getCustomerCode()).toBe('zzz9')
-		expect(await p2.getCustomerCode()).toBe('zzz9')
+		const p2 = provider(f)
+		await expect(p2.getCustomerCode()).resolves.toBe('zzz9')
+		await expect(p2.getCustomerCode()).resolves.toBe('zzz9')
 		expect(f).toHaveBeenCalledTimes(1)
 	})
 
 	it('throws a helpful error when it cannot be discovered', async () => {
-		const p = provider((async () => ok([])) as never)
+		const p = provider(async () => ok([]))
 		await expect(p.getCustomerCode()).rejects.toThrow(/customerCode/)
 	})
 })

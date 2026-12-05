@@ -11,7 +11,7 @@ import { Notice, PvsButton } from './ui.js'
 import { usePluginApi } from './usePluginApi.js'
 import { useT } from './useT.js'
 
-export type PosterPickerClientProps = {
+export interface PosterPickerClientProps {
 	collectionSlug: string
 	defaultProvider?: string
 	/** @description Upload collection for poster images, when configured. */
@@ -53,7 +53,9 @@ const ScrubVideo = React.forwardRef<
 				const hls = new Hls({ capLevelToPlayerSize: true })
 				hls.loadSource(src)
 				hls.attachMedia(video)
-				destroy = () => hls.destroy()
+				destroy = () => {
+					hls.destroy()
+				}
 			})
 		}
 		return () => {
@@ -66,8 +68,12 @@ const ScrubVideo = React.forwardRef<
 			controls
 			data-testid="poster-video"
 			muted
-			onSeeked={(e) => onTime(e.currentTarget.currentTime)}
-			onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)}
+			onSeeked={(e) => {
+				onTime(e.currentTarget.currentTime)
+			}}
+			onTimeUpdate={(e) => {
+				onTime(e.currentTarget.currentTime)
+			}}
 			playsInline
 			poster={poster}
 			preload="metadata"
@@ -135,12 +141,12 @@ export const PosterPicker: React.FC<
 		api
 			.playback(id)
 			.then((p) => !cancelled && setPlayback(p))
-			.catch((err: Error) => !cancelled && setError(err.message))
+			.catch((error_: Error) => !cancelled && setError(error_.message))
 		if (caps?.posterFrame === 'choices') {
 			api
 				.posterChoices(id)
 				.then(({ choices: list }) => !cancelled && setChoices(list))
-				.catch(() => undefined)
+				.catch(() => {})
 		}
 		return () => {
 			cancelled = true
@@ -170,7 +176,7 @@ export const PosterPicker: React.FC<
 		}
 		video.currentTime = start
 		video.addEventListener('timeupdate', loop)
-		void video.play().catch(() => undefined)
+		void video.play().catch(() => {})
 		stopClip.current = () => {
 			video.removeEventListener('timeupdate', loop)
 			video.pause()
@@ -285,7 +291,9 @@ export const PosterPicker: React.FC<
 											{ count: Math.abs(step) },
 										)}
 										key={step}
-										onClick={() => seek(Math.max(0, current + step))}
+										onClick={() => {
+											seek(Math.max(0, current + step))
+										}}
 									>
 										{step > 0 ? '+' : '−'}
 										{t('payload-video-streaming:secondsShort', { count: Math.abs(step) })}
@@ -300,13 +308,19 @@ export const PosterPicker: React.FC<
 									<>
 										<PvsButton
 											kind="primary"
-											onClick={() => time.setValue(Math.round(current * 10) / 10)}
+											onClick={() => {
+												time.setValue(Math.round(current * 10) / 10)
+											}}
 											testId="poster-use-frame"
 										>
 											{t('payload-video-streaming:posterUseFrame')}
 										</PvsButton>
 										{typeof time.value === 'number' && (
-											<PvsButton onClick={() => seek(time.value!)}>
+											<PvsButton
+												onClick={() => {
+													seek(time.value!)
+												}}
+											>
 												{t('payload-video-streaming:posterShowFrame')}
 											</PvsButton>
 										)}
@@ -343,7 +357,9 @@ export const PosterPicker: React.FC<
 									className="pvs-choice"
 									data-testid={`poster-choice-${i + 1}`}
 									key={src}
-									onClick={() => choice.setValue(i + 1)}
+									onClick={() => {
+										choice.setValue(i + 1)
+									}}
 									type="button"
 								>
 									<img alt="" className="pvs-thumb" decoding="async" loading="lazy" src={src} />

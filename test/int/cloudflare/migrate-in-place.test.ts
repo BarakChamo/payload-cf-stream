@@ -52,7 +52,7 @@ describe('in place, keeping the old slug', () => {
 			},
 		})
 		// Documents as payload-cf-stream left them. The status column may already have been converted to
-		// the new values (e.g. by a Postgres migration), so the status comes from the stored payload.
+		// The new values (e.g. by a Postgres migration), so the status comes from the stored payload.
 		const { status: _status, ...old } = legacyDoc(7, {
 			cloudflare: { status: { state: 'inprogress' }, uid: 'uid7' },
 			requireSignedURLs: true,
@@ -80,14 +80,15 @@ describe('in place, keeping the old slug', () => {
 			)
 		).id
 	})
+
 	afterAll(async () => {
 		await ctx?.cleanup()
 	})
 
 	it('maps the renamed fields on the same documents (ids unchanged)', async () => {
-		expect(
-			await migrateFromCfStream({ dryRun: true, from: LEGACY, payload: ctx.payload }),
-		).toMatchObject({ migrated: 1, mode: 'in-place' })
+		await expect(
+			migrateFromCfStream({ dryRun: true, from: LEGACY, payload: ctx.payload }),
+		).resolves.toMatchObject({ migrated: 1, mode: 'in-place' })
 		const result = await migrateFromCfStream({ from: LEGACY, payload: ctx.payload, to: LEGACY })
 		expect(result).toMatchObject({ idMap: {}, migrated: 1, mode: 'in-place', skipped: 1, total: 2 })
 		const doc = (await ctx.payload.findByID({
@@ -119,9 +120,9 @@ describe('in place, keeping the old slug', () => {
 	})
 
 	it('is idempotent', async () => {
-		expect(
-			await migrateFromCfStream({ from: LEGACY, payload: ctx.payload, to: LEGACY }),
-		).toMatchObject({ migrated: 0, skipped: 2 })
+		await expect(
+			migrateFromCfStream({ from: LEGACY, payload: ctx.payload, to: LEGACY }),
+		).resolves.toMatchObject({ migrated: 0, skipped: 2 })
 	})
 
 	it('needs the legacy fields to read the old values', async () => {

@@ -1,12 +1,13 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
 import { E2E_PROVIDER } from './providers.js'
 
-const DUB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/sample-dub.m4a')
+const DUB = path.resolve(import.meta.dirname, '../fixtures/sample-dub.m4a')
 const LIST = '/admin/collections/videos'
 const real = process.env.E2E_REAL_PROVIDER === '1'
 /**
@@ -16,7 +17,9 @@ const real = process.env.E2E_REAL_PROVIDER === '1'
 const supported = E2E_PROVIDER !== 'bunny'
 const setsDefault = E2E_PROVIDER === 'cloudflare'
 
-type Doc = { id: number | string }
+interface Doc {
+	id: number | string
+}
 
 const openReadyVideo = async (page: Page, title: string): Promise<Doc> => {
 	const res = await page.request.post('/api/videos/import', {

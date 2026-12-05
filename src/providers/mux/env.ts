@@ -38,15 +38,14 @@ export const muxOptionsFromEnv = (env: Env = process.env): MuxVideoOptions | nul
 		return null
 	}
 	const quality = env.MUX_VIDEO_QUALITY
-	const upload = stripUndefined({
+	const upload: NonNullable<MuxVideoOptions['upload']> = stripUndefined({
 		corsOrigin: env.MUX_UPLOAD_CORS_ORIGIN || undefined,
 		test: env.MUX_TEST_ASSETS
 			? ['1', 'on', 'true', 'yes'].includes(env.MUX_TEST_ASSETS.toLowerCase())
 			: undefined,
 		timeoutSeconds: num(env.MUX_UPLOAD_TIMEOUT_SECONDS),
-		videoQuality: (quality === 'basic' || quality === 'plus' || quality === 'premium'
-			? quality
-			: undefined) as 'basic' | 'plus' | 'premium' | undefined,
+		videoQuality:
+			quality === 'basic' || quality === 'plus' || quality === 'premium' ? quality : undefined,
 	})
 	const keyId = env.MUX_SIGNING_KEY_ID
 	const privateKey = env.MUX_SIGNING_KEY_PRIVATE
@@ -60,7 +59,7 @@ export const muxOptionsFromEnv = (env: Env = process.env): MuxVideoOptions | nul
 		signingKey: keyId && privateKey ? { keyId, privateKey } : undefined,
 		tokenId: env.MUX_TOKEN_ID,
 		tokenSecret: env.MUX_TOKEN_SECRET || '',
-		upload: Object.keys(upload).length ? upload : undefined,
+		upload: Object.keys(upload).length > 0 ? upload : undefined,
 		webhook: env.MUX_WEBHOOK_SECRET ? { secret: env.MUX_WEBHOOK_SECRET } : undefined,
 	})
 }

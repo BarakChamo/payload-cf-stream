@@ -102,21 +102,21 @@ export const describeLiveOrphanCleanup = (id: 'bunny' | 'cloudflare' | 'mux') =>
 		/** @description Deletes can take a moment to show in reads. */
 		const waitGone = async (assetId: string) =>
 			(await until(
-				() => provider.getAsset({ assetId }),
+				async () => provider.getAsset({ assetId }),
 				(asset) => !asset,
 			)) === null
 
 		beforeAll(async () => {
-			ctx = (await entry.setup({
+			ctx = await entry.setup({
 				pluginOptions: { orphans: { creator }, upload: { creator: () => creator } },
 				providerOptions: entry.options() as object,
-			})) as unknown as TestContext
+			})
 			provider = ctx.provider
 		})
 
 		afterAll(async () => {
 			for (const assetId of created) {
-				await provider?.deleteAsset({ assetId }).catch(() => undefined)
+				await provider?.deleteAsset({ assetId }).catch(() => {})
 			}
 			await ctx?.cleanup()
 		})
@@ -137,7 +137,7 @@ export const describeLiveOrphanCleanup = (id: 'bunny' | 'cloudflare' | 'mux') =>
 
 			// Lists can lag behind a new video for a few seconds (Bunny).
 			const graced = await until(
-				() => api.cleanupOrphans(),
+				async () => api.cleanupOrphans(),
 				(r) => r.scanned === 2,
 			)
 			// Inside the grace period: skipped.
@@ -155,12 +155,12 @@ export const describeLiveOrphanCleanup = (id: 'bunny' | 'cloudflare' | 'mux') =>
 				}),
 			])
 			expect(dry.orphans[0]!.createdAt).toBeTruthy()
-			expect(await provider.getAsset({ assetId: orphanId })).not.toBeNull()
+			await expect(provider.getAsset({ assetId: orphanId })).resolves.not.toBeNull()
 
 			const done = await api.cleanupOrphans({ dryRun: false, olderThanDays: 0 })
 			expect(done).toMatchObject({ deleted: 1, failed: 0 })
-			expect(await waitGone(orphanId)).toBe(true)
-			expect(await provider.getAsset({ assetId: tracked.assetId! })).not.toBeNull()
+			await expect(waitGone(orphanId)).resolves.toBe(true)
+			await expect(provider.getAsset({ assetId: tracked.assetId! })).resolves.not.toBeNull()
 		})
 
 		it('deletes a video whose delete failed when its document was deleted', async () => {
@@ -175,7 +175,7 @@ export const describeLiveOrphanCleanup = (id: 'bunny' | 'cloudflare' | 'mux') =>
 			} finally {
 				spy.mockRestore()
 			}
-			expect(await provider.getAsset({ assetId: doc.assetId })).not.toBeNull()
+			await expect(provider.getAsset({ assetId: doc.assetId })).resolves.not.toBeNull()
 
 			// Included despite the grace period, because its document asked for the delete.
 			const dry = await api.cleanupOrphans()
@@ -184,12 +184,12 @@ export const describeLiveOrphanCleanup = (id: 'bunny' | 'cloudflare' | 'mux') =>
 			])
 			const done = await api.cleanupOrphans({ dryRun: false })
 			expect(done.deleted).toBe(1)
-			expect(await waitGone(doc.assetId)).toBe(true)
+			await expect(waitGone(doc.assetId)).resolves.toBe(true)
 			// Lists can keep showing deleted videos for a while (Mux).
 			expect(
 				(
 					await until(
-						() => api.cleanupOrphans({ olderThanDays: 0 }),
+						async () => api.cleanupOrphans({ olderThanDays: 0 }),
 						(r) => r.scanned === 0,
 					)
 				).orphans,

@@ -15,6 +15,7 @@ beforeAll(async () => {
 	// Small pages, so adopting walks several of them.
 	ctx = await setupBunnyPayload({ fakeOptions: { maxItemsPerPage: 10 } as FakeServerOptions })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -26,23 +27,23 @@ describe('captions', () => {
 		form.append('file', new Blob([VTT], { type: 'text/vtt' }), 'fr.vtt')
 		const res = await ctx.api('PUT', `/${SLUG}/${doc.id}/captions/fr`, { as: 'editor', body: form })
 		expect(res.status).toBe(200)
-		expect(((await res.json()) as any).captions).toEqual([
+		expect((await res.json()).captions).toEqual([
 			{ generated: false, label: 'fr', language: 'fr', status: 'ready' },
 		])
 		expect(ctx.fake.videos.get(assetId)!.captionFiles.get('fr')).toBe(VTT)
-		expect(await (await fetch(`${ctx.fake.cdnBaseUrl}/${assetId}/captions/fr.vtt`)).text()).toBe(
-			VTT,
-		)
+		await expect(
+			(await fetch(`${ctx.fake.cdnBaseUrl}/${assetId}/captions/fr.vtt`)).text(),
+		).resolves.toBe(VTT)
 
 		const del = await ctx.api('DELETE', `/${SLUG}/${doc.id}/captions/fr`, { as: 'editor' })
-		expect(((await del.json()) as any).captions).toEqual([])
+		expect((await del.json()).captions).toEqual([])
 	})
 
 	it('transcribes with AI into an -auto track', async () => {
 		const { assetId, doc } = await createVideoDoc(ctx)
 		const res = await ctx.api('POST', `/${SLUG}/${doc.id}/captions/de/generate`, { as: 'editor' })
 		expect(res.status).toBe(200)
-		const body = (await res.json()) as any
+		const body = await res.json()
 		expect(body.caption).toEqual({
 			generated: true,
 			label: 'de (auto-generated)',
@@ -56,9 +57,9 @@ describe('captions', () => {
 			),
 		).toBe(true)
 		await waitFor(async () => {
-			const list = (await (
+			const list = await (
 				await ctx.api('GET', `/${SLUG}/${doc.id}/captions`, { as: 'viewer' })
-			).json()) as any
+			).json()
 			return list.captions[0]?.status === 'ready'
 		})
 		expect((await getDoc(ctx, doc.id)).captions).toMatchObject([
@@ -80,16 +81,15 @@ describe('MP4 fallback (library setting)', () => {
 		const without = await createVideoDoc(ctx)
 		await ctx.api('POST', `/${SLUG}/${without.doc.id}/sync`, { as: 'editor' })
 		expect(
-			((await (await ctx.api('GET', `/${SLUG}/${without.doc.id}/playback`)).json()) as any).urls
-				.downloadMp4,
+			(await (await ctx.api('GET', `/${SLUG}/${without.doc.id}/playback`)).json()).urls.downloadMp4,
 		).toBeUndefined()
 
 		ctx.fake.library.mp4Fallback = true
 		try {
 			const { assetId, doc } = await createVideoDoc(ctx)
-			ctx.fake.setStatus(assetId, 'ready') // finished after the library setting changed
+			ctx.fake.setStatus(assetId, 'ready') // Finished after the library setting changed
 			await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })
-			const playback = (await (await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)).json()) as any
+			const playback = await (await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)).json()
 			expect(playback.urls.downloadMp4).toBe(`${ctx.fake.cdnBaseUrl}/${assetId}/play_720p.mp4`)
 			expect((await fetch(playback.urls.downloadMp4)).status).toBe(200)
 			expect(
@@ -127,14 +127,17 @@ describe('adoptExisting', () => {
 			})
 		}
 		const before = ctx.fake.requests.length
-		expect(await getVideo(ctx.payload).adoptExisting({ creator: 'team-a' })).toEqual({
+		await expect(getVideo(ctx.payload).adoptExisting({ creator: 'team-a' })).resolves.toEqual({
 			created: 5,
 			skipped: 0,
 		})
-		expect(await getVideo(ctx.payload).adoptExisting()).toEqual({ created: 20, skipped: 5 })
+		await expect(getVideo(ctx.payload).adoptExisting()).resolves.toEqual({
+			created: 20,
+			skipped: 5,
+		})
 		const pages = ctx.fake.requests
 			.slice(before)
-			.filter((r) => r.method === 'GET' && /\/videos\?/.test(r.path))
+			.filter((r) => r.method === 'GET' && r.path.includes('/videos?'))
 			.map((r) => new URL(r.path, 'http://x').searchParams.get('page'))
 		expect(pages).toEqual(['1', '2', '3', '1', '2', '3'])
 		const adopted = await ctx.payload.count({ collection: SLUG, overrideAccess: true })

@@ -21,7 +21,7 @@ const client = new StreamClient({
 
 const key = await client.createSigningKey()
 console.log(`CLOUDFLARE_STREAM_SIGNING_KEY_ID=${key.id}`)
-console.log(`CLOUDFLARE_STREAM_SIGNING_KEY_PEM=${key.pem}`) // base64 PEM, accepted as-is by the plugin
+console.log(`CLOUDFLARE_STREAM_SIGNING_KEY_PEM=${key.pem}`) // Base64 PEM, accepted as-is by the plugin
 
 const webhookUrl = process.argv[2]
 if (webhookUrl) {

@@ -30,46 +30,55 @@ const sectionBounds = (
 	return start === -1 ? null : { bodyStart, end: changelog.length, start }
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escape = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 
 /**
  * @description Moves the "Unreleased" entries under a new version heading and leaves an empty
  * "Unreleased" section on top.
  */
 export const releaseChangelog = (changelog: string, version: string, date: string): string => {
-	if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version))
+	if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
 		throw new Error(`Not a semver version: ${version}`)
+	}
 	if (sectionBounds(changelog, new RegExp(`^## ${escape(version)}( |$)`))) {
 		throw new Error(`CHANGELOG.md already has a section for ${version}`)
 	}
 	const unreleased = sectionBounds(changelog, /^## Unreleased\s*$/)
-	if (!unreleased) throw new Error(`CHANGELOG.md has no "${UNRELEASED}" section`)
+	if (!unreleased) {
+		throw new Error(`CHANGELOG.md has no "${UNRELEASED}" section`)
+	}
 	const body = changelog.slice(unreleased.bodyStart, unreleased.end).trim()
-	if (!body)
+	if (!body) {
 		throw new Error(
 			`The "${UNRELEASED}" section of CHANGELOG.md is empty. Add the changes in this release first.`,
 		)
-	return (
-		changelog.slice(0, unreleased.start) +
-		`${UNRELEASED}\n\n## ${version} (${date})\n\n${body}\n\n` +
-		changelog.slice(unreleased.end)
-	)
+	}
+	return `${changelog.slice(
+		0,
+		unreleased.start,
+	)}${UNRELEASED}\n\n## ${version} (${date})\n\n${body}\n\n${changelog.slice(unreleased.end)}`
 }
 
 /** @description The body of a version's changelog section, used as GitHub release notes. */
 export const releaseNotes = (changelog: string, version: string): string => {
 	const bounds = sectionBounds(changelog, new RegExp(`^## ${escape(version)}( |$)`))
-	if (!bounds) throw new Error(`CHANGELOG.md has no section for ${version}`)
+	if (!bounds) {
+		throw new Error(`CHANGELOG.md has no section for ${version}`)
+	}
 	const body = changelog.slice(bounds.bodyStart, bounds.end).trim()
-	if (!body) throw new Error(`The CHANGELOG.md section for ${version} is empty`)
-	return body + '\n'
+	if (!body) {
+		throw new Error(`The CHANGELOG.md section for ${version} is empty`)
+	}
+	return `${body}\n`
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === import.meta.filename) {
 	const [command, version, date = new Date().toISOString().slice(0, 10)] = process.argv.slice(2)
 	const file = new URL('../CHANGELOG.md', import.meta.url)
 	try {
-		if (!version) throw new Error('Usage: release.ts <changelog|notes> <version> [date]')
+		if (!version) {
+			throw new Error('Usage: release.ts <changelog|notes> <version> [date]')
+		}
 		const changelog = readFileSync(file, 'utf8')
 		if (command === 'changelog') {
 			writeFileSync(file, releaseChangelog(changelog, version, date))

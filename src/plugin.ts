@@ -12,7 +12,7 @@ import { deepMergeSimple } from 'payload/shared'
 import type { SyncPendingResult, VideoPluginOptions } from './types.js'
 
 /** @description Output of the orphan cleanup jobs task (the orphans themselves are logged). */
-type CleanupOrphansSummary = {
+interface CleanupOrphansSummary {
 	deleted: number
 	dryRun: boolean
 	failed: number
@@ -90,7 +90,7 @@ export const videoPlugin =
 		}
 
 		if (enabled) {
-			config.custom = { ...(config.custom ?? {}), [SERVICE_KEY]: service }
+			config.custom = { ...config.custom, [SERVICE_KEY]: service }
 		}
 
 		const task = options.syncPendingTask
@@ -109,7 +109,7 @@ export const videoPlugin =
 			}
 			config.jobs = {
 				...config.jobs,
-				tasks: [...(config.jobs?.tasks ?? []), syncTask as unknown as TaskConfig],
+				tasks: [...(config.jobs?.tasks ?? []), syncTask],
 			}
 		}
 		const orphanTask = options.orphans.task
@@ -155,7 +155,7 @@ export const videoPlugin =
 			}
 			config.jobs = {
 				...config.jobs,
-				tasks: [...(config.jobs?.tasks ?? []), cleanupTask as unknown as TaskConfig],
+				tasks: [...(config.jobs?.tasks ?? []), cleanupTask],
 			}
 		}
 

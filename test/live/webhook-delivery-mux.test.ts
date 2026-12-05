@@ -1,14 +1,15 @@
 /** @description Real Mux webhook delivery; see test/helpers/webhookDelivery.ts for how to run it. */
 import { ChunkedUpload } from '../../src/components/chunkedUpload.js'
 import { MuxClient } from '../../src/providers/mux/client.js'
-import { setupMuxPayload, type TestContext } from '../helpers/payload.js'
+import { setupMuxPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 import { CREATOR, deliverySuite, LARGE, mux } from '../helpers/webhookDelivery.js'
 
 deliverySuite(
 	'Mux',
 	'mux',
 	Boolean(mux.secret && mux.tokenId && mux.tokenSecret),
-	() =>
+	async () =>
 		setupMuxPayload({
 			pluginOptions: { upload: { creator: () => CREATOR } },
 			providerOptions: {
@@ -19,7 +20,7 @@ deliverySuite(
 				upload: { test: true },
 				webhook: { secret: mux.secret! },
 			},
-		}) as unknown as Promise<TestContext>,
+		}),
 	async (upload) => {
 		if (upload.protocol !== 'put-chunked') {
 			throw new Error(`expected put-chunked, got ${upload.protocol}`)

@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { BunnyStreamClient, BunnyStreamError } from '../../../src/providers/bunny/client.js'
 
-type Call = { body?: BodyInit | null; headers: Record<string, string>; method: string; url: string }
+interface Call {
+	body?: BodyInit | null
+	headers: Record<string, string>
+	method: string
+	url: string
+}
 
 const ok = (body: unknown, init: ResponseInit = {}) =>
 	new Response(JSON.stringify(body), {
@@ -36,7 +41,7 @@ const setup = (...responses: (Error | Response)[]) => {
 	})
 	const client = new BunnyStreamClient({
 		apiKey: 'lib-key',
-		fetch: fetchMock as unknown as typeof fetch,
+		fetch: fetchMock,
 		libraryId: 42,
 		retryBaseDelayMs: 1,
 	})
@@ -59,7 +64,7 @@ describe('BunnyStreamClient', () => {
 			status(200, 'OK'),
 			status(200, 'OK'),
 		)
-		expect(await client.createVideo({ thumbnailTime: 1500, title: 'T' })).toMatchObject({
+		await expect(client.createVideo({ thumbnailTime: 1500, title: 'T' })).resolves.toMatchObject({
 			guid: 'g1',
 		})
 		await client.getVideo('g1')
@@ -90,9 +95,9 @@ describe('BunnyStreamClient', () => {
 		await client.uploadVideo('g1', new Uint8Array([1, 2, 3]))
 		expect(calls[0]).toMatchObject({ method: 'PUT', url: `${BASE}/g1` })
 		expect(calls[0]!.headers['content-type']).toBe('application/octet-stream')
-		expect(
-			await client.fetchVideo({ title: 'x', url: 'https://e.com/a.mp4' }, { thumbnailTime: 2000 }),
-		).toMatchObject({ guid: 'g2' })
+		await expect(
+			client.fetchVideo({ title: 'x', url: 'https://e.com/a.mp4' }, { thumbnailTime: 2000 }),
+		).resolves.toMatchObject({ guid: 'g2' })
 		expect(calls[1]!.url).toBe(`${BASE}/fetch?thumbnailTime=2000`)
 		// The documented response has no id.
 		expect((await client.fetchVideo({ url: 'https://e.com/b.mp4' })).guid).toBeUndefined()
@@ -128,13 +133,13 @@ describe('BunnyStreamClient', () => {
 			status(503, 'busy'),
 			ok({ guid: 'g1' }),
 		)
-		expect(await client.getVideo('g1')).toEqual({ guid: 'g1' })
+		await expect(client.getVideo('g1')).resolves.toEqual({ guid: 'g1' })
 		expect(calls).toHaveLength(3)
 	})
 
 	it('gives up after maxRetries and surfaces the status', async () => {
 		const { client } = setup(status(500, 'a'), status(500, 'b'), status(500, 'c'), status(500, 'd'))
-		const err = await client.getVideo('g1').catch((e: unknown) => e)
+		const err = await client.getVideo('g1').catch((error: unknown) => error)
 		expect(err).toBeInstanceOf(BunnyStreamError)
 		expect(err).toMatchObject({ provider: 'bunny', status: 500 })
 	})
@@ -158,7 +163,9 @@ describe('BunnyStreamClient', () => {
 			ok({ message: 'Nope', statusCode: 400, success: false }),
 			status(404, 'gone'),
 		)
-		const notFound = (await client.getVideo('x').catch((e: unknown) => e)) as BunnyStreamError
+		const notFound = (await client
+			.getVideo('x')
+			.catch((error: unknown) => error)) as BunnyStreamError
 		expect(notFound.isNotFound).toBe(true)
 		expect(notFound.message).toMatch(/HTTP 404.*Video not found/)
 		await expect(client.updateVideo('x', { title: 't' })).rejects.toMatchObject({

@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { MUX_CHUNK_MULTIPLE, MuxClient, MuxError } from '../../../src/providers/mux/client.js'
 
-type Call = { body?: BodyInit | null; headers: Record<string, string>; method: string; url: string }
+interface Call {
+	body?: BodyInit | null
+	headers: Record<string, string>
+	method: string
+	url: string
+}
 
 const data = (value: unknown, init: ResponseInit = {}) =>
 	new Response(JSON.stringify({ data: value }), {
@@ -34,7 +39,7 @@ const setup = (...responses: (Error | Response | ((call: Call) => Response))[]) 
 		return typeof next === 'function' ? next(call) : next
 	})
 	const client = new MuxClient({
-		fetch: fetchMock as unknown as typeof fetch,
+		fetch: fetchMock,
 		retryBaseDelayMs: 1,
 		tokenId: 'id',
 		tokenSecret: 'secret',
@@ -74,7 +79,7 @@ describe('MuxClient', () => {
 		const fetchMock = vi.fn(async () => data({ id: 'a', status: 'ready' }))
 		const client = new MuxClient({
 			apiBaseUrl: 'http://127.0.0.1:9/',
-			fetch: fetchMock as unknown as typeof fetch,
+			fetch: fetchMock,
 			tokenId: 'i',
 			tokenSecret: 's',
 		})
@@ -110,7 +115,7 @@ describe('MuxClient', () => {
 		})
 		await client.updateAsset('a', { meta: { title: 'T' }, thumbnail_time: 2 })
 		await client.deleteThumbnailTime('a')
-		expect(await client.deleteAsset('a')).toBe(true)
+		await expect(client.deleteAsset('a')).resolves.toBe(true)
 		await client.createPlaybackId('a', 'signed')
 		await client.deletePlaybackId('a', 'p')
 		await client.createTrack('a', {
@@ -120,9 +125,9 @@ describe('MuxClient', () => {
 			url: 'https://cms/en.vtt',
 		})
 		await client.deleteTrack('a', 't')
-		expect(
-			await client.generateSubtitles('a', 'audio1', [{ language_code: 'en', name: 'English' }]),
-		).toHaveLength(1)
+		await expect(
+			client.generateSubtitles('a', 'audio1', [{ language_code: 'en', name: 'English' }]),
+		).resolves.toHaveLength(1)
 		await client.createStaticRendition('a', 'highest')
 		await client.deleteStaticRendition('a', 'r')
 		expect((await client.createSigningKey()).private_key).toBe('cGVt')
@@ -154,7 +159,7 @@ describe('MuxClient', () => {
 		const { calls, client } = setup(
 			new Response(JSON.stringify({ data: [{ id: 'a' }], next_cursor: 'c2' })),
 		)
-		expect(await client.listAssets({ cursor: 'c1', limit: 100 })).toEqual({
+		await expect(client.listAssets({ cursor: 'c1', limit: 100 })).resolves.toEqual({
 			data: [{ id: 'a' }],
 			next_cursor: 'c2',
 		})
@@ -175,7 +180,7 @@ describe('MuxClient', () => {
 			await vi.advanceTimersByTimeAsync(1999)
 			expect(calls).toHaveLength(2)
 			await vi.advanceTimersByTimeAsync(1)
-			expect(await pending).toEqual({ id: 'a' })
+			await expect(pending).resolves.toEqual({ id: 'a' })
 			expect(calls).toHaveLength(3)
 		} finally {
 			vi.useRealTimers()
@@ -188,7 +193,7 @@ describe('MuxClient', () => {
 			new TypeError('fetch failed'),
 			data({ id: 'a', status: 'ready' }),
 		)
-		expect(await get.client.getAsset('a')).toEqual({ id: 'a', status: 'ready' })
+		await expect(get.client.getAsset('a')).resolves.toEqual({ id: 'a', status: 'ready' })
 		expect(get.calls).toHaveLength(3)
 
 		const post = setup(new TypeError('fetch failed'))
@@ -218,7 +223,7 @@ describe('MuxClient', () => {
 			fail(400, 'invalid_parameters', 'bad', 'worse'),
 			new Response('<html>', { status: 400 }),
 		)
-		const notFound = await client.getAsset('x').catch((e: unknown) => e as MuxError)
+		const notFound = await client.getAsset('x').catch((error: unknown) => error as MuxError)
 		expect(notFound).toBeInstanceOf(MuxError)
 		expect(notFound).toMatchObject({
 			isNotFound: true,
@@ -227,16 +232,16 @@ describe('MuxClient', () => {
 			status: 404,
 			type: 'not_found',
 		})
-		const invalid = (await client.updateAsset('x', {}).catch((e: unknown) => e)) as MuxError
+		const invalid = (await client.updateAsset('x', {}).catch((error: unknown) => error)) as MuxError
 		expect(invalid.message).toBe('Mux API error (HTTP 400): bad; worse')
 		expect(invalid.details).toEqual([{ messages: ['bad', 'worse'], type: 'invalid_parameters' }])
-		const html = (await client.updateAsset('x', {}).catch((e: unknown) => e)) as MuxError
+		const html = (await client.updateAsset('x', {}).catch((error: unknown) => error)) as MuxError
 		expect(html.message).toContain('<html>')
 	})
 
 	it('resolves false when deleting a missing asset', async () => {
 		const { client } = setup(fail(404, 'not_found', 'gone'))
-		expect(await client.deleteAsset('a')).toBe(false)
+		await expect(client.deleteAsset('a')).resolves.toBe(false)
 	})
 
 	it('PUTs a small file in one request, without credentials', async () => {
@@ -301,7 +306,7 @@ describe('MuxClient', () => {
 				return next
 			})
 			const client = new MuxClient({
-				fetch: fetchMock as unknown as typeof fetch,
+				fetch: fetchMock,
 				retryBaseDelayMs: 100,
 				tokenId: 'id',
 				tokenSecret: 'secret',
@@ -345,7 +350,7 @@ describe('MuxClient', () => {
 		)
 		const err = (await network.client
 			.putFile('https://storage/up', new Blob(['abc']))
-			.catch((e: unknown) => e)) as MuxError
+			.catch((error: unknown) => error)) as MuxError
 		expect(err).toBeInstanceOf(MuxError)
 		expect(err).toMatchObject({ provider: 'mux', status: 0 })
 		expect(err.message).toBe(
@@ -360,7 +365,7 @@ describe('MuxClient', () => {
 		)
 		const failed = (await server.client
 			.putFile('https://storage/up', new Blob([new Uint8Array(size)]), MUX_CHUNK_MULTIPLE)
-			.catch((e: unknown) => e)) as MuxError
+			.catch((error: unknown) => error)) as MuxError
 		expect(failed).toBeInstanceOf(MuxError)
 		expect(failed.status).toBe(502)
 		expect(failed.message).toBe(

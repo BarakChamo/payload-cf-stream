@@ -10,7 +10,7 @@ import { embedViewToken, signCdnUrl } from './signing.js'
 export const BUNNY_EMBED_BASE_URL = 'https://player.mediadelivery.net'
 
 /** @description Bunny player (iframe) options. Bunny's player autoplays unless told otherwise. */
-export type BunnyIframeOptions = {
+export interface BunnyIframeOptions {
 	autoplay?: boolean
 	/** @description Caption language shown by default, e.g. `en` (auto captions: `en-auto`). */
 	captions?: string

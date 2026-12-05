@@ -14,6 +14,7 @@ let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
 beforeAll(async () => {
 	ctx = await setupCloudflarePayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -33,7 +34,7 @@ describe('Cloudflare server API', () => {
 		await ctx.payload.create({
 			collection: SLUG,
 			context: { videoSkipSync: true },
-			data: { assetId: existing.uid, provider: 'cloudflare' } as never,
+			data: { assetId: existing.uid, provider: 'cloudflare' },
 			overrideAccess: true,
 		})
 		const countBefore = ctx.fake.videos.size
@@ -62,7 +63,7 @@ describe('Cloudflare server API', () => {
 		const page = (n: number, offset: number): StreamVideo[] =>
 			Array.from({ length: n }, (_, i) => ({
 				created: new Date(Date.UTC(2024, 0, 1) - (offset + i) * 1000).toISOString(),
-				uid: `${(offset + i).toString(16).padStart(32, '0')}`,
+				uid: (offset + i).toString(16).padStart(32, '0'),
 			})) as StreamVideo[]
 		const first = page(1000, 0)
 		const second = page(3, 1000)
@@ -72,9 +73,9 @@ describe('Cloudflare server API', () => {
 			.mockResolvedValueOnce(second)
 		const api = getVideo(ctx.payload)
 		// Pretend everything is tracked already so the test doesn't create 1003 documents.
-		const find = vi.spyOn(api, 'findDocByAsset').mockResolvedValue({ id: 1 } as never)
+		const find = vi.spyOn(api, 'findDocByAsset').mockResolvedValue({ id: 1 })
 		try {
-			expect(await api.adoptExisting()).toEqual({ created: 0, skipped: 1003 })
+			await expect(api.adoptExisting()).resolves.toEqual({ created: 0, skipped: 1003 })
 			expect(list).toHaveBeenCalledTimes(2)
 			expect(list.mock.calls[1]![0]).toMatchObject({ before: first.at(-1)!.created })
 		} finally {

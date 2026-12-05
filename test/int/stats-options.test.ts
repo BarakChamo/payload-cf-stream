@@ -1,7 +1,8 @@
 /** @description Stats settings: a default range, no caching, and stats limited to some providers. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { setupTestPayload, SLUG, type TestContext, testProvider } from '../helpers/payload.js'
+import { setupTestPayload, SLUG, testProvider } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 import { StubProvider } from '../helpers/stubProvider.js'
 
 let ctx: TestContext
@@ -16,6 +17,7 @@ beforeAll(async () => {
 		},
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })

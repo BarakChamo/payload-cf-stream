@@ -13,10 +13,10 @@ import {
 	SERVER_URL,
 	setupTestPayload,
 	SLUG,
-	type TestContext,
 	Users,
 	waitFor,
 } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const audio = CAPABILITIES.audioTracks
 const AUDIO_URL = 'https://example.com/dubs/es.m4a'
@@ -29,7 +29,9 @@ const Media: CollectionConfig = {
 	upload: { staticDir },
 }
 
-type Sources = { audioSources: { label: string; trackId: string; url: string }[] }
+interface Sources {
+	audioSources: { label: string; trackId: string; url: string }[]
+}
 
 let ctx: TestContext
 beforeAll(async () => {
@@ -38,12 +40,13 @@ beforeAll(async () => {
 		pluginOptions: { audioTracks: { sourceCollection: 'media' } },
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 	rmSync(staticDir, { force: true, recursive: true })
 })
 
-const add = (id: number | string, body: object, as: 'editor' | 'viewer' = 'editor') =>
+const add = async (id: number | string, body: object, as: 'editor' | 'viewer' = 'editor') =>
 	ctx.api('POST', `/${SLUG}/${id}/audio-tracks`, { as, body })
 
 describe.skipIf(!audio)('audio tracks', () => {
@@ -53,7 +56,7 @@ describe.skipIf(!audio)('audio tracks', () => {
 		const { doc } = await createVideoDoc(ctx)
 		const res = await add(doc.id, { label: 'Español', url: AUDIO_URL, ...language })
 		expect(res.status).toBe(201)
-		const body = (await res.json()) as any
+		const body = await res.json()
 		expect(body.audioTrack).toMatchObject({
 			default: false,
 			label: 'Español',
@@ -66,9 +69,9 @@ describe.skipIf(!audio)('audio tracks', () => {
 		})
 
 		await waitFor(async () => {
-			const list = (await (
+			const list = await (
 				await ctx.api('GET', `/${SLUG}/${doc.id}/audio-tracks`, { as: 'viewer' })
-			).json()) as any
+			).json()
 			return list.audioTracks?.[0]?.status === 'ready'
 		})
 		expect((await getDoc(ctx, doc.id)).audioTracks).toMatchObject([
@@ -84,17 +87,15 @@ describe.skipIf(!audio)('audio tracks', () => {
 
 	it.skipIf(!audio || !audio.rename)('renames a track', async () => {
 		const { doc } = await createVideoDoc(ctx)
-		const { audioTrack } = (await (
+		const { audioTrack } = await (
 			await add(doc.id, { label: 'Dub', url: AUDIO_URL, ...language })
-		).json()) as any
+		).json()
 		const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}/audio-tracks/${audioTrack.id}`, {
 			as: 'editor',
 			body: { label: 'Doblaje' },
 		})
 		expect(res.status).toBe(200)
-		expect(((await res.json()) as any).audioTracks).toMatchObject([
-			{ id: audioTrack.id, label: 'Doblaje' },
-		])
+		expect((await res.json()).audioTracks).toMatchObject([{ id: audioTrack.id, label: 'Doblaje' }])
 		expect((await getDoc(ctx, doc.id)).audioTracks).toMatchObject([{ label: 'Doblaje' }])
 		await add(doc.id, { label: 'Other', url: AUDIO_URL, ...language })
 		const clash = await ctx.api('PATCH', `/${SLUG}/${doc.id}/audio-tracks/${audioTrack.id}`, {
@@ -106,17 +107,15 @@ describe.skipIf(!audio)('audio tracks', () => {
 
 	it.skipIf(!audio || !audio.setDefault)('makes one track the default at a time', async () => {
 		const { doc } = await createVideoDoc(ctx)
-		const first = ((await (await add(doc.id, { label: 'One', url: AUDIO_URL })).json()) as any)
-			.audioTrack
-		const second = ((await (await add(doc.id, { label: 'Two', url: AUDIO_URL })).json()) as any)
-			.audioTrack
-		const setDefault = (id: string, value: boolean) =>
+		const first = (await (await add(doc.id, { label: 'One', url: AUDIO_URL })).json()).audioTrack
+		const second = (await (await add(doc.id, { label: 'Two', url: AUDIO_URL })).json()).audioTrack
+		const setDefault = async (id: string, value: boolean) =>
 			ctx.api('PATCH', `/${SLUG}/${doc.id}/audio-tracks/${id}`, {
 				as: 'editor',
 				body: { default: value },
 			})
 		await setDefault(first.id, true)
-		const body = (await (await setDefault(second.id, true)).json()) as any
+		const body = await (await setDefault(second.id, true)).json()
 		expect(body.audioTracks.map((t: any) => [t.label, t.default])).toEqual([
 			['One', false],
 			['Two', true],
@@ -138,9 +137,9 @@ describe.skipIf(!audio)('audio tracks', () => {
 		'refuses to set a default where the provider has none',
 		async () => {
 			const { doc } = await createVideoDoc(ctx)
-			const { audioTrack } = (await (
+			const { audioTrack } = await (
 				await add(doc.id, { label: 'Dub', url: AUDIO_URL, ...language })
-			).json()) as any
+			).json()
 			const res = await ctx.api('PATCH', `/${SLUG}/${doc.id}/audio-tracks/${audioTrack.id}`, {
 				as: 'editor',
 				body: { default: true },
@@ -151,14 +150,14 @@ describe.skipIf(!audio)('audio tracks', () => {
 
 	it('deletes a track', async () => {
 		const { doc } = await createVideoDoc(ctx)
-		const { audioTrack } = (await (
+		const { audioTrack } = await (
 			await add(doc.id, { label: 'Dub', url: AUDIO_URL, ...language })
-		).json()) as any
+		).json()
 		const res = await ctx.api('DELETE', `/${SLUG}/${doc.id}/audio-tracks/${audioTrack.id}`, {
 			as: 'editor',
 		})
 		expect(res.status).toBe(200)
-		expect(((await res.json()) as any).audioTracks).toEqual([])
+		expect((await res.json()).audioTracks).toEqual([])
 		expect((await getDoc(ctx, doc.id)).audioTracks).toEqual([])
 	})
 
@@ -169,7 +168,7 @@ describe.skipIf(!audio)('audio tracks', () => {
 			data: {} as never,
 			file: { data: Buffer.from('ID3fake'), mimetype: 'audio/mpeg', name: 'dub-fr.mp3', size: 7 },
 			overrideAccess: true,
-		} as never)) as { id: number | string }
+		})) as { id: number | string }
 		const res = await add(doc.id, {
 			label: 'Français',
 			source: file.id,
@@ -214,7 +213,7 @@ describe.skipIf(!audio)('audio tracks', () => {
 		expect((await add(doc.id, { label: 'Same', url: AUDIO_URL, ...language })).status).toBe(409)
 		const empty = await ctx.payload.create({
 			collection: SLUG,
-			data: { title: 'x' } as never,
+			data: { title: 'x' },
 			overrideAccess: true,
 		})
 		expect(

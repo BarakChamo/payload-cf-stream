@@ -22,9 +22,7 @@ export type VideoTranslationKey = `${typeof TRANSLATIONS_NAMESPACE}:${VideoTrans
  * English only: base other languages on `translations.en['payload-video-streaming']`. The plugin
  * adds these to your config; your own `i18n.translations` win, so you can override single strings.
  */
-export const translations = { en: { [TRANSLATIONS_NAMESPACE]: en } } as {
-	en: { [TRANSLATIONS_NAMESPACE]: VideoTranslations }
-}
+export const translations = { en: { [TRANSLATIONS_NAMESPACE]: en } }
 
 type Vars = Record<string, unknown>
 /**
@@ -50,7 +48,7 @@ export const englishText = (key: VideoTranslationKey, vars?: Vars): string => {
 				)
 	const text = table[suffix ? `${name}${suffix}` : name] ?? key
 	return vars
-		? text.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, v: string) =>
+		? text.replaceAll(/\{\{\s*(\w+)\s*\}\}/g, (match, v: string) =>
 				vars[v] === undefined || vars[v] === null ? match : String(vars[v]),
 			)
 		: text

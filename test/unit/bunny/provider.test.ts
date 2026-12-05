@@ -6,7 +6,8 @@ import * as tus from 'tus-js-client'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { parseStoryboardVtt } from '../../../src/core/storyboard.js'
-import { bunnyStream, type BunnyStreamProvider } from '../../../src/providers/bunny/provider.js'
+import { bunnyStream } from '../../../src/providers/bunny/provider.js'
+import type { BunnyStreamProvider } from '../../../src/providers/bunny/provider.js'
 import { FakeBunnyStream } from '../../../src/testing/bunny.js'
 
 let fake: FakeBunnyStream
@@ -15,6 +16,7 @@ let provider: BunnyStreamProvider
 beforeAll(async () => {
 	fake = await new FakeBunnyStream({ processingDelayMs: 20 }).start()
 })
+
 afterAll(async () => {
 	await fake?.stop()
 })
@@ -23,7 +25,7 @@ beforeEach(() => {
 	provider = bunnyStream(fake.providerOptions)
 })
 
-const upload = (
+const upload = async (
 	endpoint: string,
 	headers: Record<string, string>,
 	metadata: Record<string, string>,
@@ -35,7 +37,9 @@ const upload = (
 			headers,
 			metadata: { filetype: 'video/mp4', ...metadata },
 			onError: reject,
-			onSuccess: () => resolve(),
+			onSuccess: () => {
+				resolve()
+			},
 			retryDelays: [],
 		}).start()
 	})
@@ -148,9 +152,9 @@ describe('playback', () => {
 		expect((await fetch(`${fake.cdnBaseUrl}/${assetId}/playlist.m3u8`)).status).toBe(403)
 		expect((await fetch(`${fake.url}/embed/${fake.libraryId}/${assetId}`)).status).toBe(403)
 		// …and readers without playback permission get nothing.
-		expect(
-			await signing.playback(stored, { allowNetwork: false, expiresIn: 60, sign: false }),
-		).toEqual({ signed: false, urls: null })
+		await expect(
+			signing.playback(stored, { allowNetwork: false, expiresIn: 60, sign: false }),
+		).resolves.toEqual({ signed: false, urls: null })
 		// Docs mirror the library: every video is signed.
 		expect((await signing.getAsset({ assetId }))!.signedPlayback).toBe(true)
 	})
@@ -168,7 +172,7 @@ describe('playback', () => {
 		}).playback(stored, opts)
 		expect(lenient.urls!.hls).toContain('&token_ignore_params=true&')
 		expect(new URL(lenient.urls!.thumbnail).searchParams.get('token_ignore_params')).toBe('true')
-		// hls.js with CMCD on: the playlist and the requests relative to it carry extra parameters.
+		// Hls.js with CMCD on: the playlist and the requests relative to it carry extra parameters.
 		expect((await fetch(withParams(lenient.urls!.hls))).status).toBe(200)
 		expect(
 			(await fetch(withParams(new URL('video.m3u8', lenient.urls!.hls).toString()))).status,
@@ -284,12 +288,12 @@ describe('captions', () => {
 			language: 'de-auto',
 			status: 'processing',
 		})
-		expect(await provider.captions.list({ assetId })).toEqual([track])
+		await expect(provider.captions.list({ assetId })).resolves.toEqual([track])
 		await expect
 			.poll(async () => (await provider.captions.list({ assetId }))[0]?.status, { timeout: 2000 })
 			.toBe('ready')
 		await provider.captions.remove({ assetId }, 'de-auto')
-		expect(await provider.captions.list({ assetId })).toEqual([])
+		await expect(provider.captions.list({ assetId })).resolves.toEqual([])
 		await expect(provider.captions.generate!({ assetId }, 'english')).rejects.toMatchObject({
 			status: 400,
 		})

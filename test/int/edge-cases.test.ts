@@ -14,8 +14,8 @@ import {
 	pendingId,
 	setupTestPayload,
 	SLUG,
-	type TestContext,
 } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let ctx: TestContext
 
@@ -23,12 +23,13 @@ let ctx: TestContext
 beforeAll(async () => {
 	ctx = await setupTestPayload()
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
 
 const service = () => getVideo(ctx.payload)
-const localReq = () => createLocalRequest(ctx.payload)
+const localReq = async () => createLocalRequest(ctx.payload)
 const readyUpload = async () => {
 	const upload = await service().createUpload({ filename: 'a.mp4', size: 10 })
 	const { assetId } = ctx.fake.simulateUpload(upload.upload.ref)
@@ -110,7 +111,7 @@ describe('rollback and validation', () => {
 		await expect(
 			ctx.payload.create({
 				collection: SLUG,
-				data: { assetId: upload.assetId, provider: ctx.providerId, title: 'duplicate' } as never,
+				data: { assetId: upload.assetId, provider: ctx.providerId, title: 'duplicate' },
 				overrideAccess: true,
 			}),
 		).rejects.toThrow()
@@ -118,7 +119,7 @@ describe('rollback and validation', () => {
 		const other = await ctx.payload.create({
 			collection: SLUG,
 			context: { videoSkipSync: true },
-			data: { assetId: upload.assetId, provider: 'other-provider', title: 'elsewhere' } as never,
+			data: { assetId: upload.assetId, provider: 'other-provider', title: 'elsewhere' },
 			overrideAccess: true,
 		})
 		expect(other.id).toBeTruthy()
@@ -131,7 +132,7 @@ describe('rollback and validation', () => {
 		await expect(service().importFromUrl({ url: 'ftp://example.com/a.mp4' })).rejects.toThrow(
 			/http or https/,
 		)
-		await expect(service().getPlayback({ id: 1 } as never)).rejects.toThrow(/not been uploaded/)
+		await expect(service().getPlayback({ id: 1 })).rejects.toThrow(/not been uploaded/)
 		await expect(service().createUpload({ provider: 'nope', size: 10 })).rejects.toThrow(
 			/"nope" is not configured/,
 		)
@@ -157,7 +158,7 @@ describe('endpoint guards', () => {
 	it.skipIf(!CAPABILITIES.webhooks)('disables the webhook endpoint without a secret', async () => {
 		const res = await ctx.api('POST', `/${SLUG}/webhook/${ctx.providerId}`, { body: { uid: 'x' } })
 		expect(res.status).toBe(404)
-		const message = ((await res.json()) as any).errors[0].message as string
+		const message = (await res.json()).errors[0].message as string
 		expect(message).toMatch(/not configured/)
 		// Says how to turn it on, e.g. "Set MUX_WEBHOOK_SECRET (`webhook.secret`)".
 		expect(message).toMatch(/Set \w+_SECRET/)
@@ -215,9 +216,7 @@ describe('endpoint guards', () => {
 		})
 		const res = await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
 		expect(res.status).toBe(501)
-		expect(((await res.json()) as any).errors[0].message).toMatch(
-			/"removed-provider" is not configured/,
-		)
+		expect((await res.json()).errors[0].message).toMatch(/"removed-provider" is not configured/)
 		// Reads still work; the playback field is just empty.
 		expect(((await getDoc(ctx, doc.id)) as any).playback).toBeNull()
 		// Deleting it doesn't try to reach a provider.

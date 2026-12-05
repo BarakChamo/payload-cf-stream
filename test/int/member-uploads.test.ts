@@ -8,7 +8,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { anyOf, approvedOrOwner, isApprovedVideo, isVideoOwner, ownerOr } from '../../src/access.js'
 import { matchesAllowedType } from '../../src/service.js'
 import type { VideoStatusChangeArgs } from '../../src/types.js'
-import { getDoc, setupTestPayload, SLUG, type TestContext, waitFor } from '../helpers/payload.js'
+import { getDoc, setupTestPayload, SLUG, waitFor } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const isAdmin: Access = ({ req }) => (req.user as null | { role?: string })?.role === 'admin'
 const loggedIn: Access = ({ req }) => Boolean(req.user)
@@ -84,6 +85,7 @@ beforeAll(async () => {
 		ids[role] = docs[0]!.id
 	}
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -205,7 +207,7 @@ describe('moderation', () => {
 
 	it('shows unapproved videos only to their owner and moderators (approvedOrOwner)', async () => {
 		const { body } = await upload('viewer')
-		const read = (as: As) => ctx.api('GET', `/${SLUG}/${body.id}`, { as })
+		const read = async (as: As) => ctx.api('GET', `/${SLUG}/${body.id}`, { as })
 		const list = async (as: As) =>
 			(
 				(await (await ctx.api('GET', `/${SLUG}?limit=100`, { as })).json()) as {
@@ -216,7 +218,7 @@ describe('moderation', () => {
 		expect((await read('viewer')).status).toBe(200)
 		expect((await read('admin')).status).toBe(200)
 		expect((await read('editor')).status).toBe(404)
-		expect(await list('editor')).not.toContain(body.id)
+		await expect(list('editor')).resolves.not.toContain(body.id)
 		expect((await ctx.api('GET', `/${SLUG}/${body.id}/playback`, { as: 'editor' })).status).toBe(
 			404,
 		)
@@ -230,7 +232,7 @@ describe('moderation', () => {
 			).status,
 		).toBe(200)
 		expect((await read('editor')).status).toBe(200)
-		expect(await list('editor')).toContain(body.id)
+		await expect(list('editor')).resolves.toContain(body.id)
 	})
 })
 
@@ -246,14 +248,14 @@ describe('moderation and embedded videos', () => {
 			const res = await ctx.api('GET', `/posts/${post.id}?depth=1`, { as: 'editor' })
 			return ((await res.json()) as { video: unknown }).video
 		}
-		expect(typeof (await read())).not.toBe('object') // pending: only the id
+		expect(await read()).not.toBeTypeOf('object') // Pending: only the id
 		await ctx.payload.update({
 			id: body.id,
 			collection: SLUG,
 			data: { moderation: 'approved' } as never,
 			overrideAccess: true,
 		})
-		expect(await read()).toMatchObject({ id: body.id, playback: expect.any(Object) })
+		await expect(read()).resolves.toMatchObject({ id: body.id, playback: expect.any(Object) })
 	})
 })
 
@@ -335,7 +337,7 @@ describe('lifecycle hooks', () => {
 	it('calls afterStatusChange for every change and onReady once', async () => {
 		const { body } = await upload('admin')
 		await settle(body.id, body.upload.ref, 'ready')
-		await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'admin' }) // no change: no hooks
+		await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'admin' }) // No change: no hooks
 		expect(calls.filter((c) => c.hook === 'afterStatusChange')[0]).toEqual({
 			hook: 'afterStatusChange',
 			previous: null,
@@ -384,45 +386,53 @@ describe('access helpers', () => {
 	const args = (user: null | object) => ({ req: { user } }) as never
 
 	it('combines results with anyOf', async () => {
-		expect(
-			await anyOf(
+		await expect(
+			anyOf(
 				() => false,
 				() => true,
 			)(args(null)),
-		).toBe(true)
-		expect(
-			await anyOf(
+		).resolves.toBe(true)
+		await expect(
+			anyOf(
 				() => false,
 				() => false,
 			)(args(null)),
-		).toBe(false)
-		expect(
-			await anyOf(
+		).resolves.toBe(false)
+		await expect(
+			anyOf(
 				() => ({ a: { equals: 1 } }),
 				() => false,
 			)(args(null)),
-		).toEqual({ a: { equals: 1 } })
-		expect(
-			await anyOf(
+		).resolves.toEqual({ a: { equals: 1 } })
+		await expect(
+			anyOf(
 				() => ({ a: { equals: 1 } }),
 				() => ({ b: { equals: 2 } }),
 			)(args(null)),
-		).toEqual({
+		).resolves.toEqual({
 			or: [{ a: { equals: 1 } }, { b: { equals: 2 } }],
 		})
 	})
 
 	it('scopes isVideoOwner to the owner collection', async () => {
-		expect(await isVideoOwner()(args(null))).toBe(false)
-		expect(await isVideoOwner()(args({ collection: 'users', id: 7 }))).toEqual({
+		await expect(Promise.resolve(isVideoOwner()(args(null)))).resolves.toBe(false)
+		await expect(
+			Promise.resolve(isVideoOwner()(args({ collection: 'users', id: 7 }))),
+		).resolves.toEqual({
 			owner: { equals: 7 },
 		})
-		expect(
-			await isVideoOwner({ collection: 'members' })(args({ collection: 'users', id: 7 })),
-		).toBe(false)
-		expect(await isVideoOwner({ field: 'uploader' })(args({ id: 7 }))).toEqual({
+		await expect(
+			Promise.resolve(
+				isVideoOwner({ collection: 'members' })(args({ collection: 'users', id: 7 })),
+			),
+		).resolves.toBe(false)
+		await expect(
+			Promise.resolve(isVideoOwner({ field: 'uploader' })(args({ id: 7 }))),
+		).resolves.toEqual({
 			uploader: { equals: 7 },
 		})
-		expect(await isApprovedVideo()(args(null))).toEqual({ moderation: { equals: 'approved' } })
+		await expect(Promise.resolve(isApprovedVideo()(args(null)))).resolves.toEqual({
+			moderation: { equals: 'approved' },
+		})
 	})
 })

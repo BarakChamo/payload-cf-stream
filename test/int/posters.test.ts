@@ -20,9 +20,9 @@ import {
 	SERVER_URL,
 	setupTestPayload,
 	SLUG,
-	type TestContext,
 	Users,
 } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const mediaDir = mkdtempSync(path.join(tmpdir(), 'pvs-media-'))
 const Media: CollectionConfig = {
@@ -46,6 +46,7 @@ beforeAll(async () => {
 		pluginOptions: { poster: { imageCollection: 'media' } },
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 	rmSync(mediaDir, { force: true, recursive: true })
@@ -58,7 +59,7 @@ const playbackOf = async (id: number | string) =>
 		}
 	).playback
 
-const patch = (id: number | string, body: object) =>
+const patch = async (id: number | string, body: object) =>
 	ctx.api('PATCH', `/${SLUG}/${id}`, { as: 'editor', body })
 
 describe('poster fields', () => {

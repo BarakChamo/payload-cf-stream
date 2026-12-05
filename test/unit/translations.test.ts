@@ -60,7 +60,7 @@ describe('translations', () => {
 		expect(englishText(`${NS}:bulkSummary`, { count: 2, done: 1 })).toBe('1 of 2 uploaded')
 		// Outside the admin, Payload's context `t` returns the key (or nothing): English is used.
 		expect(translate((key) => key, `${NS}:uploadVideo`)).toBe('Upload video')
-		expect(translate(() => undefined, `${NS}:uploadVideo`)).toBe('Upload video')
+		expect(translate(() => {}, `${NS}:uploadVideo`)).toBe('Upload video')
 		expect(translate(undefined, `${NS}:uploadVideo`)).toBe('Upload video')
 		expect(translate(() => 'Video hochladen', `${NS}:uploadVideo`)).toBe('Video hochladen')
 	})
@@ -75,7 +75,7 @@ describe('translations', () => {
 					general: { cancel: 'Stop' },
 					myApp: { hello: 'Hello' },
 				},
-			} as never,
+			},
 		})
 		const merged = i18n.translations as Record<string, Record<string, Record<string, string>>>
 		expect(i18n.fallbackLanguage).toBe('de')
@@ -92,7 +92,7 @@ describe('translations', () => {
 	it('are added by the plugin, also when disabled', () => {
 		for (const disabled of [false, true]) {
 			const config = applyPlugin(disabled, {
-				translations: { en: { [NS]: { collectionPlural: 'Clips' } } } as never,
+				translations: { en: { [NS]: { collectionPlural: 'Clips' } } },
 			})
 			const merged = config.i18n?.translations as Record<
 				string,
@@ -105,7 +105,7 @@ describe('translations', () => {
 
 	it("resolve through Payload's i18n, on the server and in the admin's client translations", async () => {
 		const config = applyPlugin(false, {
-			translations: { en: { [NS]: { uploadVideo: 'Add a video' } } } as never,
+			translations: { en: { [NS]: { uploadVideo: 'Add a video' } } },
 		})
 		const i18nConfig = {
 			fallbackLanguage: 'en',

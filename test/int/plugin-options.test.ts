@@ -54,7 +54,7 @@ describe('plugin options', () => {
 		expect(videos.fields.some((f) => 'name' in f && f.name === 'assetId')).toBe(true)
 		expect((videos.endpoints || []).some((e) => e.path === '/upload')).toBe(false)
 		expect(videos.fields.some((f) => 'name' in f && f.name === 'videoField')).toBe(false)
-		const payload = await getPayload({ config, key: 'disabled' } as never)
+		const payload = await getPayload({ config, key: 'disabled' })
 		expect(() => getVideo(payload)).toThrow(/not installed/)
 		await payload.destroy()
 		await db.cleanup()

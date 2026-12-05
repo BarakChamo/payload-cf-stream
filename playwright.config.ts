@@ -13,20 +13,22 @@ import { dnsOverHttpsEnabled, resolveOverHttps } from './test/helpers/dns-over-h
 const real = process.env.E2E_REAL_PROVIDER === '1'
 const provider = process.env.VIDEO_PROVIDER || 'cloudflare'
 if (real) {
-	await import('./test/helpers/env.js') // the account in .env (and VIDEO_LIVE_DNS_OVER_HTTPS)
+	await import('./test/helpers/env.js') // The account in .env (and VIDEO_LIVE_DNS_OVER_HTTPS)
 }
 
 /**
  * @description A currently free TCP port, so runs never collide with other dev servers on this
  * machine.
  */
-const freePort = () =>
+const freePort = async () =>
 	new Promise<number>((resolve, reject) => {
 		const server = createServer()
 		server.once('error', reject)
 		server.listen(0, '127.0.0.1', () => {
 			const { port } = server.address() as { port: number }
-			server.close(() => resolve(port))
+			server.close(() => {
+				resolve(port)
+			})
 		})
 	})
 
@@ -70,7 +72,7 @@ const PROVIDER_HOSTS: Record<string, string[]> = {
 const hostRules = doh
 	? (
 			await Promise.all(
-				(PROVIDER_HOSTS[provider] ?? []).filter(Boolean).map((host) =>
+				(PROVIDER_HOSTS[provider] ?? []).filter(Boolean).map(async (host) =>
 					resolveOverHttps(host, process.env.VIDEO_LIVE_DNS_OVER_HTTPS_URL || undefined).then(
 						({ addresses }) => `MAP ${host} ${addresses[0]}`,
 						() => '',
@@ -79,7 +81,7 @@ const hostRules = doh
 			)
 		).filter(Boolean)
 	: []
-const dohPreload = `--import ${fileURLToPath(new URL('./test/helpers/dns-over-https.ts', import.meta.url))}`
+const dohPreload = `--import ${fileURLToPath(new URL('test/helpers/dns-over-https.ts', import.meta.url))}`
 
 export default defineConfig({
 	forbidOnly: Boolean(process.env.CI),
@@ -92,7 +94,7 @@ export default defineConfig({
 	timeout: real ? 600_000 : 120_000,
 	use: {
 		baseURL: `http://localhost:${port}`,
-		...(hostRules.length
+		...(hostRules.length > 0
 			? { launchOptions: { args: [`--host-resolver-rules=${hostRules.join(', ')}`] } }
 			: {}),
 		trace: 'retain-on-failure',
@@ -100,9 +102,9 @@ export default defineConfig({
 	webServer: {
 		command: `npx tsx scripts/dev.ts --port ${port}`,
 		env: {
-			CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES: '1048576', // force tus for files > 1MB
+			CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES: '1048576', // Force tus for files > 1MB
 			// Visitors without a session stay logged out (autoLogin would make them the dev admin), so the
-			// frontend tests see what real visitors see. The admin tests sign in through the form.
+			// Frontend tests see what real visitors see. The admin tests sign in through the form.
 			DEV_AUTOLOGIN: '0',
 			MUX_UPLOAD_CHUNK_SIZE: '524288', // Mux: files > 512KiB go in several Content-Range PUTs
 			VIDEO_FAKE: real ? '0' : '1',

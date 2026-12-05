@@ -64,7 +64,7 @@ export const cloudflareOptionsFromEnv = (
 			keyId && (pem || jwk)
 				? stripUndefined({ jwk: jwk || undefined, keyId, pem: pem || undefined })
 				: undefined,
-		upload: Object.keys(upload).length ? upload : undefined,
+		upload: Object.keys(upload).length > 0 ? upload : undefined,
 		webhook: env.CLOUDFLARE_STREAM_WEBHOOK_SECRET
 			? { secret: env.CLOUDFLARE_STREAM_WEBHOOK_SECRET }
 			: undefined,

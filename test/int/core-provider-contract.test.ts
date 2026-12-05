@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { getVideo } from '../../src/index.js'
-import { getDoc, setupTestPayload, SLUG, type TestContext } from '../helpers/payload.js'
+import { getDoc, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 import { StubProvider } from '../helpers/stubProvider.js'
 
 const VTT = 'WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n'
@@ -17,6 +18,7 @@ beforeAll(async () => {
 	stub = new StubProvider({ captions: true })
 	ctx = await setupTestPayload({ extraProviders: [stub] })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -47,7 +49,7 @@ describe('two-step uploads', () => {
 		}
 		const res = await ctx.api('POST', `/${SLUG}/${upload.id}/sync`, { as: 'editor' })
 		expect(res.status).toBe(200)
-		expect(await getDoc(ctx, upload.id)).toMatchObject({
+		await expect(getDoc(ctx, upload.id)).resolves.toMatchObject({
 			assetId: null,
 			error: { code: 'upload_timed_out', message: 'The upload URL expired' },
 			readyToStream: false,
@@ -102,14 +104,14 @@ describe('caption files published for the provider', () => {
 		const served = await ctx.api('GET', path)
 		expect(served.status).toBe(200)
 		expect(served.headers.get('content-type')).toContain('text/vtt')
-		expect(await served.text()).toBe(VTT)
+		await expect(served.text()).resolves.toBe(VTT)
 
 		// Tampered signature, expiry or id: 404.
 		const parsed = new URL(url)
 		const sig = parsed.searchParams.get('sig')!
 		const expires = Number(parsed.searchParams.get('expires'))
 		const file = parsed.pathname.split('/').pop()!
-		const variant = (f: string, e: number, s: string) =>
+		const variant = async (f: string, e: number, s: string) =>
 			ctx.api('GET', `/${SLUG}/caption-source/${f}?expires=${e}&sig=${s}`)
 		expect((await variant(file, expires, `${sig.slice(0, -2)}xx`)).status).toBe(404)
 		expect((await variant(file, expires + 60, sig)).status).toBe(404)
@@ -122,7 +124,7 @@ describe('caption files published for the provider', () => {
 		const service = getVideo(ctx.payload)
 		const realNow = Date.now
 		try {
-			Date.now = () => realNow() - 2 * 3600_000
+			Date.now = () => realNow() - 2 * 3_600_000
 			const res = await ctx.api('PUT', `/${SLUG}/${id}/captions/fr`, {
 				as: 'editor',
 				body: VTT,

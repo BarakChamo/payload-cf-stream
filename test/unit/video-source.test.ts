@@ -120,9 +120,11 @@ describe('videoDocId', () => {
 
 describe('isVideoSourceExpired', () => {
 	const source = getVideoSource(playback())!
+
 	it('never expires unsigned sources', () => {
 		expect(isVideoSourceExpired(source)).toBe(false)
 	})
+
 	it('expires a margin before the token does', () => {
 		const now = Date.parse('2030-01-01T00:00:00Z')
 		const at = (s: number) => ({ ...source, expiresAt: new Date(now + s * 1000).toISOString() })
@@ -135,9 +137,11 @@ describe('isVideoSourceExpired', () => {
 
 describe('videoIframeSrc', () => {
 	const source = getVideoSource(playback())!
+
 	it('returns the plain iframe URL without options', () => {
 		expect(videoIframeSrc(source)).toBe(`${base}/uid1/iframe`)
 	})
+
 	it('applies player options', () => {
 		const url = new URL(
 			videoIframeSrc(source, {
@@ -158,6 +162,7 @@ describe('videoIframeSrc', () => {
 			startTime: '12s',
 		})
 	})
+
 	it('always mutes autoplay, which browsers otherwise block', () => {
 		expect(new URL(videoIframeSrc(source, { autoplay: true })).searchParams.get('muted')).toBe(
 			'true',
@@ -171,6 +176,7 @@ describe('videoIframeSrc', () => {
 
 describe('videoAspectRatio', () => {
 	const source = getVideoSource({ height: 1920, playback: playback(), width: 1080 })!
+
 	it('prefers the option, then the video, then 16 / 9', () => {
 		expect(videoAspectRatio(source, { aspectRatio: '4 / 3' })).toBe('4 / 3')
 		expect(videoAspectRatio(source, { aspectRatio: 'auto' })).toBe('1080 / 1920')
@@ -205,6 +211,7 @@ describe('blockPlayerOptions', () => {
 			startTime: 5,
 		})
 	})
+
 	it('ignores missing, empty and invalid values', () => {
 		expect(
 			blockPlayerOptions({

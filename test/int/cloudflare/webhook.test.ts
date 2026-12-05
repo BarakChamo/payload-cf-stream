@@ -11,11 +11,12 @@ let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
 beforeAll(async () => {
 	ctx = await setupCloudflarePayload({ providerOptions: { webhook: { secret: SECRET } } })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
 
-const postWebhook = (body: string, signature?: string) =>
+const postWebhook = async (body: string, signature?: string) =>
 	ctx.api('POST', `/${SLUG}/webhook/cloudflare`, {
 		body,
 		headers: {
@@ -37,7 +38,7 @@ describe('Cloudflare webhooks', () => {
 			uid: assetId,
 		})
 		expect((await postWebhook(body, createWebhookSignatureHeader(SECRET, body))).status).toBe(200)
-		expect(await getDoc(ctx, doc.id)).toMatchObject({
+		await expect(getDoc(ctx, doc.id)).resolves.toMatchObject({
 			error: { code: 'ERR_DURATION_EXCEED_CONSTRAINT', message: 'Too long' },
 			status: 'error',
 		})
@@ -47,8 +48,11 @@ describe('Cloudflare webhooks', () => {
 		const { assetId, doc } = await createVideoDoc(ctx, { status: 'waiting' })
 		ctx.fake.setState(assetId, 'ready')
 		const { body, signature } = ctx.fake.buildWebhook(assetId, SECRET)
-		expect(await (await postWebhook(body, signature)).json()).toEqual({ matched: true, ok: true })
-		expect(await getDoc(ctx, doc.id)).toMatchObject({
+		await expect((await postWebhook(body, signature)).json()).resolves.toEqual({
+			matched: true,
+			ok: true,
+		})
+		await expect(getDoc(ctx, doc.id)).resolves.toMatchObject({
 			duration: 5,
 			height: 720,
 			readyToStream: true,
@@ -66,9 +70,9 @@ describe('Cloudflare webhooks', () => {
 
 	it('acknowledges unknown uids and rejects signed bodies that are not video payloads', async () => {
 		const unknown = JSON.stringify({ status: { state: 'ready' }, uid: 'not-tracked' })
-		expect(
-			await (await postWebhook(unknown, createWebhookSignatureHeader(SECRET, unknown))).json(),
-		).toEqual({ matched: false, ok: true })
+		await expect(
+			(await postWebhook(unknown, createWebhookSignatureHeader(SECRET, unknown))).json(),
+		).resolves.toEqual({ matched: false, ok: true })
 		for (const body of ['not json', JSON.stringify({ nope: true })]) {
 			const res = await postWebhook(body, createWebhookSignatureHeader(SECRET, body))
 			expect(res.status).toBe(400)
@@ -130,7 +134,7 @@ describe('Cloudflare: pushing edits', () => {
 
 	it("brings a video's signing back in line with the provider setting when it syncs", async () => {
 		const { assetId, doc } = await createVideoDoc(ctx)
-		ctx.fake.videos.get(assetId)!.requireSignedURLs = true // changed outside the plugin
+		ctx.fake.videos.get(assetId)!.requireSignedURLs = true // Changed outside the plugin
 		await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
 		expect(ctx.fake.videos.get(assetId)!.requireSignedURLs).toBe(false)
 		expect((await getDoc(ctx, doc.id)).signedPlayback).toBe(false)

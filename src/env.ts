@@ -74,7 +74,7 @@ export const videoOptionsFromEnv = (
 				...cloudflare,
 				...cloudflareOverrides,
 				upload: { ...cloudflare.upload, ...cloudflareOverrides?.upload },
-			} as CloudflareStreamOptions),
+			}),
 		)
 	}
 	const bunny = bunnyOptionsFromEnv(env)
@@ -84,7 +84,7 @@ export const videoOptionsFromEnv = (
 				...bunny,
 				...bunnyOverrides,
 				upload: { ...bunny.upload, ...bunnyOverrides?.upload },
-			} as BunnyStreamOptions),
+			}),
 		)
 	}
 	const mux = muxOptionsFromEnv(env)
@@ -95,7 +95,7 @@ export const videoOptionsFromEnv = (
 				...muxOverrides,
 				playback: { ...mux.playback, ...muxOverrides?.playback },
 				upload: { ...mux.upload, ...muxOverrides?.upload },
-			} as MuxVideoOptions),
+			}),
 		)
 	}
 
@@ -114,7 +114,7 @@ export const videoOptionsFromEnv = (
 		envBool(env.VIDEO_STATS) === false
 			? false
 			: {
-					...(statsCache !== undefined ? { cacheSeconds: statsCache } : {}),
+					...(statsCache === undefined ? {} : { cacheSeconds: statsCache }),
 					...(env.VIDEO_STATS_DEFAULT_RANGE
 						? { defaultRange: env.VIDEO_STATS_DEFAULT_RANGE as StatsRangeName }
 						: {}),
@@ -129,10 +129,10 @@ export const videoOptionsFromEnv = (
 			pluginOverrides.stats === false || stats === false
 				? false
 				: { ...stats, ...pluginOverrides.stats },
-		playback: { ...(expiresIn !== undefined ? { expiresIn } : {}), ...pluginOverrides.playback },
+		playback: { ...(expiresIn === undefined ? {} : { expiresIn }), ...pluginOverrides.playback },
 		providers: pluginOverrides.providers ?? providers,
 		upload: {
-			...(signedPlayback !== undefined ? { signedPlayback } : {}),
+			...(signedPlayback === undefined ? {} : { signedPlayback }),
 			...pluginOverrides.upload,
 		},
 	}

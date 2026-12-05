@@ -25,8 +25,14 @@ export const DEV_ONLY_PROVIDER_PACKAGES = ['cloudflare', '@mux/ts'] as const
  */
 export const UNPACKED_SIZE_BUDGET = 1_300_000
 
-export type DistFile = { content: string; path: string }
-export type ForbiddenImport = { path: string; specifier: string }
+export interface DistFile {
+	content: string
+	path: string
+}
+export interface ForbiddenImport {
+	path: string
+	specifier: string
+}
 
 // `from 'x'`, `import 'x'`, `import('x')`, `require('x')`, and `import("x")` in declaration files.
 const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])([^'"\n]+)\1/g
@@ -49,7 +55,12 @@ export const findForbiddenImports = (
 			.map((specifier) => ({ path: file.path, specifier })),
 	)
 
-export type PackInfo = { entryCount?: number; name?: string; size?: number; unpackedSize: number }
+export interface PackInfo {
+	entryCount?: number
+	name?: string
+	size?: number
+	unpackedSize: number
+}
 
 /** @description Checks `npm pack --dry-run --json` output against the budget. */
 export const checkUnpackedSize = (
@@ -90,18 +101,18 @@ export const readDistFiles = (dir: string): DistFile[] => {
 	return out
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+if (process.argv[1] === import.meta.filename) {
+	const root = path.resolve(import.meta.dirname, '..')
 	const dist = path.join(root, 'dist')
 	let failed = false
 
 	const files = readDistFiles(dist)
-	if (!files.length) {
+	if (files.length === 0) {
 		console.error('dist/ is empty. Run `npm run build` first.')
 		process.exit(1)
 	}
 	const forbidden = findForbiddenImports(files)
-	if (forbidden.length) {
+	if (forbidden.length > 0) {
 		failed = true
 		console.error(
 			'dist/ references dev-only provider packages (use `import type` and keep SDK types out of public types):',

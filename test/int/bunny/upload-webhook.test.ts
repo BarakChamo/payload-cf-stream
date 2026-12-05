@@ -14,6 +14,7 @@ let ctx: Awaited<ReturnType<typeof setupBunnyPayload>>
 beforeAll(async () => {
 	ctx = await setupBunnyPayload({ providerOptions: (fake) => fake.webhookOptions(SECRET) })
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -23,19 +24,21 @@ const uploadJson = async (body: object) => {
 	return { body: (await res.json()) as Record<string, any>, res }
 }
 
-const tusUpload = (upload: Record<string, any>, file: Buffer) =>
+const tusUpload = async (upload: Record<string, any>, file: Buffer) =>
 	new Promise<void>((resolve, reject) => {
 		new tus.Upload(file, {
 			endpoint: upload.endpoint,
 			headers: upload.headers,
 			metadata: { filename: 'clip.mp4', filetype: 'video/mp4', ...upload.metadata },
 			onError: reject,
-			onSuccess: () => resolve(),
+			onSuccess: () => {
+				resolve()
+			},
 			retryDelays: [],
 		}).start()
 	})
 
-const postWebhook = (body: string, headers: Record<string, string>) =>
+const postWebhook = async (body: string, headers: Record<string, string>) =>
 	ctx.api('POST', `/${SLUG}/webhook/bunny`, { body, headers })
 
 describe('Bunny uploads', () => {
@@ -56,7 +59,7 @@ describe('Bunny uploads', () => {
 		})
 		expect(body.upload.headers.AuthorizationSignature).toMatch(/^[0-9a-f]{64}$/)
 		expect(JSON.stringify(body)).not.toContain(ctx.fake.apiKey)
-		expect(await getDoc(ctx, body.id)).toMatchObject({
+		await expect(getDoc(ctx, body.id)).resolves.toMatchObject({
 			assetId: guid,
 			provider: 'bunny',
 			status: 'waiting',
@@ -65,9 +68,8 @@ describe('Bunny uploads', () => {
 		await tusUpload(body.upload, Buffer.alloc(2048, 1))
 		expect(ctx.fake.videos.get(guid)!.storageSize).toBe(2048)
 		const doc = await waitFor(async () => {
-			const d = (
-				(await (await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })).json()) as any
-			).doc
+			const d = (await (await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })).json())
+				.doc
 			return d.status === 'ready' ? d : null
 		})
 		expect(doc).toMatchObject({
@@ -84,9 +86,8 @@ describe('Bunny uploads', () => {
 		const { body } = await uploadJson({ size: 10 })
 		ctx.fake.simulateUpload({ assetId: body.assetId })
 		ctx.fake.setStatus(body.assetId, 'processing')
-		const doc = (
-			(await (await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })).json()) as any
-		).doc
+		const doc = (await (await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })).json())
+			.doc
 		expect(doc).toMatchObject({ progress: 50, status: 'processing' })
 	})
 
@@ -113,7 +114,7 @@ describe('Bunny uploads', () => {
 		const second = await uploadJson({ id: first.body.id, size: 10 })
 		expect(second.body.assetId).not.toBe(first.body.assetId)
 		// The original keeps playing until the replacement is ready.
-		expect(await getDoc(ctx, first.body.id)).toMatchObject({
+		await expect(getDoc(ctx, first.body.id)).resolves.toMatchObject({
 			assetId: second.body.assetId,
 			replacedAssetId: first.body.assetId,
 		})
@@ -122,7 +123,7 @@ describe('Bunny uploads', () => {
 		ctx.fake.simulateUpload({ assetId: second.body.assetId })
 		ctx.fake.setStatus(second.body.assetId, 'ready')
 		await ctx.api('POST', `/${SLUG}/${first.body.id}/sync`, { as: 'editor' })
-		expect(await getDoc(ctx, first.body.id)).toMatchObject({
+		await expect(getDoc(ctx, first.body.id)).resolves.toMatchObject({
 			assetId: second.body.assetId,
 			replacedAssetId: null,
 			status: 'ready',
@@ -147,8 +148,8 @@ describe('Bunny webhooks', () => {
 		})
 		const res = await postWebhook(body, headers)
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ matched: true, ok: true })
-		expect(await getDoc(ctx, id)).toMatchObject({ readyToStream: true, status: 'ready' })
+		await expect(res.json()).resolves.toEqual({ matched: true, ok: true })
+		await expect(getDoc(ctx, id)).resolves.toMatchObject({ readyToStream: true, status: 'ready' })
 
 		const late = ctx.fake.buildWebhook(assetId, SECRET, { Status: BUNNY_WEBHOOK_STATUS.Encoding })
 		expect((await postWebhook(late.body, late.headers)).status).toBe(200)
@@ -160,14 +161,17 @@ describe('Bunny webhooks', () => {
 		const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET, { EventId: 'evt-dup-1' })
 		expect((await postWebhook(body, headers)).status).toBe(200)
 		const before = ctx.fake.requests.length
-		expect(await (await postWebhook(body, headers)).json()).toEqual({ matched: false, ok: true })
-		expect(ctx.fake.requests.length).toBe(before)
+		await expect((await postWebhook(body, headers)).json()).resolves.toEqual({
+			matched: false,
+			ok: true,
+		})
+		expect(ctx.fake.requests).toHaveLength(before)
 	})
 
 	it('rejects stale and tampered notifications', async () => {
 		const { assetId } = await pending()
 		const old = ctx.fake.buildWebhook(assetId, SECRET, {
-			Timestamp: new Date(Date.now() - 7 * 3600_000).toISOString().replace('Z', ''),
+			Timestamp: new Date(Date.now() - 7 * 3_600_000).toISOString().replace('Z', ''),
 		})
 		expect((await postWebhook(old.body, old.headers)).status).toBe(400)
 		const { body, headers } = ctx.fake.buildWebhook(assetId, SECRET)
@@ -210,7 +214,7 @@ describe('Bunny webhooks', () => {
 				BUNNY_WEBHOOK_STATUS.Encoding,
 				BUNNY_WEBHOOK_STATUS.Finished,
 			])
-			expect(await getDoc(ctx, body.id)).toMatchObject({ status: 'ready' })
+			await expect(getDoc(ctx, body.id)).resolves.toMatchObject({ status: 'ready' })
 		} finally {
 			ctx.fake.library.webhookUrl = null
 			server.close()

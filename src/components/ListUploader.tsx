@@ -10,7 +10,7 @@ import { usePluginApi } from './usePluginApi.js'
 import { useT } from './useT.js'
 import { WebhookStatusPanel } from './WebhookStatusPanel.js'
 
-export type ListUploaderProps = {
+export interface ListUploaderProps {
 	collectionSlug: string
 	defaultProvider?: string
 	providers?: ClientProviderInfo[]
@@ -42,8 +42,9 @@ export const ListUploader: React.FC<
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<null | string>(null)
 
-	const open = (id: number | string) =>
+	const open = (id: number | string) => {
 		window.location.assign(`${adminRoute}/collections/${collectionSlug}/${id}`)
+	}
 
 	const providerName =
 		(providers.length > 1 ? undefined : provider?.label) ??
@@ -62,14 +63,18 @@ export const ListUploader: React.FC<
 				<div className="pvs-actions">
 					<PvsButton
 						kind={mode === 'upload' || mode === 'bulk' ? 'secondary' : 'primary'}
-						onClick={() => setMode(mode === 'upload' ? 'closed' : 'upload')}
+						onClick={() => {
+							setMode(mode === 'upload' ? 'closed' : 'upload')
+						}}
 						testId="video-open-upload"
 					>
 						{t('payload-video-streaming:uploadVideo')}
 					</PvsButton>
 					{canImport && (
 						<PvsButton
-							onClick={() => setMode(mode === 'import' ? 'closed' : 'import')}
+							onClick={() => {
+								setMode(mode === 'import' ? 'closed' : 'import')
+							}}
 							testId="video-open-import"
 						>
 							{t('payload-video-streaming:importFromUrl')}
@@ -81,7 +86,9 @@ export const ListUploader: React.FC<
 			{mode === 'upload' && (
 				<Uploader
 					api={api}
-					onComplete={(result) => open(result.id)}
+					onComplete={(result) => {
+						open(result.id)
+					}}
 					onFiles={(files, chosen, watermark) => {
 						setBulk({ files, provider: chosen, watermark })
 						setMode('bulk')
@@ -96,7 +103,9 @@ export const ListUploader: React.FC<
 					api={api}
 					docHref={(id) => `${adminRoute}/collections/${collectionSlug}/${id}`}
 					initialFiles={bulk.files}
-					onClose={() => window.location.reload()}
+					onClose={() => {
+						window.location.reload()
+					}}
 					provider={bulk.provider}
 					watermark={bulk.watermark}
 				/>
@@ -116,16 +125,24 @@ export const ListUploader: React.FC<
 									? provider.id
 									: providers.find((p) => p.capabilities.importFromUrl)?.id,
 							)
-							.then(({ doc }) => open(doc.id))
-							.catch((err: Error) => setError(err.message))
-							.finally(() => setBusy(false))
+							.then(({ doc }) => {
+								open(doc.id)
+							})
+							.catch((error_: Error) => {
+								setError(error_.message)
+							})
+							.finally(() => {
+								setBusy(false)
+							})
 					}}
 				>
 					<input
 						aria-label={t('payload-video-streaming:importUrl')}
 						className="pvs-input"
 						data-testid="video-import-url"
-						onChange={(e) => setUrl(e.target.value)}
+						onChange={(e) => {
+							setUrl(e.target.value)
+						}}
 						placeholder="https://example.com/video.mp4"
 						required
 						style={{ flex: '3 1 18rem' }}
@@ -135,7 +152,9 @@ export const ListUploader: React.FC<
 					<input
 						aria-label={t('payload-video-streaming:importTitle')}
 						className="pvs-input"
-						onChange={(e) => setTitle(e.target.value)}
+						onChange={(e) => {
+							setTitle(e.target.value)
+						}}
 						placeholder={t('payload-video-streaming:importTitlePlaceholder')}
 						style={{ flex: '1 1 10rem' }}
 						value={title}

@@ -16,7 +16,11 @@ import { buildConfig } from 'payload'
 import { videoPlugin } from 'payload-video-streaming'
 import { cloudflareStream } from 'payload-video-streaming/cloudflare'
 
-type Member = { id: number | string; plan?: 'free' | 'pro'; role?: 'admin' | 'editor' | 'member' }
+interface Member {
+	id: number | string
+	plan?: 'free' | 'pro'
+	role?: 'admin' | 'editor' | 'member'
+}
 
 const isStaff = (user: Member | null) => user?.role === 'admin' || user?.role === 'editor'
 
@@ -60,11 +64,11 @@ export default buildConfig({
 				override: (collection) => ({
 					...collection,
 					access: {
-						create: ({ req }) => isStaff(req.user as Member | null),
+						create: ({ req }) => isStaff(req.user),
 						delete: ownVideos,
 						// Members can read video documents (to get signed playback), staff see their own.
 						read: ({ req }) =>
-							isStaff(req.user as Member | null) ? ownVideos({ req } as never) : Boolean(req.user),
+							isStaff(req.user) ? ownVideos({ req } as never) : Boolean(req.user),
 						update: ownVideos,
 					},
 				}),

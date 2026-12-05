@@ -2,8 +2,8 @@
  * @description Bring an existing Cloudflare Stream library into Payload: creates a document for every video that
  * isn't tracked yet. Safe to re-run (existing documents are skipped, nothing is deleted).
  *
- * Npx tsx examples/server-scripts/adopt-existing.ts            # all videos
- * npx tsx examples/server-scripts/adopt-existing.ts marketing  # only videos with creator=marketing.
+ * Npx tsx examples/server-scripts/adopt-existing.ts # all videos npx tsx
+ * examples/server-scripts/adopt-existing.ts marketing # only videos with creator=marketing.
  */
 import config from '@payload-config'
 import { getPayload } from 'payload'

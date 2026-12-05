@@ -101,7 +101,7 @@ export const muxRetention = (
 ): number[] | undefined => {
 	const values = (heatmap?.heatmap ?? heatmap?.value ?? []).map(num)
 	const peak = Math.max(0, ...values)
-	if (!values.length || peak === 0 || heatmap?.total_views === 0) {
+	if (values.length === 0 || peak === 0 || heatmap?.total_views === 0) {
 		return undefined
 	}
 	const scale = peak > 1 ? peak : 1
@@ -192,15 +192,15 @@ export const createMuxStats = (client: MuxClient): Required<ProviderStats> => {
 			const heatmap = assetId
 				? await client
 						.engagementHeatmap(assetId, timeframe)
-						.catch((err: unknown) => (err instanceof MuxError ? null : Promise.reject(err)))
+						.catch((error: unknown) => (error instanceof MuxError ? null : Promise.reject(error)))
 				: null
 			return muxStatsResult(query, { countries, heatmap, playingTime, uniqueViewers, views })
-		} catch (err) {
-			throw muxDataAccessError(err)
+		} catch (error) {
+			throw muxDataAccessError(error)
 		}
 	}
 	return {
-		library: (query) => fetchStats(query),
-		video: (ref, query) => fetchStats(query, ref.assetId),
+		library: async (query) => fetchStats(query),
+		video: async (ref, query) => fetchStats(query, ref.assetId),
 	}
 }

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import nodePath from 'node:path'
 
@@ -56,7 +57,7 @@ export type FakeBunnyProviderOptions = Pick<
 >
 
 /** @description Library settings, which Bunny manages per library (not per video). */
-export type FakeBunnyLibrary = {
+export interface FakeBunnyLibrary {
 	/** @description `EnableMP4Fallback`: videos finished from now on get `play_{height}p.mp4` files. */
 	mp4Fallback: boolean
 	/** @description The player's attention heatmap (`/videos/{id}/heatmap` is empty when off). */
@@ -104,11 +105,13 @@ const statusModel = (statusCode: number, message: string) => ({
 	success: statusCode < 400,
 })
 
-const readBody = (req: IncomingMessage): Promise<Buffer> =>
+const readBody = async (req: IncomingMessage): Promise<Buffer> =>
 	new Promise((resolve, reject) => {
 		const chunks: Buffer[] = []
 		req.on('data', (c: Buffer) => chunks.push(c))
-		req.on('end', () => resolve(Buffer.concat(chunks)))
+		req.on('end', () => {
+			resolve(Buffer.concat(chunks))
+		})
 		req.on('error', reject)
 	})
 
@@ -218,9 +221,9 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 
 	async start(): Promise<this> {
 		this.server = createServer((req, res) => {
-			this.route(req, res).catch((err: unknown) =>
-				json(res, 500, statusModel(500, (err as Error).message)),
-			)
+			this.route(req, res).catch((error: unknown) => {
+				json(res, 500, statusModel(500, (error as Error).message))
+			})
 		})
 		await new Promise<void>((resolve, reject) => {
 			this.server!.once('error', reject)
@@ -228,9 +231,9 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				this.server!.off('error', reject)
 				resolve()
 			})
-		}).catch((err: unknown) => {
+		}).catch((error: unknown) => {
 			this.server = null
-			throw err
+			throw error
 		})
 		const { port } = this.server.address() as AddressInfo
 		this.baseUrl = this.options.publicUrl ?? `http://127.0.0.1:${port}`
@@ -243,7 +246,11 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 		}
 		this.timers.clear()
 		if (this.server) {
-			await new Promise<void>((resolve) => this.server!.close(() => resolve()))
+			await new Promise<void>((resolve) =>
+				this.server!.close(() => {
+					resolve()
+				}),
+			)
 			this.server.closeAllConnections?.()
 			this.server = null
 		}
@@ -332,21 +339,25 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				]
 				break
 			}
-			case 'processing':
+			case 'processing': {
 				video.status = BUNNY_VIDEO_STATUS.Transcoding
 				video.encodeProgress = 50
 				break
-			case 'queued':
+			}
+			case 'queued': {
 				video.status = BUNNY_VIDEO_STATUS.Uploaded
 				video.encodeProgress = 0
 				break
-			case 'ready':
+			}
+			case 'ready': {
 				this.markReady(video)
 				break
-			case 'waiting':
+			}
+			case 'waiting': {
 				video.status = BUNNY_VIDEO_STATUS.Created
 				video.encodeProgress = 0
 				break
+			}
 		}
 	}
 
@@ -440,12 +451,14 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 		const earliest = day(null, now - 365 * DAY)
 		const to = day(params.get('dateTo'), now)
 		if (to < earliest) {
-			return json(res, 400, statusModel(400, 'Cannot request statistics older than 1 year.'))
+			json(res, 400, statusModel(400, 'Cannot request statistics older than 1 year.'))
+			return
 		}
 		const from = Math.max(earliest, day(params.get('dateFrom'), now - 30 * DAY))
 		const guid = params.get('videoGuid')
 		if (guid && !this.videos.has(guid)) {
-			return json(res, 404, { status: 404, title: 'Not Found' })
+			json(res, 404, { status: 404, title: 'Not Found' })
+			return
 		}
 		const videos = [...this.videos.values()].filter(
 			(v) => (!guid || v.guid === guid) && v.status === BUNNY_VIDEO_STATUS.Finished,
@@ -463,7 +476,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 		const views = Object.values(viewsChart).reduce((a, b) => a + b, 0)
 		const de = Math.floor(views / 3)
 		const byCountry = (n: number) => (views ? { DE: n * de, US: n * (views - de) } : {})
-		return json(res, 200, {
+		json(res, 200, {
 			countryViewCounts: byCountry(1),
 			countryWatchTime: byCountry(FAKE_BUNNY_WATCH_SECONDS),
 			engagementScore: guid && views ? 50 : -1,
@@ -543,7 +556,7 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 			body,
 			headers: bunnyWebhookHeaders(this.library.webhookSecret, body),
 			method: 'POST',
-		}).catch(() => undefined)
+		}).catch(() => {})
 	}
 
 	private publicVideo(video: FakeVideo): BunnyVideo {
@@ -628,17 +641,20 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 		if (assetControl && method === 'POST') {
 			const id = decodeURIComponent(assetControl[1]!)
 			if (!this.videos.has(id)) {
-				return json(res, 404, statusModel(404, 'Not Found'))
+				json(res, 404, statusModel(404, 'Not Found'))
+				return
 			}
 			const body = JSON.parse((await readBody(req)).toString() || '{}') as {
 				error?: { code: string; message: string }
 				status?: VideoStatus
 			}
 			if (!body.status || !(body.status in NEUTRAL_TO_BUNNY_WEBHOOK_STATUS)) {
-				return json(res, 400, statusModel(400, 'status is required'))
+				json(res, 400, statusModel(400, 'status is required'))
+				return
 			}
 			this.setStatus(id, body.status, body.error)
-			return json(res, 200, this.publicVideo(this.mustGet(id)))
+			json(res, 200, this.publicVideo(this.mustGet(id)))
+			return
 		}
 		if (url.pathname === '/__fake/library' && (method === 'POST' || method === 'GET')) {
 			if (method === 'POST') {
@@ -647,7 +663,8 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				) as Partial<FakeBunnyLibrary>
 				Object.assign(this.library, body)
 			}
-			return json(res, 200, this.library)
+			json(res, 200, this.library)
+			return
 		}
 
 		// ---- tus: POST /tusupload creates, HEAD/PATCH /tusupload/:videoId ----
@@ -806,18 +823,22 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 		// ---- Statistics (library-level path) ----
 		if (url.pathname === `/library/${this.libraryId}/statistics` && method === 'GET') {
 			if (req.headers.accesskey !== this.apiKey) {
-				return json(res, 401, statusModel(401, 'Authorization has been denied for this request.'))
+				json(res, 401, statusModel(401, 'Authorization has been denied for this request.'))
+				return
 			}
-			return this.statistics(res, url.searchParams)
+			this.statistics(res, url.searchParams)
+			return
 		}
 
 		// ---- Stream API ----
 		const prefix = `/library/${this.libraryId}/videos`
 		if (!url.pathname.startsWith(prefix)) {
-			return json(res, 404, statusModel(404, 'Not Found'))
+			json(res, 404, statusModel(404, 'Not Found'))
+			return
 		}
 		if (req.headers.accesskey !== this.apiKey) {
-			return json(res, 401, statusModel(401, 'Authorization has been denied for this request.'))
+			json(res, 401, statusModel(401, 'Authorization has been denied for this request.'))
+			return
 		}
 		const segments = url.pathname
 			.slice(prefix.length)
@@ -826,18 +847,19 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 			.map(decodeURIComponent)
 		const rawBody = await readBody(req)
 		const isJson = (req.headers['content-type'] ?? '').includes('application/json')
-		const body = (isJson && rawBody.length ? JSON.parse(rawBody.toString('utf8')) : {}) as Record<
-			string,
-			any
-		>
+		const body = (
+			isJson && rawBody.length > 0 ? JSON.parse(rawBody.toString('utf8')) : {}
+		) as Record<string, any>
 		const [first, second, third] = segments
 
 		if (!first && method === 'POST') {
 			if (typeof body.title !== 'string' || !body.title) {
-				return json(res, 400, statusModel(400, 'The Title field is required.'))
+				json(res, 400, statusModel(400, 'The Title field is required.'))
+				return
 			}
 			const video = this.newVideo(body.title, { collectionId: body.collectionId ?? null })
-			return json(res, 200, this.publicVideo(video))
+			json(res, 200, this.publicVideo(video))
+			return
 		}
 
 		if (!first && method === 'GET') {
@@ -860,17 +882,19 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				Math.max(Number(url.searchParams.get('itemsPerPage') ?? 100), 1),
 				this.options.maxItemsPerPage,
 			)
-			return json(res, 200, {
+			json(res, 200, {
 				currentPage: page,
 				items: list.slice((page - 1) * perPage, page * perPage).map((v) => this.publicVideo(v)),
 				itemsPerPage: perPage,
 				totalItems: list.length,
 			})
+			return
 		}
 
 		if (first === 'fetch' && !second && method === 'POST') {
 			if (typeof body.url !== 'string' || !/^https?:\/\//.test(body.url)) {
-				return json(res, 400, statusModel(400, 'Invalid URL'))
+				json(res, 400, statusModel(400, 'Invalid URL'))
+				return
 			}
 			const fallback =
 				decodeURIComponent(new URL(body.url).pathname.split('/').pop() || '') || 'Fetched Video'
@@ -881,17 +905,20 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				},
 			)
 			this.schedule(() => this.videos.has(video.guid) && this.onUploaded(video), 10)
-			return json(res, 200, statusModel(200, 'OK'))
+			json(res, 200, statusModel(200, 'OK'))
+			return
 		}
 
 		const video = first ? this.videos.get(first) : undefined
 		if (!video) {
-			return json(res, 404, statusModel(404, 'Video not found'))
+			json(res, 404, statusModel(404, 'Video not found'))
+			return
 		}
 
 		if (!second) {
 			if (method === 'GET') {
-				return json(res, 200, this.publicVideo(video))
+				json(res, 200, this.publicVideo(video))
+				return
 			}
 			if (method === 'POST') {
 				if (typeof body.title === 'string' && body.title) {
@@ -903,38 +930,43 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				if (typeof body.collectionId === 'string') {
 					video.collectionId = body.collectionId || null
 				}
-				return json(res, 200, statusModel(200, 'OK'))
+				json(res, 200, statusModel(200, 'OK'))
+				return
 			}
 			if (method === 'PUT') {
 				// Unverified on Bunny whether a second PUT replaces the file; the fake only accepts the first.
-				if (video.status !== BUNNY_VIDEO_STATUS.Created || !rawBody.length) {
-					return json(res, 400, statusModel(400, 'The video has already been uploaded'))
+				if (video.status !== BUNNY_VIDEO_STATUS.Created || rawBody.length === 0) {
+					json(res, 400, statusModel(400, 'The video has already been uploaded'))
+					return
 				}
 				video.storageSize = rawBody.length
 				this.onUploaded(video)
-				return json(res, 200, statusModel(200, 'OK'))
+				json(res, 200, statusModel(200, 'OK'))
+				return
 			}
 			if (method === 'DELETE') {
 				this.videos.delete(video.guid)
 				void this.sendWebhook(video, BUNNY_WEBHOOK_STATUS.VideoDeleted)
-				return json(res, 200, statusModel(200, 'OK'))
+				json(res, 200, statusModel(200, 'OK'))
+				return
 			}
 		}
 
 		if (second === 'heatmap' && !third && method === 'GET') {
 			// Ten segments, fading from 100 at the start; nothing for unfinished videos or with heatmaps off.
 			const on = this.library.heatmap && video.status === BUNNY_VIDEO_STATUS.Finished
-			return json(res, 200, {
+			json(res, 200, {
 				heatmap: on
 					? Object.fromEntries(Array.from({ length: 10 }, (_, i) => [String(i), 100 - i * 10]))
 					: {},
 			})
+			return
 		}
 
 		if (second === 'thumbnail' && method === 'POST') {
 			const thumb = url.searchParams.get('thumbnailUrl')
 			// Like Bunny: the chosen image is copied to a new, uniquely named file (so CDN caches never serve
-			// a stale thumbnail), and the video points at it.
+			// A stale thumbnail), and the video points at it.
 			const copy = () => `thumbnail_${randomBytes(4).toString('hex')}.jpg`
 			if (thumb && /^thumbnail_\d\.jpg$/.test(thumb)) {
 				video.thumbnailFileName = copy()
@@ -946,36 +978,43 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				try {
 					host = new URL(thumb).hostname
 				} catch {
-					return json(res, 400, statusModel(400, 'Invalid thumbnail URL'))
+					json(res, 400, statusModel(400, 'Invalid thumbnail URL'))
+					return
 				}
 				if (/^(localhost|127\.|10\.|192\.168\.|\[::1\])|\.local$/.test(host)) {
-					return json(res, 400, statusModel(400, 'Failed to download the thumbnail image'))
+					json(res, 400, statusModel(400, 'Failed to download the thumbnail image'))
+					return
 				}
 				video.customThumbnailUrl = thumb
 				video.thumbnailFileName = copy()
 				video.thumbnailSource = thumb
 			}
-			return json(res, 200, statusModel(200, 'OK'))
+			json(res, 200, statusModel(200, 'OK'))
+			return
 		}
 
 		if (second === 'captions' && third) {
 			if (method === 'POST') {
 				const content = Buffer.from(String(body.captionsFile ?? ''), 'base64').toString('utf8')
 				if (!/^(\uFEFF)?WEBVTT/.test(content) && !/^\d+\r?\n\d\d:/.test(content)) {
-					return json(res, 400, statusModel(400, 'Invalid captions file'))
+					json(res, 400, statusModel(400, 'Invalid captions file'))
+					return
 				}
 				const caption: BunnyCaption = { label: body.label ?? third, srclang: third, version: 1 }
 				video.captions = [...(video.captions ?? []).filter((c) => c.srclang !== third), caption]
 				video.captionFiles.set(third, content)
-				return json(res, 200, statusModel(200, 'OK'))
+				json(res, 200, statusModel(200, 'OK'))
+				return
 			}
 			if (method === 'DELETE') {
 				if (!(video.captions ?? []).some((c) => c.srclang === third)) {
-					return json(res, 404, statusModel(404, 'Caption not found'))
+					json(res, 404, statusModel(404, 'Caption not found'))
+					return
 				}
 				video.captions = (video.captions ?? []).filter((c) => c.srclang !== third)
 				video.captionFiles.delete(third)
-				return json(res, 200, statusModel(200, 'OK'))
+				json(res, 200, statusModel(200, 'OK'))
+				return
 			}
 		}
 
@@ -984,13 +1023,14 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				? (body.targetLanguages as string[])
 				: []
 			if (video.status !== BUNNY_VIDEO_STATUS.Finished) {
-				return json(res, 400, statusModel(400, 'The video is not ready'))
+				json(res, 400, statusModel(400, 'The video is not ready'))
+				return
 			}
 			this.schedule(() => {
 				if (!this.videos.has(video.guid)) {
 					return
 				}
-				for (const language of languages.length ? languages : ['en']) {
+				for (const language of languages.length > 0 ? languages : ['en']) {
 					const srclang = `${language}-auto`
 					video.captions = [
 						...(video.captions ?? []).filter((c) => c.srclang !== srclang),
@@ -1000,13 +1040,15 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 				}
 				void this.sendWebhook(video, BUNNY_WEBHOOK_STATUS.CaptionsGenerated)
 			}, this.options.processingDelayMs)
-			return json(res, 200, statusModel(200, 'OK'))
+			json(res, 200, statusModel(200, 'OK'))
+			return
 		}
 
-		return json(res, 404, statusModel(404, 'Not Found'))
+		json(res, 404, statusModel(404, 'Not Found'))
 	}
 }
 
 /** @description Starts a fake Bunny Stream server. Remember to `await fake.stop()`. */
-export const startFakeBunnyStream = (options?: FakeBunnyStreamOptions): Promise<FakeBunnyStream> =>
-	new FakeBunnyStream(options).start()
+export const startFakeBunnyStream = async (
+	options?: FakeBunnyStreamOptions,
+): Promise<FakeBunnyStream> => new FakeBunnyStream(options).start()

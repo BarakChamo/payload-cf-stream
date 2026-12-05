@@ -4,13 +4,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import {
-	CAPABILITIES,
-	createVideoDoc,
-	setupTestPayload,
-	SLUG,
-	type TestContext,
-} from '../helpers/payload.js'
+import { CAPABILITIES, createVideoDoc, setupTestPayload, SLUG } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const role =
 	(...roles: string[]) =>
@@ -45,6 +40,7 @@ beforeAll(async () => {
 		},
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })

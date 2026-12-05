@@ -1,12 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { WatermarkSpec } from '../../../src/core/provider.js'
-import { StreamClient } from '../../../src/providers/cloudflare/client.js'
+import type { StreamClient } from '../../../src/providers/cloudflare/client.js'
 import { watermarkSettings } from '../../../src/providers/cloudflare/mapping.js'
-import {
-	cloudflareStream,
-	type CloudflareStreamProvider,
-} from '../../../src/providers/cloudflare/provider.js'
+import { cloudflareStream } from '../../../src/providers/cloudflare/provider.js'
+import type { CloudflareStreamProvider } from '../../../src/providers/cloudflare/provider.js'
 import { decodeTusMetadata } from '../../../src/providers/cloudflare/tus.js'
 import { FakeCloudflareStream } from '../../../src/testing/cloudflare.js'
 
@@ -45,6 +43,7 @@ describe('Cloudflare watermark profiles against the fake', () => {
 	beforeAll(async () => {
 		fake = await new FakeCloudflareStream({ autoProcess: false }).start()
 	})
+
 	afterAll(async () => {
 		await fake.stop()
 	})
@@ -67,15 +66,15 @@ describe('Cloudflare watermark profiles against the fake', () => {
 			position: 'lowerLeft',
 			scale: 0.2,
 		})
-		expect(await client.createWatermark(SPEC.imageUrl)).toMatchObject({
+		await expect(client.createWatermark(SPEC.imageUrl)).resolves.toMatchObject({
 			opacity: 1,
 			padding: 0.05,
 			position: 'upperRight',
 			scale: 0.15,
 		})
-		expect(await client.getWatermark(created.uid)).toMatchObject({ uid: created.uid })
-		expect(await client.deleteWatermark(created.uid)).toBe(true)
-		expect(await client.deleteWatermark(created.uid)).toBe(false)
+		await expect(client.getWatermark(created.uid)).resolves.toMatchObject({ uid: created.uid })
+		await expect(client.deleteWatermark(created.uid)).resolves.toBe(true)
+		await expect(client.deleteWatermark(created.uid)).resolves.toBe(false)
 	})
 
 	it('refuses what Cloudflare refuses: non-PNG images and out-of-range settings', async () => {

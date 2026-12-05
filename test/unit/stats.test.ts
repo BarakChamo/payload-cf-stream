@@ -51,8 +51,8 @@ describe('resolveStatsQuery', () => {
 		)
 		try {
 			resolveStatsQuery({ from: 'nope' }, CAP, NOW)
-		} catch (err) {
-			expect((err as { status: number }).status).toBe(400)
+		} catch (error) {
+			expect((error as { status: number }).status).toBe(400)
 		}
 	})
 })

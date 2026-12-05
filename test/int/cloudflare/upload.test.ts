@@ -22,6 +22,7 @@ beforeAll(async () => {
 		},
 	})
 })
+
 afterAll(async () => {
 	await ctx?.cleanup()
 })
@@ -73,7 +74,7 @@ describe('Cloudflare direct uploads', () => {
 	it('sets custom meta on tus uploads right after creating them', async () => {
 		const before = ctx.fake.requests.length
 		const result = await getVideo(ctx.payload).createUpload({
-			data: { meta: { campaign: 'spring', 'x-ref': 42 } } as never,
+			data: { meta: { campaign: 'spring', 'x-ref': 42 } },
 			filename: 'meta.mov',
 			req: await createLocalRequest(ctx.payload),
 			size: 6 * 1024 * 1024,
@@ -110,7 +111,7 @@ describe('Cloudflare direct uploads', () => {
 		try {
 			const before = ctx.fake.requests.length
 			const doc = await getVideo(ctx.payload).uploadFile({
-				data: { meta: { campaign: 'spring' }, title: 'Server clip' } as never,
+				data: { meta: { campaign: 'spring' }, title: 'Server clip' },
 				file: new Uint8Array([1, 2, 3, 4]),
 				filename: 'server.mp4',
 				req: await createLocalRequest(ctx.payload),
@@ -173,7 +174,9 @@ describe('Cloudflare direct uploads', () => {
 			const upload = new tus.Upload(data, {
 				chunkSize: body.upload.chunkSize,
 				onError: reject,
-				onSuccess: () => resolve(),
+				onSuccess: () => {
+					resolve()
+				},
 				retryDelays: [],
 				uploadSize: size,
 				uploadUrl: body.upload.uploadUrl,
@@ -186,7 +189,7 @@ describe('Cloudflare direct uploads', () => {
 		expect(patches).toHaveLength(2)
 		await waitFor(() => ctx.fake.videos.get(body.assetId)?.readyToStream)
 		const res = await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'admin' })
-		expect(((await res.json()) as any).doc).toMatchObject({ readyToStream: true, size })
+		expect((await res.json()).doc).toMatchObject({ readyToStream: true, size })
 	})
 
 	it('surfaces Cloudflare errors as 502 with details', async () => {
@@ -196,7 +199,7 @@ describe('Cloudflare direct uploads', () => {
 			const { body, res } = await uploadJson({ size: 10 })
 			expect(res.status).toBe(502)
 			expect(body.provider).toBe('cloudflare')
-			expect(body.providerErrors).toEqual([{ code: 10002, message: 'Authorization Failure' }])
+			expect(body.providerErrors).toEqual([{ code: 10_002, message: 'Authorization Failure' }])
 		} finally {
 			;(ctx.fake as unknown as { apiToken: string }).apiToken = original
 		}

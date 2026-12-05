@@ -74,15 +74,18 @@ export const BUNNY_ISSUE_CODES = [
 	'LiveDisconnectTimeout',
 ] as const
 
-export type BunnyCaption = {
+export interface BunnyCaption {
 	label?: null | string
 	srclang?: null | string
 	version?: number
 }
 
-export type BunnyMetaTag = { property?: null | string; value?: null | string }
+export interface BunnyMetaTag {
+	property?: null | string
+	value?: null | string
+}
 
-export type BunnyTranscodingMessage = {
+export interface BunnyTranscodingMessage {
 	/** @description Number from `BUNNY_ISSUE_CODES`. */
 	issueCode?: number
 	/** @description 0 Undefined, 1 Information, 2 Warning, 3 Error. */
@@ -96,7 +99,7 @@ export type BunnyTranscodingMessage = {
  * @description A video as returned by `GET /library/{libraryId}/videos/{videoId}` (`VideoModel`,
  * abridged).
  */
-export type BunnyVideo = {
+export interface BunnyVideo {
 	/** @description Comma-separated resolutions that finished encoding, e.g. `360p,720p`. */
 	availableResolutions?: null | string
 	averageWatchTime?: number
@@ -134,7 +137,7 @@ export type BunnyVideo = {
 }
 
 /** @description `PaginationListOfVideoModel`. */
-export type BunnyVideoList = {
+export interface BunnyVideoList {
 	currentPage?: number
 	items?: BunnyVideo[] | null
 	itemsPerPage?: number
@@ -142,32 +145,32 @@ export type BunnyVideoList = {
 }
 
 /** @description `StatusModel`, the body of most write responses and of errors. */
-export type BunnyStatusModel = {
+export interface BunnyStatusModel {
 	message?: null | string
 	statusCode?: number
 	success?: boolean
 }
 
-export type BunnyCreateVideoRequest = {
+export interface BunnyCreateVideoRequest {
 	collectionId?: null | string
 	/** @description Poster position in milliseconds. */
 	thumbnailTime?: null | number
 	title: string
 }
 
-export type BunnyUpdateVideoRequest = {
+export interface BunnyUpdateVideoRequest {
 	collectionId?: null | string
 	metaTags?: BunnyMetaTag[] | null
 	title?: null | string
 }
 
-export type BunnyFetchVideoRequest = {
+export interface BunnyFetchVideoRequest {
 	headers?: null | Record<string, string>
 	title?: null | string
 	url: string
 }
 
-export type BunnyAddCaptionRequest = {
+export interface BunnyAddCaptionRequest {
 	/** @description Base64-encoded caption file. */
 	captionsFile?: null | string
 	label?: null | string
@@ -175,7 +178,7 @@ export type BunnyAddCaptionRequest = {
 	srclang?: null | string
 }
 
-export type BunnyTranscribeRequest = {
+export interface BunnyTranscribeRequest {
 	generateChapters?: boolean | null
 	generateDescription?: boolean | null
 	generateMoments?: boolean | null
@@ -187,7 +190,7 @@ export type BunnyTranscribeRequest = {
 }
 
 /** @description `VideoStatisticsModel`: charts keyed by UTC bucket start (`2026-11-01T00:00:00Z`). */
-export type BunnyStatistics = {
+export interface BunnyStatistics {
 	countryViewCounts?: null | Record<string, number>
 	countryWatchTime?: null | Record<string, number>
 	/** @description 0–100; `-1` when there isn't enough data. Per video only. */
@@ -200,10 +203,12 @@ export type BunnyStatistics = {
  * @description `VideoHeatmapModel`: segment index → intensity (0–100, the most-watched segment is
  * 100).
  */
-export type BunnyHeatmap = { heatmap?: null | Record<string, number> }
+export interface BunnyHeatmap {
+	heatmap?: null | Record<string, number>
+}
 
 /** @description The JSON body of a Bunny Stream webhook. */
-export type BunnyWebhookPayload = {
+export interface BunnyWebhookPayload {
 	EventId?: string
 	IsLiveStreamWebhook?: boolean
 	Reason?: null | string

@@ -5,7 +5,7 @@
  * @see https://developers.cloudflare.com/stream/viewing-videos/
  */
 
-export type ThumbnailOptions = {
+export interface ThumbnailOptions {
 	fit?: 'clip' | 'crop' | 'fill' | 'scale'
 	height?: number
 	/** @description E.g. "5s", "1m" – or a number of seconds. */
@@ -18,7 +18,7 @@ export type AnimatedThumbnailOptions = {
 	fps?: number
 } & ThumbnailOptions
 
-export type IframeOptions = {
+export interface IframeOptions {
 	autoplay?: boolean
 	controls?: boolean
 	defaultTextTrack?: string
@@ -31,7 +31,7 @@ export type IframeOptions = {
 	startTime?: number | string
 }
 
-export type PlaybackUrls = {
+export interface PlaybackUrls {
 	dash: string
 	hls: string
 	iframe: string

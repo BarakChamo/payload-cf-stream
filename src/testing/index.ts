@@ -11,7 +11,7 @@ import { FakeCloudflareStream } from './cloudflare.js'
 import { FakeMux } from './mux.js'
 import type { FakeProviderServer, FakeServerOptions } from './types.js'
 
-export type FakeProviderEntry = {
+export interface FakeProviderEntry {
 	/** @description Creates (but doesn't start) a fake server. */
 	create(options?: FakeServerOptions): FakeProviderServer<object>
 	/**
@@ -44,7 +44,7 @@ export const FAKE_PROVIDERS = {
 	mux: {
 		create: (options?: FakeServerOptions) => new FakeMux(options),
 		// Mux has no API that mints playback tokens: signed playback needs a signing key.
-		devOptions: (url: string) => FakeMux.signingOptionsForUrl(url),
+		devOptions: async (url: string) => FakeMux.signingOptionsForUrl(url),
 		optionsForUrl: (url: string) => FakeMux.optionsForUrl(url),
 		provider: (options: object, overrides: object = {}) =>
 			muxVideo({ ...(options as Parameters<typeof muxVideo>[0]), ...overrides }),
@@ -59,7 +59,7 @@ export const isFakeProviderId = (value: unknown): value is FakeProviderId =>
 	typeof value === 'string' && Object.hasOwn(FAKE_PROVIDERS, value)
 
 /** @description Starts the fake for a provider. Remember to `await fake.stop()`. */
-export const startFake = (
+export const startFake = async (
 	provider: FakeProviderId,
 	options?: FakeServerOptions,
 ): Promise<FakeProviderServer<object>> => FAKE_PROVIDERS[provider].create(options).start()

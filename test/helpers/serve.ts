@@ -2,14 +2,20 @@
  * @description Serves a test Payload instance's REST API over plain Node HTTP, so real providers can reach it
  * through a public tunnel. Records every webhook delivery the plugin answers.
  */
-import { createServer, type Server } from 'node:http'
+import { createServer } from 'node:http'
+import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import { handleEndpoints, type SanitizedConfig } from 'payload'
+import { handleEndpoints } from 'payload'
+import type { SanitizedConfig } from 'payload'
 
-export type Delivery = { body: string; path: string; status: number }
+export interface Delivery {
+	body: string
+	path: string
+	status: number
+}
 
-export type ServedPayload = {
+export interface ServedPayload {
 	close(): Promise<void>
 	/** @description Webhook deliveries (`/webhook/<provider>`) in arrival order. */
 	deliveries: Delivery[]
@@ -55,7 +61,12 @@ export const servePayload = async (config: SanitizedConfig, port = 0): Promise<S
 		server.listen(port, '127.0.0.1', resolve)
 	})
 	return {
-		close: () => new Promise<void>((r) => server.close(() => r())),
+		close: async () =>
+			new Promise<void>((r) =>
+				server.close(() => {
+					r()
+				}),
+			),
 		deliveries,
 		port: (server.address() as AddressInfo).port,
 	}

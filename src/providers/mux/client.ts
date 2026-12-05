@@ -26,7 +26,7 @@ export const DEFAULT_MUX_API_BASE_URL = 'https://api.mux.com'
 /** @description Mux's resumable uploads take chunks in multiples of 256 KiB (all but the last). */
 export const MUX_CHUNK_MULTIPLE = 256 * 1024
 
-export type MuxClientOptions = {
+export interface MuxClientOptions {
 	/** @description Override the API base URL (tests, proxies). Default `https://api.mux.com`. */
 	apiBaseUrl?: string
 	/** @description Custom fetch implementation. Defaults to global fetch. */
@@ -67,18 +67,18 @@ export class MuxError extends ProviderError {
 	}
 }
 
-type RequestOptions = {
+interface RequestOptions {
 	json?: unknown
 	method?: string
-	/** @description Arrays repeat the parameter (`timeframe[]=…&timeframe[]=…`). */
-	query?: Record<string, (number | string)[] | number | string | undefined>
+	/** @description String, number and array fields; arrays repeat the parameter (`timeframe[]=…&timeframe[]=…`). */
+	query?: object
 }
 
 /**
  * @description Query of a Mux Data request. `timeframe` is a pair of epoch seconds, both ends
  * inclusive.
  */
-export type MuxDataQuery = {
+export interface MuxDataQuery {
 	filters?: string[]
 	group_by?: string
 	limit?: number
@@ -87,7 +87,7 @@ export type MuxDataQuery = {
 	timeframe: [number, number]
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = async (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const enc = encodeURIComponent
 
@@ -122,7 +122,7 @@ export class MuxClient {
 		}
 		this.authorization = `Basic ${Buffer.from(`${options.tokenId}:${options.tokenSecret}`).toString('base64')}`
 		this.apiBaseUrl = (options.apiBaseUrl || DEFAULT_MUX_API_BASE_URL).replace(/\/+$/, '')
-		this.fetchImpl = options.fetch ?? ((...args) => globalThis.fetch(...args))
+		this.fetchImpl = options.fetch ?? (async (...args) => globalThis.fetch(...args))
 		this.maxRetries = options.maxRetries ?? 3
 		this.retryBaseDelayMs = options.retryBaseDelayMs ?? 500
 	}
@@ -136,7 +136,7 @@ export class MuxClient {
 	 * empty bodies (204).
 	 */
 	async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-		return (await this.requestRaw<{ data: T }>(path, options))?.data as T
+		return (await this.requestRaw<{ data: T }>(path, options))?.data
 	}
 
 	/**
@@ -147,10 +147,10 @@ export class MuxClient {
 		const url = new URL(`${this.apiBaseUrl}${path}`)
 		for (const [key, value] of Object.entries(options.query ?? {})) {
 			if (Array.isArray(value)) {
-				for (const item of value) {
+				for (const item of value as unknown[]) {
 					url.searchParams.append(key, String(item))
 				}
-			} else if (value !== undefined) {
+			} else if (typeof value === 'string' || typeof value === 'number') {
 				url.searchParams.set(key, String(value))
 			}
 		}
@@ -171,14 +171,14 @@ export class MuxClient {
 			let response: Response
 			try {
 				response = await this.fetchImpl(url, { body, headers, method })
-			} catch (err) {
+			} catch (error) {
 				if (idempotent && attempt < this.maxRetries) {
 					attempt++
 					await sleep(this.backoff(attempt))
 					continue
 				}
 				throw new MuxError(
-					`Could not reach the Mux API (${method} ${url.pathname}): ${networkDetail(err)}`,
+					`Could not reach the Mux API (${method} ${url.pathname}): ${networkDetail(error)}`,
 					0,
 				)
 			}
@@ -188,7 +188,7 @@ export class MuxClient {
 				(response.status >= 500 && (idempotent || response.status === 503))
 			if (retryable && attempt < this.maxRetries) {
 				attempt++
-				await response.body?.cancel().catch(() => undefined)
+				await response.body?.cancel().catch(() => {})
 				await sleep(this.backoff(attempt, response))
 				continue
 			}
@@ -198,7 +198,7 @@ export class MuxClient {
 				try {
 					error = (JSON.parse(text) as { error?: typeof error }).error ?? {}
 				} catch {
-					// non-JSON error body
+					// Non-JSON error body
 				}
 				const detail = error.messages?.length ? error.messages.join('; ') : text.slice(0, 200)
 				throw new MuxError(
@@ -218,15 +218,15 @@ export class MuxClient {
 	// Direct uploads
 	// ---------------------------------------------------------------------------
 
-	createUpload(body: MuxCreateUploadRequest): Promise<MuxUpload> {
+	async createUpload(body: MuxCreateUploadRequest): Promise<MuxUpload> {
 		return this.request<MuxUpload>('/video/v1/uploads', { json: body, method: 'POST' })
 	}
 
-	getUpload(uploadId: string): Promise<MuxUpload> {
+	async getUpload(uploadId: string): Promise<MuxUpload> {
 		return this.request<MuxUpload>(`/video/v1/uploads/${enc(uploadId)}`)
 	}
 
-	cancelUpload(uploadId: string): Promise<MuxUpload> {
+	async cancelUpload(uploadId: string): Promise<MuxUpload> {
 		return this.request<MuxUpload>(`/video/v1/uploads/${enc(uploadId)}/cancel`, { method: 'PUT' })
 	}
 
@@ -277,18 +277,18 @@ export class MuxClient {
 					headers: contentRange ? { 'Content-Range': contentRange } : {},
 					method: 'PUT',
 				})
-			} catch (err) {
+			} catch (error) {
 				if (attempt < this.maxRetries) {
 					attempt++
 					await sleep(this.backoff(attempt))
 					continue
 				}
 				throw new MuxError(
-					`Mux upload failed: could not send ${what} after ${attempt + 1} attempts (${networkDetail(err)})`,
+					`Mux upload failed: could not send ${what} after ${attempt + 1} attempts (${networkDetail(error)})`,
 					0,
 				)
 			}
-			await res.body?.cancel().catch(() => undefined)
+			await res.body?.cancel().catch(() => {})
 			if (res.ok || res.status === 308) {
 				return res
 			}
@@ -321,19 +321,19 @@ export class MuxClient {
 	// Assets
 	// ---------------------------------------------------------------------------
 
-	createAsset(body: MuxCreateAssetRequest): Promise<MuxAsset> {
+	async createAsset(body: MuxCreateAssetRequest): Promise<MuxAsset> {
 		return this.request<MuxAsset>('/video/v1/assets', { json: body, method: 'POST' })
 	}
 
-	getAsset(assetId: string): Promise<MuxAsset> {
+	async getAsset(assetId: string): Promise<MuxAsset> {
 		return this.request<MuxAsset>(`/video/v1/assets/${enc(assetId)}`)
 	}
 
-	listAssets(query: MuxListAssetsQuery = {}): Promise<MuxListAssetsResponse> {
+	async listAssets(query: MuxListAssetsQuery = {}): Promise<MuxListAssetsResponse> {
 		return this.requestRaw<MuxListAssetsResponse>('/video/v1/assets', { query })
 	}
 
-	updateAsset(assetId: string, body: MuxUpdateAssetRequest): Promise<MuxAsset> {
+	async updateAsset(assetId: string, body: MuxUpdateAssetRequest): Promise<MuxAsset> {
 		return this.request<MuxAsset>(`/video/v1/assets/${enc(assetId)}`, {
 			json: body,
 			method: 'PATCH',
@@ -353,11 +353,11 @@ export class MuxClient {
 		try {
 			await this.request(`/video/v1/assets/${enc(assetId)}`, { method: 'DELETE' })
 			return true
-		} catch (err) {
-			if (err instanceof MuxError && err.isNotFound) {
+		} catch (error) {
+			if (error instanceof MuxError && error.isNotFound) {
 				return false
 			}
-			throw err
+			throw error
 		}
 	}
 
@@ -365,7 +365,7 @@ export class MuxClient {
 	// Playback ids
 	// ---------------------------------------------------------------------------
 
-	createPlaybackId(assetId: string, policy: MuxPlaybackPolicy): Promise<MuxPlaybackId> {
+	async createPlaybackId(assetId: string, policy: MuxPlaybackPolicy): Promise<MuxPlaybackId> {
 		return this.request<MuxPlaybackId>(`/video/v1/assets/${enc(assetId)}/playback-ids`, {
 			json: { policy },
 			method: 'POST',
@@ -382,7 +382,7 @@ export class MuxClient {
 	// Tracks (captions and alternate audio)
 	// ---------------------------------------------------------------------------
 
-	createTrack(assetId: string, body: MuxCreateTrackRequest): Promise<MuxTrack> {
+	async createTrack(assetId: string, body: MuxCreateTrackRequest): Promise<MuxTrack> {
 		return this.request<MuxTrack>(`/video/v1/assets/${enc(assetId)}/tracks`, {
 			json: body,
 			method: 'POST',
@@ -390,7 +390,11 @@ export class MuxClient {
 	}
 
 	/** @description Renames a track (`name` must stay unique among the asset's tracks of its type). */
-	updateTrack(assetId: string, trackId: string, body: MuxUpdateTrackRequest): Promise<MuxTrack> {
+	async updateTrack(
+		assetId: string,
+		trackId: string,
+		body: MuxUpdateTrackRequest,
+	): Promise<MuxTrack> {
 		return this.request<MuxTrack>(`/video/v1/assets/${enc(assetId)}/tracks/${enc(trackId)}`, {
 			json: body,
 			method: 'PATCH',
@@ -404,7 +408,7 @@ export class MuxClient {
 	}
 
 	/** @description Starts automatic captions from an audio track. Resolves the new text tracks. */
-	generateSubtitles(
+	async generateSubtitles(
 		assetId: string,
 		audioTrackId: string,
 		subtitles: { language_code: string; name?: string }[],
@@ -422,7 +426,7 @@ export class MuxClient {
 	// Static renditions (downloads)
 	// ---------------------------------------------------------------------------
 
-	createStaticRendition(
+	async createStaticRendition(
 		assetId: string,
 		resolution: MuxStaticRenditionResolution,
 	): Promise<MuxStaticRendition> {
@@ -442,11 +446,11 @@ export class MuxClient {
 	// Signing keys (need an access token with System write permission)
 	// ---------------------------------------------------------------------------
 
-	createSigningKey(): Promise<MuxSigningKey> {
+	async createSigningKey(): Promise<MuxSigningKey> {
 		return this.request<MuxSigningKey>('/system/v1/signing-keys', { method: 'POST' })
 	}
 
-	listSigningKeys(): Promise<MuxSigningKey[]> {
+	async listSigningKeys(): Promise<MuxSigningKey[]> {
 		return this.request<MuxSigningKey[]>('/system/v1/signing-keys')
 	}
 
@@ -465,7 +469,7 @@ export class MuxClient {
 	dataMetric(metric: string, view: 'overall', query: MuxDataQuery): Promise<MuxMetricOverall>
 	dataMetric(metric: string, view: 'timeseries', query: MuxDataQuery): Promise<MuxMetricTimeseries>
 	dataMetric(metric: string, view: 'breakdown', query: MuxDataQuery): Promise<MuxMetricBreakdown>
-	dataMetric(
+	async dataMetric(
 		metric: string,
 		view: 'breakdown' | 'overall' | 'timeseries',
 		{ filters, timeframe, ...query }: MuxDataQuery,
@@ -476,7 +480,10 @@ export class MuxClient {
 	}
 
 	/** @description An asset's engagement heatmap (beta). */
-	engagementHeatmap(assetId: string, timeframe: [number, number]): Promise<MuxEngagementHeatmap> {
+	async engagementHeatmap(
+		assetId: string,
+		timeframe: [number, number],
+	): Promise<MuxEngagementHeatmap> {
 		return this.requestRaw(`/data/v1/engagement/assets/${enc(assetId)}/heatmap`, {
 			query: { 'timeframe[]': timeframe },
 		})

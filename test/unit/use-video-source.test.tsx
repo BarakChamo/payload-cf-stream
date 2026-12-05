@@ -41,11 +41,18 @@ const renderHook = async (video: unknown, fetchImpl?: typeof fetch) => {
 		return null
 	}
 	const root = createRoot(document.createElement('div'))
-	await act(async () => root.render(<Probe />))
+	await act(async () => {
+		root.render(<Probe />)
+	})
 	await act(async () => {
 		await new Promise((r) => setTimeout(r, 0))
 	})
-	return { result, unmount: () => act(() => root.unmount()) }
+	return {
+		result,
+		unmount: () => {
+			act(() => root.unmount())
+		},
+	}
 }
 
 afterEach(() => {
@@ -133,7 +140,7 @@ describe('useVideoSource', () => {
 	})
 
 	it('fetches a fresh token when the server-signed one is about to expire', async () => {
-		const soon = new Date(Date.now() + 30_000).toISOString() // inside the 60s refresh margin
+		const soon = new Date(Date.now() + 30_000).toISOString() // Inside the 60s refresh margin
 		const fresh = playback('fresh', {
 			expiresAt: new Date(Date.now() + 7_200_000).toISOString(),
 			signed: true,
@@ -159,7 +166,7 @@ describe('ClientVideo', () => {
 		const fetchImpl = vi.fn<typeof fetch>(async () =>
 			json({ id: 8, playback: playback(), title: 'Client' }),
 		)
-		await act(async () =>
+		await act(async () => {
 			root.render(
 				<ClientVideo
 					apiBase="/api"
@@ -167,14 +174,16 @@ describe('ClientVideo', () => {
 					player={({ source }) => <video data-testid="custom" src={source.hls} />}
 					video={8}
 				/>,
-			),
-		)
+			)
+		})
 		await act(async () => {
 			await new Promise((r) => setTimeout(r, 0))
 		})
 		expect(container.querySelector('[data-testid="custom"]')?.getAttribute('src')).toBe(
 			`${base}/uid1/manifest/video.m3u8`,
 		)
-		await act(() => root.unmount())
+		await act(() => {
+			root.unmount()
+		})
 	})
 })

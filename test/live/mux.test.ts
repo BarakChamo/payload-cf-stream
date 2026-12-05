@@ -15,7 +15,8 @@ import { ChunkedUpload } from '../../src/components/chunkedUpload.js'
 import { getVideo } from '../../src/index.js'
 import { MuxClient } from '../../src/providers/mux/client.js'
 import type { MuxVideoOptions } from '../../src/providers/mux/options.js'
-import { muxVideo, type MuxVideoProvider } from '../../src/providers/mux/provider.js'
+import { muxVideo } from '../../src/providers/mux/provider.js'
+import type { MuxVideoProvider } from '../../src/providers/mux/provider.js'
 import type { MuxAsset } from '../../src/providers/mux/types.js'
 import { setupMuxPayload, SLUG } from '../helpers/payload.js'
 
@@ -42,7 +43,7 @@ const SMALL = readFileSync(path.join(fixtures, 'sample-2s.mp4'))
  */
 const PUBLIC_VTT = process.env.VIDEO_LIVE_VTT_URL
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = async (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** @description Mux's CDN may need a moment after a playback id or rendition changes. */
 const pollStatus = async (
@@ -110,13 +111,13 @@ describe.skipIf(!enabled)('live Mux', () => {
 
 	afterAll(async () => {
 		for (const id of uploads) {
-			await client.cancelUpload(id).catch(() => undefined)
+			await client.cancelUpload(id).catch(() => {})
 		}
 		for (const id of assets) {
-			await client.deleteAsset(id).catch(() => undefined)
+			await client.deleteAsset(id).catch(() => {})
 		}
 		if (createdKeyId) {
-			await client.deleteSigningKey(createdKeyId).catch(() => undefined)
+			await client.deleteSigningKey(createdKeyId).catch(() => {})
 		}
 	})
 
@@ -158,8 +159,8 @@ describe.skipIf(!enabled)('live Mux', () => {
 			{ assetId: readyAssetId, playbackId: neutral.playbackId, signedPlayback: false },
 			{ allowNetwork: false, expiresIn: 600, sign: true },
 		)
-		expect(await pollStatus(open.urls!.hls, [200])).toBe(200)
-		expect(await pollStatus(open.urls!.thumbnail, [200])).toBe(200)
+		await expect(pollStatus(open.urls!.hls, [200])).resolves.toBe(200)
+		await expect(pollStatus(open.urls!.thumbnail, [200])).resolves.toBe(200)
 
 		const signed = (await mux.updateAsset({ assetId: readyAssetId }, { signedPlayback: true }))!
 		expect(signed.signedPlayback).toBe(true)
@@ -169,16 +170,16 @@ describe.skipIf(!enabled)('live Mux', () => {
 			{ allowNetwork: false, expiresIn: 600, sign: true },
 		)
 		for (const url of [result.urls!.hls, result.urls!.thumbnail, result.urls!.animated!]) {
-			expect(await pollStatus(url, [200]), url).toBe(200)
+			await expect(pollStatus(url, [200])).resolves.toBe(200)
 		}
-		expect(await pollStatus(result.urls!.hls.split('?')[0]!, [403])).toBe(403)
+		await expect(pollStatus(result.urls!.hls.split('?')[0]!, [403])).resolves.toBe(403)
 		// The thumbnail token is refused for the stream (one audience per token).
 		const thumbToken = new URL(result.urls!.thumbnail).searchParams.get('token')
-		expect(await pollStatus(`${result.urls!.hls.split('?')[0]}?token=${thumbToken}`, [403])).toBe(
-			403,
-		)
+		await expect(
+			pollStatus(`${result.urls!.hls.split('?')[0]}?token=${thumbToken}`, [403]),
+		).resolves.toBe(403)
 		// The old public playback id is gone.
-		expect(await pollStatus(open.urls!.hls, [404, 412, 403])).not.toBe(200)
+		await expect(pollStatus(open.urls!.hls, [404, 412, 403])).resolves.not.toBe(200)
 	})
 
 	it('creates and removes static renditions', async () => {
@@ -247,7 +248,7 @@ describe.skipIf(!enabled)('live Mux', () => {
 			{ assetId: ref.assetId, playbackId: neutral.playbackId, signedPlayback: false },
 			{ allowNetwork: false, expiresIn: 600, sign: true },
 		)
-		expect(await pollStatus(urls!.hls, [200])).toBe(200)
+		await expect(pollStatus(urls!.hls, [200])).resolves.toBe(200)
 		const audioLines = async () =>
 			(await (await fetch(urls!.hls, { cache: 'no-store' })).text())
 				.split('\n')
@@ -263,18 +264,22 @@ describe.skipIf(!enabled)('live Mux', () => {
 		).toBe(true)
 		expect(before.some((l) => l.includes('DEFAULT=YES'))).toBe(true)
 
-		expect(await mux.audioTracks.update!(ref, added.id, { label: 'Live ES' })).toMatchObject({
+		await expect(
+			mux.audioTracks.update!(ref, added.id, { label: 'Live ES' }),
+		).resolves.toMatchObject({
 			label: 'Live ES',
 		})
 		let renamed = false
 		for (let i = 0; i < 20 && !renamed; i++) {
 			renamed = (await audioLines()).some((l) => l.includes('NAME="Live ES"'))
-			if (!renamed) await sleep(6000)
+			if (!renamed) {
+				await sleep(6000)
+			}
 		}
 		console.log(`[live] Mux manifest shows the renamed audio track within 2 minutes: ${renamed}`)
 
 		await mux.audioTracks.remove(ref, added.id)
-		expect(await mux.audioTracks.list(ref)).toEqual([])
+		await expect(mux.audioTracks.list(ref)).resolves.toEqual([])
 	})
 
 	it('lists assets page by page and finds the test asset', async () => {

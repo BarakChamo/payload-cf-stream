@@ -2,7 +2,7 @@ import { BUNNY_API_BASE_URL } from './client.js'
 import type { BunnyIframeOptions } from './urls.js'
 import { BUNNY_EMBED_BASE_URL } from './urls.js'
 
-export type BunnyStreamOptions = {
+export interface BunnyStreamOptions {
 	/** @description Defaults to https://video.bunnycdn.com. Override for tests or proxies. */
 	apiBaseUrl?: string
 	/** @description The video library's API key (Stream → your library → API). Never sent to browsers. */
@@ -98,7 +98,7 @@ export type BunnyStreamOptions = {
 	signedPlayback?: boolean
 }
 
-export type ResolvedBunnyStreamOptions = {
+export interface ResolvedBunnyStreamOptions {
 	apiBaseUrl: string
 	apiKey: string
 	cdnBaseUrl: string

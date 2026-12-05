@@ -24,7 +24,7 @@ const REFERENCE = {
 	directory: {
 		expected:
 			'https://vz-abc.b-cdn.net/bcdn_token=HS256-2W-j9N128Nys0ERubSjO71mpQpH9qzB29t5Vy9ARND8&token_path=%2F3a1c%2F&expires=1700000000/3a1c/playlist.m3u8',
-		// signUrl(url, KEY, 0, '', true, '/3a1c/', '', '', false, 1700000000)
+		// SignUrl(url, KEY, 0, '', true, '/3a1c/', '', '', false, 1700000000)
 		url: 'https://vz-abc.b-cdn.net/3a1c/playlist.m3u8',
 	},
 	file: {
@@ -33,19 +33,19 @@ const REFERENCE = {
 		url: 'https://vz-abc.b-cdn.net/3a1c/thumbnail.jpg',
 	},
 	ipAndCountries: {
-		// signUrl(url, KEY, 0, '203.0.113.7', false, '', 'US,CA', '', false, 1700000000)
+		// SignUrl(url, KEY, 0, '203.0.113.7', false, '', 'US,CA', '', false, 1700000000)
 		expected:
 			'https://vz-abc.b-cdn.net/3a1c/thumbnail.jpg?token=HS256-1-df0ofiy_sCElDQmV4ek-68QIT8QLj1g0YcWVA4xuBu8&token_countries=US%2CCA&expires=1700000000',
 		url: 'https://vz-abc.b-cdn.net/3a1c/thumbnail.jpg',
 	},
 	ipv6: {
-		// signUrl(url, KEY, 0, '2001:db8:1:2:3:4:5:6', false, '', '', '', false, 1700000000)
+		// SignUrl(url, KEY, 0, '2001:db8:1:2:3:4:5:6', false, '', '', '', false, 1700000000)
 		expected:
 			'https://vz-abc.b-cdn.net/3a1c/thumbnail.jpg?token=HS256-1-LFUXakA8FBhcd_TTRj_OFmtKFGUPtdjJt_uBhrF1sB4&expires=1700000000',
 		url: 'https://vz-abc.b-cdn.net/3a1c/thumbnail.jpg',
 	},
 	tokenPathFile: {
-		// signUrl(url, KEY, 0, '', false, '/3a1c/', '', '', false, 1700003600)
+		// SignUrl(url, KEY, 0, '', false, '/3a1c/', '', '', false, 1700003600)
 		expected:
 			'https://vz-abc.b-cdn.net/3a1c/play_720p.mp4?token=HS256-pfwqFfMRzkf3gDy7AFIcSkhSAjlP-7gtGc9trAtzzeg&token_path=%2F3a1c%2F&expires=1700003600',
 		url: 'https://vz-abc.b-cdn.net/3a1c/play_720p.mp4',
@@ -57,18 +57,18 @@ describe('CDN advanced token authentication', () => {
 		expect(
 			signCdnUrl(REFERENCE.directory.url, KEY, {
 				directory: true,
-				expires: 1700000000,
+				expires: 1_700_000_000,
 				tokenPath: '/3a1c/',
 			}),
 		).toBe(REFERENCE.directory.expected)
 	})
 
 	it('matches the reference implementation for file tokens', () => {
-		expect(signCdnUrl(REFERENCE.file.url, KEY, { expires: 1700000000 })).toBe(
+		expect(signCdnUrl(REFERENCE.file.url, KEY, { expires: 1_700_000_000 })).toBe(
 			REFERENCE.file.expected,
 		)
 		expect(
-			signCdnUrl(REFERENCE.tokenPathFile.url, KEY, { expires: 1700003600, tokenPath: '/3a1c/' }),
+			signCdnUrl(REFERENCE.tokenPathFile.url, KEY, { expires: 1_700_003_600, tokenPath: '/3a1c/' }),
 		).toBe(REFERENCE.tokenPathFile.expected)
 	})
 
@@ -76,12 +76,15 @@ describe('CDN advanced token authentication', () => {
 		expect(
 			signCdnUrl(REFERENCE.ipAndCountries.url, KEY, {
 				countriesAllowed: 'US,CA',
-				expires: 1700000000,
+				expires: 1_700_000_000,
 				userIp: '203.0.113.7',
 			}),
 		).toBe(REFERENCE.ipAndCountries.expected)
 		expect(
-			signCdnUrl(REFERENCE.ipv6.url, KEY, { expires: 1700000000, userIp: '2001:db8:1:2:3:4:5:6' }),
+			signCdnUrl(REFERENCE.ipv6.url, KEY, {
+				expires: 1_700_000_000,
+				userIp: '2001:db8:1:2:3:4:5:6',
+			}),
 		).toBe(REFERENCE.ipv6.expected)
 	})
 
@@ -151,8 +154,8 @@ describe('CDN advanced token authentication', () => {
 	})
 
 	it('signs token_ignore_params=true in place of the query parameters (Bunny advanced token spec)', () => {
-		// token = HS256-Base64URL(HMAC-SHA256(key, signature_path + expires + signing_data)), where signing_data
-		// holds only the `token_*` parameters when token_ignore_params=true.
+		// Token = HS256-Base64URL(HMAC-SHA256(key, signature_path + expires + signing_data)), where signing_data
+		// Holds only the `token_*` parameters when token_ignore_params=true.
 		const expected = createHmac('sha256', KEY)
 			.update('/3a1c/')
 			.update('1700000000')
@@ -160,7 +163,7 @@ describe('CDN advanced token authentication', () => {
 			.digest('base64url')
 		const hls = signCdnUrl('https://vz-abc.b-cdn.net/3a1c/playlist.m3u8', KEY, {
 			directory: true,
-			expires: 1700000000,
+			expires: 1_700_000_000,
 			ignoreParams: true,
 			tokenPath: '/3a1c/',
 		})
@@ -170,7 +173,7 @@ describe('CDN advanced token authentication', () => {
 		// A file URL's own parameters stay on the URL but out of the signature.
 		const file = new URL(
 			signCdnUrl('https://h/3a1c/a.jpg?width=10', KEY, {
-				expires: 1700000000,
+				expires: 1_700_000_000,
 				ignoreParams: true,
 				tokenPath: '/3a1c/',
 			}),
@@ -242,15 +245,15 @@ describe('tus upload signature', () => {
 		expect(
 			tusUploadSignature({
 				apiKey: 'api-key',
-				expires: 1700000000,
-				libraryId: 12345,
+				expires: 1_700_000_000,
+				libraryId: 12_345,
 				videoId: 'video-guid',
 			}),
 		).toBe(expected)
 		expect(
 			tusUploadSignature({
 				apiKey: 'api-key',
-				expires: 1700000000,
+				expires: 1_700_000_000,
 				libraryId: '12345',
 				videoId: 'video-guid',
 			}),
@@ -263,7 +266,7 @@ describe('embed view token', () => {
 	it('is hex SHA256 of tokenKey + videoId + expires', () => {
 		const expected = createHash('sha256').update('embed-keyvideo-guid1700000000').digest('hex')
 		expect(
-			embedViewToken({ expires: 1700000000, tokenKey: 'embed-key', videoId: 'video-guid' }),
+			embedViewToken({ expires: 1_700_000_000, tokenKey: 'embed-key', videoId: 'video-guid' }),
 		).toBe(expected)
 	})
 
@@ -271,7 +274,7 @@ describe('embed view token', () => {
 		const url = new URL(
 			signedEmbedUrl({
 				embedBaseUrl: 'https://player.mediadelivery.net',
-				expires: 1700000000,
+				expires: 1_700_000_000,
 				libraryId: 7,
 				tokenKey: 'k',
 				videoId: 'g',
@@ -279,7 +282,7 @@ describe('embed view token', () => {
 		)
 		expect(url.pathname).toBe('/embed/7/g')
 		expect(url.searchParams.get('token')).toBe(
-			embedViewToken({ expires: 1700000000, tokenKey: 'k', videoId: 'g' }),
+			embedViewToken({ expires: 1_700_000_000, tokenKey: 'k', videoId: 'g' }),
 		)
 		expect(url.searchParams.get('expires')).toBe('1700000000')
 		expect(url.searchParams.get('autoplay')).toBe('false')

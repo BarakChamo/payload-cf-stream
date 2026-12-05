@@ -10,7 +10,7 @@ import { Uploader } from './Uploader.js'
 import { usePluginApi } from './usePluginApi.js'
 import { useT } from './useT.js'
 
-export type VideoRelationshipFieldClientProps = {
+export interface VideoRelationshipFieldClientProps {
 	/** @description Slug of the videos collection. */
 	collectionSlug: string
 	/**
@@ -82,7 +82,11 @@ export const VideoRelationshipField: React.FC<
 								providers={providers}
 							/>
 							<div className="pvs-actions">
-								<PvsButton onClick={() => setOpen(false)}>
+								<PvsButton
+									onClick={() => {
+										setOpen(false)
+									}}
+								>
 									{t('payload-video-streaming:cancel')}
 								</PvsButton>
 							</div>

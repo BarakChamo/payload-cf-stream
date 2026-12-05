@@ -129,6 +129,7 @@ describe('MuxVideoProvider against the fake', () => {
 	beforeAll(async () => {
 		fake = await new FakeMux({ autoProcess: false }).start()
 	})
+
 	afterAll(async () => {
 		await fake.stop()
 	})
@@ -171,18 +172,18 @@ describe('MuxVideoProvider against the fake', () => {
 	it('resolves uploads in two steps: waiting, asset created, failed or gone', async () => {
 		const waiting = await mux.createDirectUpload({ ...settings, size: 10 })
 		const uploadId = waiting.ref.uploadId!
-		expect(await mux.resolveUpload(uploadId)).toEqual({ uploadId })
+		await expect(mux.resolveUpload(uploadId)).resolves.toEqual({ uploadId })
 		const { assetId } = fake.simulateUpload({ uploadId })
-		expect(await mux.resolveUpload(uploadId)).toEqual({ assetId, uploadId })
+		await expect(mux.resolveUpload(uploadId)).resolves.toEqual({ assetId, uploadId })
 		expect(fake.assets.get(assetId)!.upload_id).toBe(uploadId)
 
 		const timedOut = (await mux.createDirectUpload({ ...settings, size: 10 })).ref.uploadId!
 		fake.failUpload(timedOut, 'timed_out')
-		expect(await mux.resolveUpload(timedOut)).toMatchObject({
+		await expect(mux.resolveUpload(timedOut)).resolves.toMatchObject({
 			error: { code: 'upload_timed_out' },
 			uploadId: timedOut,
 		})
-		expect(await mux.resolveUpload('missing')).toBeNull()
+		await expect(mux.resolveUpload('missing')).resolves.toBeNull()
 	})
 
 	it('cancels pending uploads, or deletes the asset they already became', async () => {
@@ -287,32 +288,36 @@ describe('MuxVideoProvider against the fake', () => {
 	it('withholds signed URLs without a signing key or permission to sign', async () => {
 		const { assetId, playbackId } = fake.addAsset({ signedPlayback: true })
 		const stored = { assetId, playbackId, signedPlayback: true }
-		expect(await mux.playback(stored, { allowNetwork: true, expiresIn: 60, sign: false })).toEqual({
+		await expect(
+			mux.playback(stored, { allowNetwork: true, expiresIn: 60, sign: false }),
+		).resolves.toEqual({
 			signed: false,
 			urls: null,
 		})
 		const keyless = muxVideo(fake.providerOptions)
-		expect(
-			await keyless.playback(stored, { allowNetwork: true, expiresIn: 60, sign: true }),
-		).toEqual({ signed: false, urls: null })
+		await expect(
+			keyless.playback(stored, { allowNetwork: true, expiresIn: 60, sign: true }),
+		).resolves.toEqual({ signed: false, urls: null })
 	})
 
 	it('adds the Mux Data environment key to playback when configured', async () => {
 		const { assetId, playbackId } = fake.addAsset()
 		const stored = { assetId, playbackId, signedPlayback: false }
 		const opts = { allowNetwork: true, expiresIn: 60, sign: true }
-		expect(await mux.playback(stored, opts)).not.toHaveProperty('muxDataEnvKey')
+		await expect(mux.playback(stored, opts)).resolves.not.toHaveProperty('muxDataEnvKey')
 		const withData = muxVideo({
 			...fake.providerOptions,
 			...fake.localSigningOptions(),
 			data: { envKey: ' env1 ' },
 		})
-		expect(await withData.playback(stored, opts)).toMatchObject({
+		await expect(withData.playback(stored, opts)).resolves.toMatchObject({
 			muxDataEnvKey: 'env1',
 			signed: false,
 		})
 		const signed = fake.addAsset({ signedPlayback: true })
-		expect(await withData.playback({ ...signed, signedPlayback: true }, opts)).toMatchObject({
+		await expect(
+			withData.playback({ ...signed, signedPlayback: true }, opts),
+		).resolves.toMatchObject({
 			muxDataEnvKey: 'env1',
 			signed: true,
 		})
@@ -329,12 +334,12 @@ describe('MuxVideoProvider against the fake', () => {
 				)
 			).urls?.hls,
 		).toContain(playbackId)
-		expect(
-			await mux.playback(
+		await expect(
+			mux.playback(
 				{ assetId, signedPlayback: false },
 				{ allowNetwork: false, expiresIn: 60, sign: true },
 			),
-		).toEqual({ signed: false, urls: null })
+		).resolves.toEqual({ signed: false, urls: null })
 		expect(
 			(
 				await mux.playback(
@@ -361,7 +366,7 @@ describe('MuxVideoProvider against the fake', () => {
 		expect(back).toMatchObject({ signedPlayback: false })
 		expect(fake.assets.get(assetId)!.playback_ids!.map((p) => p.policy)).toEqual(['public'])
 		// Nothing to change: no request beyond the read.
-		expect(await mux.updateAsset({ assetId }, { signedPlayback: false })).toBeNull()
+		await expect(mux.updateAsset({ assetId }, { signedPlayback: false })).resolves.toBeNull()
 	})
 
 	it('updates the title (keeping other meta), passthrough and poster time', async () => {
@@ -380,13 +385,15 @@ describe('MuxVideoProvider against the fake', () => {
 
 	it('sets the poster time only on ready assets, below the duration', async () => {
 		const { assetId } = fake.addAsset()
-		expect(await mux.updateAsset({ assetId }, { thumbnailTime: 99 })).toMatchObject({
+		await expect(mux.updateAsset({ assetId }, { thumbnailTime: 99 })).resolves.toMatchObject({
 			thumbnailTime: 4.9,
 		})
 		const pending = fake.addAsset({ status: 'processing' })
 		const before = fake.requests.length
 		// Not ready: nothing to send yet (the core pushes it once the asset is ready).
-		expect(await mux.updateAsset({ assetId: pending.assetId }, { thumbnailTime: 1 })).toBeNull()
+		await expect(
+			mux.updateAsset({ assetId: pending.assetId }, { thumbnailTime: 1 }),
+		).resolves.toBeNull()
 		expect(fake.requests.slice(before).map((r) => r.method)).toEqual(['GET'])
 	})
 
@@ -402,17 +409,17 @@ describe('MuxVideoProvider against the fake', () => {
 			`DELETE /video/v1/assets/${assetId}/thumbnail-time`,
 		])
 		// Nothing set: nothing to clear.
-		expect(await mux.updateAsset({ assetId }, { thumbnailTime: null })).toBeNull()
+		await expect(mux.updateAsset({ assetId }, { thumbnailTime: null })).resolves.toBeNull()
 	})
 
 	it('reads downloads of assets on the deprecated mp4_support, and refuses to change them with a 409', async () => {
 		const { assetId, playbackId } = fake.addAsset()
 		fake.setMp4Support(assetId, 'capped-1080p', 'preparing')
-		expect(await mux.downloads.list({ assetId })).toEqual({
+		await expect(mux.downloads.list({ assetId })).resolves.toEqual({
 			default: { percent: null, status: 'processing', url: null },
 		})
 		fake.setMp4Support(assetId, 'audio-only,capped-1080p')
-		expect(await mux.downloads.list({ assetId })).toEqual({
+		await expect(mux.downloads.list({ assetId })).resolves.toEqual({
 			audio: { percent: 100, status: 'ready', url: `${fake.url}/stream/${playbackId}/audio.m4a` },
 			default: {
 				percent: 100,
@@ -424,10 +431,10 @@ describe('MuxVideoProvider against the fake', () => {
 
 		const before = fake.requests.length
 		for (const attempt of [
-			() => mux.downloads.create({ assetId }, 'default'),
-			() => mux.downloads.remove({ assetId }, 'audio'),
+			async () => mux.downloads.create({ assetId }, 'default'),
+			async () => mux.downloads.remove({ assetId }, 'audio'),
 		]) {
-			const err = (await attempt().catch((e: unknown) => e)) as Error & { status: number }
+			const err = (await attempt().catch((error: unknown) => error)) as Error & { status: number }
 			expect(err.status).toBe(409)
 			expect(err.message).toMatch(/deprecated `mp4_support` \("audio-only,capped-1080p"\)/)
 			expect(err.message).toContain(`PUT /video/v1/assets/${assetId}/mp4-support`)
@@ -448,7 +455,7 @@ describe('MuxVideoProvider against the fake', () => {
 
 		// Once switched to `none`, downloads are managed as static renditions again.
 		fake.setMp4Support(assetId, 'none')
-		expect(await mux.downloads.create({ assetId }, 'default')).toEqual({
+		await expect(mux.downloads.create({ assetId }, 'default')).resolves.toEqual({
 			default: { percent: null, status: 'processing', url: null },
 		})
 	})
@@ -469,23 +476,23 @@ describe('MuxVideoProvider against the fake', () => {
 			events: [{ eventId: JSON.parse(body).id, ref: { assetId } }],
 			ok: true,
 		})
-		expect(
-			await hooked.webhook!.handle({ headers: new Headers(headers), rawBody: `${body} ` }),
-		).toMatchObject({ ok: false, status: 401 })
+		await expect(
+			hooked.webhook!.handle({ headers: new Headers(headers), rawBody: `${body} ` }),
+		).resolves.toMatchObject({ ok: false, status: 401 })
 		const ignored = fake.signedEvent(
 			fake.event('video.live_stream.active', 'live', 'l1', {}),
 			's3cret',
 		)
-		expect(
-			await hooked.webhook!.handle({
+		await expect(
+			hooked.webhook!.handle({
 				headers: new Headers(ignored.headers),
 				rawBody: ignored.body,
 			}),
-		).toEqual({ events: [], ok: true })
+		).resolves.toEqual({ events: [], ok: true })
 		const bad = fake.signedEvent({ nope: true } as never, 's3cret')
-		expect(
-			await hooked.webhook!.handle({ headers: new Headers(bad.headers), rawBody: bad.body }),
-		).toMatchObject({ ok: false, status: 400 })
+		await expect(
+			hooked.webhook!.handle({ headers: new Headers(bad.headers), rawBody: bad.body }),
+		).resolves.toMatchObject({ ok: false, status: 400 })
 	})
 })
 

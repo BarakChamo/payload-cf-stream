@@ -28,7 +28,7 @@ const query = (granularity: 'day' | 'hour' = 'day'): StatsQuery =>
 		: { from: new Date('2026-12-04T07:00:00Z'), granularity, to: new Date('2026-12-04T10:00:00Z') }
 
 // Shaped like live answers (December 2026): numbers sometimes as strings, `null` for empty buckets,
-// the timeframe snapped to Mux's buckets.
+// The timeframe snapped to Mux's buckets.
 const viewsSeries: MuxMetricTimeseries = {
 	data: [
 		['2026-12-01T00:00:00Z', 12, 12],
@@ -36,7 +36,7 @@ const viewsSeries: MuxMetricTimeseries = {
 		['2026-12-03T00:00:00Z', '3', '3'],
 	],
 	meta: { aggregation: 'view_start', granularity: 'day' },
-	timeframe: [1796083200, 1796342399],
+	timeframe: [1_796_083_200, 1_796_342_399],
 	total_row_count: 3,
 }
 const playingSeries: MuxMetricTimeseries = {
@@ -46,7 +46,7 @@ const playingSeries: MuxMetricTimeseries = {
 		['2026-12-03T00:00:00Z', '90000', '3'],
 	],
 	meta: { aggregation: 'view_start', granularity: 'day' },
-	timeframe: [1796083200, 1796342399],
+	timeframe: [1_796_083_200, 1_796_342_399],
 	total_row_count: 3,
 }
 const unique: MuxMetricOverall = {
@@ -58,7 +58,7 @@ const unique: MuxMetricOverall = {
 		value: 6,
 	},
 	meta: { aggregation: 'view_start', granularity: 'day' },
-	timeframe: [1796083200, 1796342399],
+	timeframe: [1_796_083_200, 1_796_342_399],
 	total_row_count: null,
 }
 const countries: MuxMetricBreakdown = {
@@ -89,19 +89,19 @@ const countries: MuxMetricBreakdown = {
 		},
 	],
 	meta: { aggregation: 'view_start', granularity: 'day' },
-	timeframe: [1796083200, 1796342399],
+	timeframe: [1_796_083_200, 1_796_342_399],
 	total_row_count: 3,
 }
 const heatmap: MuxEngagementHeatmap = {
 	data: { asset_id: 'asset1', heatmap: [0.42, 0.55, 0.61, 0.58, 0.47] },
-	timeframe: [1796083200, 1796342399],
+	timeframe: [1_796_083_200, 1_796_342_399],
 	total_row_count: 1,
 }
 
 describe('Mux stats mapping', () => {
 	it('turns the exclusive range into an inclusive timeframe in epoch seconds', () => {
-		expect(muxTimeframe(query())).toEqual([1796083200, 1796342399])
-		expect(muxTimeframe(query('hour'))).toEqual([1796367600, 1796378399])
+		expect(muxTimeframe(query())).toEqual([1_796_083_200, 1_796_342_399])
+		expect(muxTimeframe(query('hour'))).toEqual([1_796_367_600, 1_796_378_399])
 	})
 
 	it('reads timeseries rows keyed like the core’s buckets', () => {
@@ -214,7 +214,7 @@ describe('createMuxStats', () => {
 			return respond(url)
 		}
 		const client = new MuxClient({
-			fetch: fetchMock as typeof fetch,
+			fetch: fetchMock,
 			maxRetries: 0,
 			tokenId: 'id',
 			tokenSecret: 'secret',

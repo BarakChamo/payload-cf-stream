@@ -46,8 +46,8 @@ describe('copy into the new collection', () => {
 				data: data as never,
 				overrideAccess: true,
 			})) as unknown as { id: number | string }
-		ids.push((await create(legacyDoc(1))).id)
 		ids.push(
+			(await create(legacyDoc(1))).id,
 			(
 				await create(
 					legacyDoc(2, { readyToStream: false, status: 'inprogress', thumbnailTimestampPct: null }),
@@ -56,9 +56,10 @@ describe('copy into the new collection', () => {
 		)
 		ids.push(
 			(await create(legacyDoc(3, { replacedStreamUID: 'old3', status: 'pendingupload' }))).id,
+			(await create({ title: 'never uploaded' })).id,
 		)
-		ids.push((await create({ title: 'never uploaded' })).id)
 	})
+
 	afterAll(async () => {
 		await ctx?.cleanup()
 	})

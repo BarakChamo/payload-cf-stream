@@ -1,4 +1,4 @@
-// mux-embed ships its types without pointing to them in package.json; this reference loads them.
+// Mux-embed ships its types without pointing to them in package.json; this reference loads them.
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="../../node_modules/mux-embed/dist/types/mux-embed.d.ts" />
 'use client'
@@ -31,7 +31,9 @@ export const MuxDataHlsJsPlayer = ({ className, options, source, title }: VideoP
 			// Safari and iOS without Media Source Extensions play HLS themselves.
 			video.src = source.hls
 			stopMonitoring = monitorMuxData(mux, video, source, { playerInitTime })
-			return () => stopMonitoring()
+			return () => {
+				stopMonitoring()
+			}
 		}
 		void import('hls.js').then(({ default: Hls }) => {
 			if (cancelled) {

@@ -17,8 +17,8 @@ export const useTrackList = <T extends { status?: null | string }>(load: () => P
 		try {
 			setItems(await load())
 			setLoadError(null)
-		} catch (err) {
-			setLoadError((err as Error).message)
+		} catch (error) {
+			setLoadError((error as Error).message)
 		}
 	}, [load])
 
@@ -31,7 +31,9 @@ export const useTrackList = <T extends { status?: null | string }>(load: () => P
 			return
 		}
 		const timer = setTimeout(() => void refresh(), 3000)
-		return () => clearTimeout(timer)
+		return () => {
+			clearTimeout(timer)
+		}
 	}, [items, refresh])
 
 	const run = async (fn: () => Promise<T[]>, after?: () => void) => {
@@ -40,8 +42,8 @@ export const useTrackList = <T extends { status?: null | string }>(load: () => P
 		try {
 			setItems(await fn())
 			after?.()
-		} catch (err) {
-			setActionError((err as Error).message)
+		} catch (error) {
+			setActionError((error as Error).message)
 		} finally {
 			setBusy(false)
 		}

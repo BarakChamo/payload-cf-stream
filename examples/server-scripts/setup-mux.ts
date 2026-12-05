@@ -20,4 +20,4 @@ const client = new MuxClient({
 
 const key = await client.createSigningKey()
 console.log(`MUX_SIGNING_KEY_ID=${key.id}`)
-console.log(`MUX_SIGNING_KEY_PRIVATE=${key.private_key}`) // base64 PEM, accepted as-is by the plugin
+console.log(`MUX_SIGNING_KEY_PRIVATE=${key.private_key}`) // Base64 PEM, accepted as-is by the plugin
