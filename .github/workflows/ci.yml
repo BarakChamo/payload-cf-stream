@@ -17,6 +17,12 @@ jobs:
           node-version: 26
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      # The dev app's generated types (gitignored), as `npm run dev` writes them locally. The library
+      # itself never uses them: `tsconfig.build.json` type-checks src/ without them.
+      - name: Generate Payload types
+        run: npm run generate:types
+        env:
+          VIDEO_FAKE: '1'
       - name: Format
         run: npm run format:check
       - name: Lint (oxlint, type-aware)

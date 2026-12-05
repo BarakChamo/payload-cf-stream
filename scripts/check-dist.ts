@@ -20,9 +20,9 @@ export const DEV_ONLY_PROVIDER_PACKAGES = ['cloudflare', '@mux/ts'] as const
 /**
  * @description Unpacked size budget in bytes, about 15–25% above the size when it was set. Raise it
  * deliberately. Last set for watermarks, orphan cleanup and audio tracks (0.6.0): 1.13 MB unpacked,
- * all compiled code (providers, admin components, fakes; no source maps since 0.4.0). Since the strict
- * lint pass the built JavaScript drops comments and whitespace (`.swcrc`; names are kept, and the docs
- * ship in the .d.ts files): 1.05 MB.
+ * all compiled code (providers, admin components, fakes; no source maps since 0.4.0). Since the
+ * strict lint pass the built JavaScript drops comments and whitespace (`.swcrc`; names are kept,
+ * and the docs ship in the .d.ts files): 1.05 MB.
  */
 export const UNPACKED_SIZE_BUDGET = 1_300_000
 

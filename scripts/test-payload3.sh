@@ -29,13 +29,16 @@ node -e 'const v=(n)=>JSON.parse(require("fs").readFileSync("node_modules/"+n+"/
 
 run() { echo "[matrix] $*"; "$@"; }
 case "$WHAT" in
-  typecheck) run npx tsc --noEmit -p tsconfig.json ;;
+  typecheck)
+    VIDEO_FAKE=1 npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:types >/dev/null
+    run npx tsc --noEmit -p tsconfig.json ;;
   unit) run npx vitest run --project unit ;;
   int) run npx vitest run --project int ;;
   e2e)
     VIDEO_FAKE=1 npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null
     run npx playwright test ;;
   all)
+    VIDEO_FAKE=1 npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:types >/dev/null
     run npx tsc --noEmit -p tsconfig.json
     run npx vitest run --project unit
     for db in sqlite mongodb postgres; do TEST_DB=$db run npx vitest run --project int; done

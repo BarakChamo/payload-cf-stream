@@ -117,7 +117,7 @@
 		"lint:md": "rumdl check .",
 		"knip": "knip",
 		"fix": "oxfmt && oxlint --fix && rumdl fmt .",
-		"check": "oxfmt --check && oxlint && rumdl check . && knip && npm run typecheck && npm run test:unit && npm run test:int",
+		"check": "VIDEO_FAKE=1 npm run generate:types --silent && oxfmt --check && oxlint && rumdl check . && knip && npm run typecheck && npm run test:unit && npm run test:int",
 		"check:all": "npm run check && npm run test:e2e && npm run build && npm run check:dist",
 		"setup:hooks": "git config core.hooksPath .githooks"
 	},
