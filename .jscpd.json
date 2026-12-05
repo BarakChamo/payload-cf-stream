@@ -1,0 +1,25 @@
+{
+	"$schema": "https://json.schemastore.org/jscpd.json",
+	"format": ["typescript", "tsx"],
+	"gitignore": true,
+	"path": ["src", "test", "dev", "scripts", "examples"],
+	"ignore": [
+		"**/node_modules/**",
+		"**/dev/.next*/**",
+		"**/payload-types.ts",
+		"**/src/providers/bunny/openapi.ts",
+		"**/dist/**",
+		"**/dev/app/**/admin/**/not-found.tsx",
+		"**/examples/basic/payload.config.ts",
+		"**/examples/mux/payload.config.ts",
+		"**/examples/frontend/page.tsx",
+		"**/examples/frontend/custom-block/page.tsx",
+		"**/examples/frontend/layout-blocks/page.tsx",
+		"**/examples/frontend/custom-player/page.tsx",
+		"**/examples/players/MuxDataHlsJsPlayer.tsx"
+	],
+	"minLines": 10,
+	"minTokens": 70,
+	"threshold": 0,
+	"reporters": ["consoleFull"]
+}

@@ -62,8 +62,11 @@ npm run test:payload3                # if you touched anything version-sensitive
 | Lint | `npm run lint` | [oxlint](https://oxc.rs/docs/guide/usage/linter) with every category as an error and type-aware rules (`.oxlintrc.json`). Disable a rule on one line only when it's wrong there, with a reason: `// oxlint-disable-next-line <rule> -- <why>` |
 | Markdown | `npm run lint:md` | [rumdl](https://github.com/rvben/rumdl) (`.rumdl.toml`); prose lines aren't wrapped |
 | Dead code | `npm run knip` | [knip](https://knip.dev): unused files, exports and dependencies (`knip.jsonc`) |
+| Duplicated code | `npm run lint:dup` | [jscpd](https://github.com/kucherenko/jscpd): no copied blocks of 10+ lines (`.jscpd.json`). Examples that users copy may repeat a pattern on purpose (the page fetch, the player markup, a standalone `payload.config.ts`), and Payload's generated admin routes match each other; those files are listed in `ignore` |
 | Types | `npm run typecheck` | `tsc` in strict mode: tests, the dev app and `examples/` (with the dev app's generated `dev/payload-types.ts`, which `check` regenerates), and `src/` alone with the build config, which never uses generated types |
 | Tests | `npm run test:unit`, `npm run test:int` | `TEST_DB=mongodb` or `TEST_DB=postgres` and `TEST_PROVIDER=mux` or `bunny` try other databases and providers |
+
+`npm run check:dependencies` audits the production dependency tree for high-severity advisories (CI runs it too).
 
 `npm run setup:hooks` turns on a pre-commit hook that formats-checks and lints the staged files.
 

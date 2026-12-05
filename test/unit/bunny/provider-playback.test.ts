@@ -4,23 +4,23 @@ import type { PlaybackUrls } from '../../../src/core/provider.js'
 import { parseStoryboardVtt } from '../../../src/core/storyboard.js'
 import { bunnyStream } from '../../../src/providers/bunny/provider.js'
 import type { BunnyStreamProvider } from '../../../src/providers/bunny/provider.js'
-import { FakeBunnyStream } from '../../../src/testing/bunny.js'
+import type { FakeBunnyStream } from '../../../src/testing/bunny.js'
 /**
  * @description The provider's playback against the in-process fake, without Payload: unsigned and
  * signed URLs, seek previews and the MP4 fallback.
  */
 import { defined } from '../../helpers/defined.js'
+import { resetFakeBunny, startFakeBunny } from './_helpers.js'
 
 let fake: FakeBunnyStream
 let provider: BunnyStreamProvider
 
 beforeAll(async () => {
-	fake = await new FakeBunnyStream({ processingDelayMs: 20 }).start()
+	fake = await startFakeBunny()
 })
 
 beforeEach(() => {
-	fake.reset()
-	provider = bunnyStream(fake.providerOptions)
+	provider = resetFakeBunny(fake)
 })
 
 afterAll(async () => {

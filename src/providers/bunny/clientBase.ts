@@ -1,5 +1,6 @@
 import { isRecord, nonEmpty } from '../guards.js'
-import { ignoreError, networkErrorDetail, sleep } from '../http.js'
+import type { FetchInit } from '../http.js'
+import { fetchWithRetries } from '../http.js'
 import { BunnyStreamError } from './errors.js'
 
 export const BUNNY_API_BASE_URL = 'https://video.bunnycdn.com'
@@ -26,12 +27,6 @@ export interface RequestOptions {
 	library?: boolean
 	method?: string
 	query?: Record<string, boolean | number | string | undefined>
-}
-
-interface FetchInit {
-	body: BodyInit | null | undefined
-	headers: Record<string, string>
-	method: string
 }
 
 const parseJson = (text: string): unknown => {
@@ -132,51 +127,23 @@ export class BunnyStreamClientBase {
 		return readBody(await this.fetchWithRetries(url, { body, headers, method }))
 	}
 
-	private backoff(attempt: number): number {
-		return this.retryBaseDelayMs * 2 ** attempt
-	}
-
 	/**
 	 * @description Fetches with retries. Network failures are retried only for idempotent requests
 	 * (a retried POST could create duplicates). Bunny publishes no rate limits; back off on 429 and
 	 * 5xx anyway.
 	 */
 	private async fetchWithRetries(url: URL, init: FetchInit): Promise<Response> {
-		const idempotent = ['DELETE', 'GET', 'HEAD', 'PUT'].includes(init.method)
-		let attempt = 0
-		for (;;) {
-			const canRetry = attempt < this.maxRetries
-			const response = await this.tryFetch(url, init, idempotent && canRetry)
-			if (response === null) {
-				await sleep(this.backoff(attempt))
-			} else {
-				if (!(response.status === 429 || response.status >= 500) || !canRetry) {
-					return response
-				}
-				const retryAfter = Number(response.headers.get('retry-after'))
-				const delay =
-					Number.isFinite(retryAfter) && retryAfter > 0
-						? Math.min(retryAfter * 1000, 30_000)
-						: this.backoff(attempt)
-				await response.body?.cancel().catch(ignoreError)
-				await sleep(delay)
-			}
-			attempt += 1
-		}
-	}
-
-	/** @description One fetch; `null` when it failed on the network and may be retried. */
-	private async tryFetch(url: URL, init: FetchInit, retry: boolean): Promise<null | Response> {
-		try {
-			return await this.fetchImpl(url, init)
-		} catch (error) {
-			if (retry) {
-				return null
-			}
-			throw new BunnyStreamError(
-				`Could not reach the Bunny Stream API (${init.method} ${url.pathname}): ${networkErrorDetail(error)}`,
-				0,
-			)
-		}
+		return fetchWithRetries(
+			{
+				baseDelayMs: this.retryBaseDelayMs,
+				fetch: this.fetchImpl,
+				isRetryable: (status) => status === 429 || status >= 500,
+				maxRetries: this.maxRetries,
+				provider: 'Bunny Stream',
+				unreachable: (message) => new BunnyStreamError(message, 0),
+			},
+			url,
+			init,
+		)
 	}
 }

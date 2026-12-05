@@ -1,6 +1,19 @@
-import type { MuxAsset } from '../../../src/providers/mux/types.js'
 /** @description Helpers shared by the Mux unit suites. */
+import type { MuxVideoProvider } from '../../../src/providers/mux/provider.js'
+import { muxVideo } from '../../../src/providers/mux/provider.js'
+import type { MuxAsset } from '../../../src/providers/mux/types.js'
+import { FakeMux } from '../../../src/testing/mux.js'
 import { defined } from '../../helpers/defined.js'
+
+/** @description Starts an in-process fake Mux that leaves uploads unprocessed. */
+export const startFakeMux = async (): Promise<FakeMux> =>
+	new FakeMux({ autoProcess: false }).start()
+
+/** @description Clears the fake and returns a fresh signing provider pointed at it. */
+export const resetFakeMux = (fake: FakeMux): MuxVideoProvider => {
+	fake.reset()
+	return muxVideo({ ...fake.providerOptions, ...fake.localSigningOptions() })
+}
 
 /** @description A ready Mux asset `a1`, with `partial` over it. */
 export const muxAsset = (partial: Partial<MuxAsset> = {}): MuxAsset => ({

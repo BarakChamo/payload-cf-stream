@@ -1,5 +1,6 @@
 import { isRecord, nonEmpty } from '../guards.js'
-import { ignoreError, networkErrorDetail, sleep } from '../http.js'
+import type { FetchInit } from '../http.js'
+import { fetchWithRetries, isRetryableStatus } from '../http.js'
 import { CloudflareStreamError } from './errors.js'
 import type { StreamApiMessage } from './types.js'
 
@@ -33,12 +34,6 @@ export interface RequestOptions {
 	query?: Record<string, boolean | number | string | undefined>
 	/** @description Return the raw Response instead of unwrapping the JSON envelope. */
 	raw?: boolean
-}
-
-interface FetchInit {
-	body: BodyInit | null | undefined
-	headers: Record<string, string>
-	method: string
 }
 
 /** @description Formats Cloudflare errors, appending the (often more useful) `messages` details. */
@@ -175,54 +170,23 @@ export class StreamClientBase {
 		return unwrap(response)
 	}
 
-	private backoff(attempt: number): number {
-		return this.retryBaseDelayMs * 2 ** attempt
-	}
-
 	/**
 	 * @description Fetches, retrying network failures, 429 and 5xx when repeating is safe. Network
 	 * failures are retried only for idempotent requests (a retried POST could create duplicates);
 	 * 5xx likewise, except 503.
 	 */
 	private async fetchWithRetries(url: URL, init: FetchInit): Promise<Response> {
-		const idempotent = ['DELETE', 'GET', 'HEAD', 'PUT'].includes(init.method)
-		let attempt = 0
-		for (;;) {
-			const canRetry = attempt < this.maxRetries
-			const response = await this.tryFetch(url, init, idempotent && canRetry)
-			if (response === null) {
-				await sleep(this.backoff(attempt))
-			} else {
-				const retryable =
-					response.status === 429 ||
-					(response.status >= 500 && (idempotent || response.status === 503))
-				if (!retryable || !canRetry) {
-					return response
-				}
-				const retryAfter = Number(response.headers.get('retry-after'))
-				const delay =
-					Number.isFinite(retryAfter) && retryAfter > 0
-						? Math.min(retryAfter * 1000, 30_000)
-						: this.backoff(attempt)
-				await response.body?.cancel().catch(ignoreError)
-				await sleep(delay)
-			}
-			attempt += 1
-		}
-	}
-
-	/** @description One fetch; `null` when it failed on the network and may be retried. */
-	private async tryFetch(url: URL, init: FetchInit, retry: boolean): Promise<null | Response> {
-		try {
-			return await this.fetchImpl(url, init)
-		} catch (error) {
-			if (retry) {
-				return null
-			}
-			throw new CloudflareStreamError(
-				`Could not reach the Cloudflare Stream API (${init.method} ${url.pathname}): ${networkErrorDetail(error)}`,
-				0,
-			)
-		}
+		return fetchWithRetries(
+			{
+				baseDelayMs: this.retryBaseDelayMs,
+				fetch: this.fetchImpl,
+				isRetryable: isRetryableStatus,
+				maxRetries: this.maxRetries,
+				provider: 'Cloudflare Stream',
+				unreachable: (message) => new CloudflareStreamError(message, 0),
+			},
+			url,
+			init,
+		)
 	}
 }

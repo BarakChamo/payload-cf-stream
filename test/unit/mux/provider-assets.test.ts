@@ -3,26 +3,25 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { MUX_DEFAULT_CHUNK_SIZE } from '../../../src/providers/mux/options.js'
 import type { MuxVideoProvider } from '../../../src/providers/mux/provider.js'
 import { muxVideo } from '../../../src/providers/mux/provider.js'
-import { FakeMux } from '../../../src/testing/mux.js'
+import type { FakeMux } from '../../../src/testing/mux.js'
 /**
  * @description MuxVideoProvider uploads and assets against the fake: uploads, updates, downloads,
  * captions, webhooks.
  */
 import { defined } from '../../helpers/defined.js'
 import { typed } from '../../helpers/typed.js'
-import { caught, instanceOf } from './_helpers.js'
+import { caught, instanceOf, resetFakeMux, startFakeMux } from './_helpers.js'
 
 describe('MuxVideoProvider against the fake', () => {
 	let fake: FakeMux
 	let mux: MuxVideoProvider
 
 	beforeAll(async () => {
-		fake = await new FakeMux({ autoProcess: false }).start()
+		fake = await startFakeMux()
 	})
 
 	beforeEach(() => {
-		fake.reset()
-		mux = muxVideo({ ...fake.providerOptions, ...fake.localSigningOptions() })
+		mux = resetFakeMux(fake)
 	})
 
 	afterAll(async () => {

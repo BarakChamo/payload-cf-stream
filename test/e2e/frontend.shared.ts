@@ -1,8 +1,9 @@
-import { expect } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
 
 import { login } from './auth.js'
 import { fetchJson, readJson, statusOf } from './http.js'
+import { importReadyVideo } from './importVideo.js'
 import { E2E_PROVIDER } from './providers.js'
 
 /**
@@ -24,23 +25,11 @@ export const createReadyVideo = async (
 	data: Record<string, unknown> = {},
 	provider?: string,
 ): Promise<Doc> => {
-	const res = await page.request.post('/api/videos/import', {
-		data: { provider, title, url: 'https://example.com/clips/frontend.mp4' },
+	const doc = await importReadyVideo<Doc>(page, {
+		provider,
+		title,
+		url: 'https://example.com/clips/frontend.mp4',
 	})
-	expect(res.status()).toBe(201)
-	const { doc } = await readJson<{ doc: Doc }>(res)
-	// No webhook in the dev app: pull the status from the (fake) provider until it's ready.
-	await expect
-		.poll(
-			async () => {
-				const synced = await fetchJson<{ doc?: { status?: string } }>(
-					page.request.post(`/api/videos/${doc.id}/sync`),
-				)
-				return synced.doc?.status
-			},
-			{ intervals: [500], timeout: 30_000 },
-		)
-		.toBe('ready')
 	if (Object.keys(data).length > 0) {
 		expect(await statusOf(page.request.patch(`/api/videos/${doc.id}`, { data }))).toBe(200)
 	}
@@ -92,7 +81,7 @@ export interface FrontendPage {
  * @description A ready video and a page that embeds it everywhere the examples look: the hero
  * field, layout blocks (the plugin's and a custom one) and rich text.
  */
-export const createFrontendPage = async (browser: Browser): Promise<FrontendPage> => {
+const createFrontendPage = async (browser: Browser): Promise<FrontendPage> => {
 	const page = await browser.newPage()
 	await login(page)
 	const video = await createReadyVideo(page, 'Frontend block video')
@@ -126,7 +115,7 @@ export const createFrontendPage = async (browser: Browser): Promise<FrontendPage
 	return { pageId: doc.id, video }
 }
 
-export const removeFrontendPage = async (
+const removeFrontendPage = async (
 	browser: Browser,
 	{ pageId, video }: FrontendPage,
 ): Promise<void> => {
@@ -135,4 +124,23 @@ export const removeFrontendPage = async (
 	await page.request.delete(`/api/pages/${pageId}`)
 	await page.request.delete(`/api/videos/${video.id}`)
 	await page.close()
+}
+
+/**
+ * @description Creates the frontend example page before the suite's tests and removes it after
+ * them; `assign` receives it once created.
+ */
+export const registerFrontendPage = (assign: (frontend: FrontendPage) => void): void => {
+	let created: FrontendPage | undefined
+
+	test.beforeAll(async ({ browser }) => {
+		created = await createFrontendPage(browser)
+		assign(created)
+	})
+
+	test.afterAll(async ({ browser }) => {
+		if (created !== undefined) {
+			await removeFrontendPage(browser, created)
+		}
+	})
 }

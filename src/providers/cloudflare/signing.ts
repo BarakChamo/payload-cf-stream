@@ -1,7 +1,8 @@
-import { createPrivateKey, createSign } from 'node:crypto'
+import { createPrivateKey } from 'node:crypto'
 import type { JsonWebKey as NodeJsonWebKey, KeyObject } from 'node:crypto'
 
 import { isRecord } from '../guards.js'
+import { signRs256Jwt } from '../jwt.js'
 import type { StreamAccessRule } from './types.js'
 
 /**
@@ -41,8 +42,6 @@ export type SignStreamTokenArgs = {
 	/** @description Cloudflare Stream video uid. */
 	videoUID: string
 } & StreamSigningKeyInput
-
-const base64url = (input: Buffer | string): string => Buffer.from(input).toString('base64url')
 
 const looksBase64 = (value: string): boolean =>
 	/^[A-Za-z0-9+/=\s]+$/u.test(value) && !value.includes('-----')
@@ -141,23 +140,8 @@ export const signStreamToken = (args: SignStreamTokenArgs): string => {
 		payload.accessRules = accessRules
 	}
 
-	const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`
-	const signature = createSign('RSA-SHA256').update(signingInput).sign(parseSigningKey(args))
-	return `${signingInput}.${base64url(signature)}`
+	return signRs256Jwt(header, payload, parseSigningKey(args))
 }
 
 /** @description Decodes (without verifying) a JWT's header and payload. Useful for debugging/tests. */
-export const decodeStreamToken = (
-	token: string,
-): { header: Record<string, unknown>; payload: Record<string, unknown> } => {
-	const [h, p] = token.split('.')
-	if (h === undefined || h === '' || p === undefined || p === '') {
-		throw new Error('Malformed token')
-	}
-	const header: unknown = JSON.parse(Buffer.from(h, 'base64url').toString('utf8'))
-	const payload: unknown = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'))
-	if (!isRecord(header) || !isRecord(payload)) {
-		throw new Error('Malformed token')
-	}
-	return { header, payload }
-}
+export { decodeJwt as decodeStreamToken } from '../jwt.js'

@@ -1,7 +1,7 @@
-import { createPrivateKey, createSign } from 'node:crypto'
+import { createPrivateKey } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 
-import { isRecord } from '../guards.js'
+import { signRs256Jwt } from '../jwt.js'
 
 /**
  * @description Token audiences (`aud`). A signed playback id needs one token per kind of request.
@@ -45,8 +45,6 @@ export type SignMuxTokenArgs = {
 	playbackId: string
 	type: MuxAudience
 } & MuxSigningKeyInput
-
-const base64url = (input: Buffer | string): string => Buffer.from(input).toString('base64url')
 
 const keyCache = new Map<string, KeyObject>()
 
@@ -104,25 +102,8 @@ export const signMuxToken = (args: SignMuxTokenArgs): string => {
 	const header = { alg: 'RS256', kid: keyId, typ: 'JWT' }
 	// Extra claims first, so they can never override the standard ones.
 	const payload = { ...claims, aud, exp: now + Math.floor(expiresIn), kid: keyId, sub: playbackId }
-	const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`
-	const signature = createSign('RSA-SHA256')
-		.update(signingInput)
-		.sign(parseMuxSigningKey(args.privateKey))
-	return `${signingInput}.${base64url(signature)}`
+	return signRs256Jwt(header, payload, parseMuxSigningKey(args.privateKey))
 }
 
 /** @description Decodes (without verifying) a JWT's header and payload. */
-export const decodeMuxToken = (
-	token: string,
-): { header: Record<string, unknown>; payload: Record<string, unknown> } => {
-	const [h, p] = token.split('.')
-	if (h === undefined || h === '' || p === undefined || p === '') {
-		throw new Error('Malformed token')
-	}
-	const header: unknown = JSON.parse(Buffer.from(h, 'base64url').toString('utf8'))
-	const payload: unknown = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'))
-	if (!isRecord(header) || !isRecord(payload)) {
-		throw new Error('Malformed token')
-	}
-	return { header, payload }
-}
+export { decodeJwt as decodeMuxToken } from '../jwt.js'

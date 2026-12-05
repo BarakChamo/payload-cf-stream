@@ -3,14 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { MuxVideoProvider } from '../../../src/providers/mux/provider.js'
 import { muxVideo } from '../../../src/providers/mux/provider.js'
 import { decodeMuxToken } from '../../../src/providers/mux/signing.js'
-import { FakeMux } from '../../../src/testing/mux.js'
+import type { FakeMux } from '../../../src/testing/mux.js'
 /**
  * @description MuxVideoProvider playback against the fake: public and signed URLs, posters, Mux
  * Data.
  */
 import { defined } from '../../helpers/defined.js'
 import { typed } from '../../helpers/typed.js'
-import { urlsOf } from './_helpers.js'
+import { urlsOf, resetFakeMux, startFakeMux } from './_helpers.js'
 
 /** @description The claims of the Mux token in `url`'s `param`. */
 const tokenPayload = (url: string, param = 'token') =>
@@ -24,12 +24,11 @@ describe('MuxVideoProvider against the fake', () => {
 	let mux: MuxVideoProvider
 
 	beforeAll(async () => {
-		fake = await new FakeMux({ autoProcess: false }).start()
+		fake = await startFakeMux()
 	})
 
 	beforeEach(() => {
-		fake.reset()
-		mux = muxVideo({ ...fake.providerOptions, ...fake.localSigningOptions() })
+		mux = resetFakeMux(fake)
 	})
 
 	afterAll(async () => {

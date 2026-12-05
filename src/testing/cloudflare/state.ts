@@ -196,6 +196,17 @@ export class CloudflareState {
 		return video
 	}
 
+	/** @description Finishes the upload of a video still waiting for its bytes; returns its id. */
+	public simulateUpload(uid: string): string {
+		const video = this.mustGet(uid)
+		if (video.status?.state === 'pendingupload') {
+			video.size = video.uploadLength ?? 1
+			video.uploadOffset = video.size
+			this.onUploaded(video)
+		}
+		return video.uid
+	}
+
 	public onUploaded(video: FakeVideo): void {
 		video.uploaded = new Date().toISOString()
 		video.status = { pctComplete: '0.000000', state: 'queued' }

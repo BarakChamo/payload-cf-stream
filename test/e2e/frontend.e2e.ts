@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { defined } from '../helpers/defined.js'
-import { createFrontendPage, removeFrontendPage } from './frontend.shared.js'
+import { registerFrontendPage } from './frontend.shared.js'
 import type { Doc } from './frontend.shared.js'
 import { statusOf } from './http.js'
 import { expected } from './providers.js'
@@ -17,12 +17,8 @@ test.describe('Video blocks and players on the frontend', () => {
 	let video: Doc
 	let pageId: number | string
 
-	test.beforeAll(async ({ browser }) => {
-		;({ pageId, video } = await createFrontendPage(browser))
-	})
-
-	test.afterAll(async ({ browser }) => {
-		await removeFrontendPage(browser, { pageId, video })
+	registerFrontendPage((frontend) => {
+		;({ pageId, video } = frontend)
 	})
 
 	test("layout blocks render the provider's player with the editor's settings", async ({

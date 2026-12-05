@@ -1,5 +1,6 @@
 import { isRecord, nonEmpty } from '../guards.js'
-import { ignoreError, networkErrorDetail, sleep } from '../http.js'
+import type { FetchInit } from '../http.js'
+import { fetchWithRetries, isRetryableStatus, retryDelayMs } from '../http.js'
 import type { MuxErrorBody } from './errors.js'
 import { MuxError } from './errors.js'
 
@@ -47,12 +48,6 @@ export interface MuxDataQuery {
 	order_by?: string
 	order_direction?: 'asc' | 'desc'
 	timeframe: [number, number]
-}
-
-interface FetchInit {
-	body: string | undefined
-	headers: Record<string, string>
-	method: string
 }
 
 /** @description Mux's `error` object of a failed response body (provider JSON). */
@@ -172,10 +167,7 @@ export class MuxClientBase {
 	 * has one, else exponential.
 	 */
 	protected backoff(attempt: number, response?: Response): number {
-		const retryAfter = Number(response?.headers.get('retry-after'))
-		return Number.isFinite(retryAfter) && retryAfter > 0
-			? Math.min(retryAfter * 1000, 30_000)
-			: this.retryBaseDelayMs * 2 ** (attempt - 1)
+		return retryDelayMs(this.retryBaseDelayMs, attempt - 1, response)
 	}
 
 	/**
@@ -184,40 +176,17 @@ export class MuxClientBase {
 	 * retry any method, the request was refused.
 	 */
 	private async fetchWithRetries(url: URL, init: FetchInit): Promise<Response> {
-		const idempotent = ['DELETE', 'GET', 'HEAD', 'PUT'].includes(init.method)
-		let attempt = 0
-		for (;;) {
-			const canRetry = attempt < this.maxRetries
-			const response = await this.tryFetch(url, init, idempotent && canRetry)
-			if (response === null) {
-				attempt += 1
-				await sleep(this.backoff(attempt))
-			} else {
-				const retryable =
-					response.status === 429 ||
-					(response.status >= 500 && (idempotent || response.status === 503))
-				if (!retryable || !canRetry) {
-					return response
-				}
-				attempt += 1
-				await response.body?.cancel().catch(ignoreError)
-				await sleep(this.backoff(attempt, response))
-			}
-		}
-	}
-
-	/** @description One fetch; `null` when it failed on the network and may be retried. */
-	private async tryFetch(url: URL, init: FetchInit, retry: boolean): Promise<null | Response> {
-		try {
-			return await this.fetchImpl(url, init)
-		} catch (error) {
-			if (retry) {
-				return null
-			}
-			throw new MuxError(
-				`Could not reach the Mux API (${init.method} ${url.pathname}): ${networkErrorDetail(error)}`,
-				0,
-			)
-		}
+		return fetchWithRetries(
+			{
+				baseDelayMs: this.retryBaseDelayMs,
+				fetch: this.fetchImpl,
+				isRetryable: isRetryableStatus,
+				maxRetries: this.maxRetries,
+				provider: 'Mux',
+				unreachable: (message) => new MuxError(message, 0),
+			},
+			url,
+			init,
+		)
 	}
 }
