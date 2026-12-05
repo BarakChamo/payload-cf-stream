@@ -99,6 +99,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | Captions upload | yes | WebVTT (or SRT), sent base64-encoded |
 | AI captions | yes | Bunny transcription, ISO 639-1 target languages. The track is named `<lang>-auto` |
 | Downloads | per library | MP4 fallback (`play_720p.mp4`…). Playback includes `downloadMp4` when the video has one. The admin shows "managed in your library settings" |
+| Watermarks | per library | Bunny's watermark is a library setting (your library → Encoding) for every video encoded afterwards. The plugin has no per-video watermark for Bunny and never changes library settings; the uploader shows no watermark choice. See [Watermarks](../watermarks.md) |
 | Webhooks | yes | Optional; see below |
 | `adoptExisting()` | yes | Pages through the library, 1000 videos per request. `creator` filters by the creator meta tag the plugin writes |
 | Metadata | meta tags | `meta` is stored as Bunny meta tags, plus a `creator` tag |

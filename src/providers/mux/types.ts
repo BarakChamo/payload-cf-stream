@@ -116,9 +116,32 @@ export type MuxUpload = {
   url?: string
 }
 
+/**
+ * How an overlay (watermark) image is placed on the video. Margins, width and height are percentages
+ * (`"5%"`, of the video's width or height) or pixels (`"40px"`, as if the video were 1920×1080).
+ */
+export type MuxOverlaySettings = {
+  height?: string
+  horizontal_align?: 'center' | 'left' | 'right'
+  horizontal_margin?: string
+  /** A percentage. Default `"100%"`. */
+  opacity?: string
+  /** Default `top`. */
+  vertical_align?: 'bottom' | 'middle' | 'top'
+  vertical_margin?: string
+  width?: string
+}
+
+/** An asset input: the video (first; omitted for uploads) or an overlay image with `overlay_settings`. */
+export type MuxInput = {
+  generated_subtitles?: { language_code: string; name?: string }[]
+  overlay_settings?: MuxOverlaySettings
+  url?: string
+}
+
 /** Settings shared by `POST /video/v1/assets` and an upload's `new_asset_settings`. */
 export type MuxNewAssetSettings = {
-  inputs?: { generated_subtitles?: { language_code: string; name?: string }[]; url?: string }[]
+  inputs?: MuxInput[]
   max_resolution_tier?: '1080p' | '1440p' | '2160p'
   meta?: MuxAssetMeta
   passthrough?: string
@@ -135,7 +158,7 @@ export type MuxCreateUploadRequest = {
   timeout?: number
 }
 
-export type MuxCreateAssetRequest = MuxNewAssetSettings & { inputs: { url: string }[] }
+export type MuxCreateAssetRequest = MuxNewAssetSettings & { inputs: MuxInput[] }
 
 export type MuxUpdateAssetRequest = {
   meta?: MuxAssetMeta

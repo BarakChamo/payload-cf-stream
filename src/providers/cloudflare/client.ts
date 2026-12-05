@@ -13,6 +13,8 @@ import type {
   StreamStorageUsage,
   StreamVideo,
   StreamVideoSettings,
+  StreamWatermark,
+  StreamWatermarkSettings,
   StreamWebhook,
   TusUploadRequest,
   TusUploadResult,
@@ -461,6 +463,32 @@ export class StreamClient {
 
   async deleteSigningKey(id: string): Promise<void> {
     await this.request(`/keys/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  }
+
+  // ---------------------------------------------------------------------------
+  // Watermark profiles
+  // ---------------------------------------------------------------------------
+
+  /** Creates a watermark profile from an image URL Cloudflare downloads (PNG, up to 2 MiB). */
+  createWatermark(url: string, settings: StreamWatermarkSettings = {}): Promise<StreamWatermark> {
+    return this.request<StreamWatermark>('/watermarks', { json: { ...settings, url }, method: 'POST' })
+  }
+
+  getWatermark(uid: string): Promise<StreamWatermark> {
+    return this.request<StreamWatermark>(`/watermarks/${encodeURIComponent(uid)}`)
+  }
+
+  /** Deletes a watermark profile. Resolves `false` if it did not exist. Videos keep their watermark. */
+  async deleteWatermark(uid: string): Promise<boolean> {
+    try {
+      await this.request(`/watermarks/${encodeURIComponent(uid)}`, { method: 'DELETE' })
+      return true
+    } catch (err) {
+      if (err instanceof CloudflareStreamError && err.isNotFound) {
+        return false
+      }
+      throw err
+    }
   }
 
   // ---------------------------------------------------------------------------

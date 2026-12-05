@@ -33,6 +33,7 @@ import {
   MUX_DOWNLOAD_RESOLUTIONS,
   muxAssetToNeutral,
   muxDownloadsToNeutral,
+  muxOverlayInput,
   muxTracksToCaptions,
   muxUploadError,
   usesLegacyMp4Support,
@@ -62,6 +63,8 @@ export const MUX_CAPABILITIES: ProviderCapabilities = {
   // Mux Data: needs a token with Mux Data read access, and a Mux Data SDK in the player.
   stats: MUX_STATS_CAPABILITY,
   uploadProtocols: ['put-chunked'],
+  // An overlay image input (`overlay_settings`) on every new asset; Mux has no reusable profiles.
+  watermarks: 'overlay',
   webhooks: true,
 }
 
@@ -220,6 +223,8 @@ export class MuxVideoProvider implements VideoProvider {
     }
     const { upload } = this.options
     return {
+      // Uploads have no video input: the file is the video, so the overlay is the only input.
+      ...(input.watermark ? { inputs: [muxOverlayInput(input.watermark)] } : {}),
       ...(Object.keys(meta).length ? { meta } : {}),
       ...(upload.maxResolutionTier ? { max_resolution_tier: upload.maxResolutionTier } : {}),
       ...(metaToPassthrough(input.meta) ? { passthrough: metaToPassthrough(input.meta) } : {}),
@@ -249,7 +254,9 @@ export class MuxVideoProvider implements VideoProvider {
   }
 
   async importFromUrl(input: ImportInput): Promise<NeutralAsset> {
-    const asset = await this.client.createAsset({ ...this.assetSettings(input), inputs: [{ url: input.url }] })
+    const settings = this.assetSettings(input)
+    // The video is the first input; a watermark follows it.
+    const asset = await this.client.createAsset({ ...settings, inputs: [{ url: input.url }, ...(settings.inputs ?? [])] })
     return muxAssetToNeutral(asset)
   }
 

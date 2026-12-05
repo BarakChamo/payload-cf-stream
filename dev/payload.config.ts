@@ -73,6 +73,8 @@ const memberUploads = {
   },
   // Editors can use images from the media collection as posters.
   poster: { imageCollection: 'media' },
+  // Watermark profiles (images from `media` too, or a public URL), chosen when uploading.
+  watermarks: true,
 } satisfies Partial<VideoPluginOptions>
 
 // Lets the E2E suite force resumable (tus) uploads with small files.

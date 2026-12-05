@@ -14,6 +14,7 @@ import type {
   StoredAsset,
   UploadInput,
   VideoProvider,
+  WatermarkInput,
 } from '../../core/provider.js'
 import type { ProviderStats } from '../../core/stats.js'
 import type { CloudflareStreamOptions, ResolvedCloudflareStreamOptions } from './options.js'
@@ -23,7 +24,7 @@ import { CLOUDFLARE_GENERATED_CAPTION_LANGUAGES } from './types.js'
 
 import { CLOUDFLARE_STATS_CAPABILITY, StreamAnalytics } from './analytics.js'
 import { CloudflareStreamError, hasCustomMeta, StreamClient } from './client.js'
-import { captionToNeutral, downloadsToNeutral, secondsToPct, videoToAsset } from './mapping.js'
+import { captionToNeutral, downloadsToNeutral, secondsToPct, videoToAsset, watermarkSettings } from './mapping.js'
 import { MAX_TOKEN_TTL_SECONDS, resolveCloudflareOptions } from './options.js'
 import { signStreamToken } from './signing.js'
 import {
@@ -54,6 +55,8 @@ export const CLOUDFLARE_CAPABILITIES: ProviderCapabilities = {
   // Minutes delivered and countries, from the GraphQL Analytics API (see analytics.ts).
   stats: CLOUDFLARE_STATS_CAPABILITY,
   uploadProtocols: ['post', 'tus'],
+  // Watermark profiles (`/stream/watermarks`), applied to new videos by uid.
+  watermarks: 'profiles',
   webhooks: true,
 }
 
@@ -79,6 +82,7 @@ export class CloudflareStreamProvider implements VideoProvider {
   readonly maxTokenTtlSeconds = MAX_TOKEN_TTL_SECONDS
   readonly options: ResolvedCloudflareStreamOptions
   readonly stats: ProviderStats
+  readonly watermarks: NonNullable<VideoProvider['watermarks']>
   readonly webhook?: ProviderWebhook
   readonly webhookSetup: WebhookSetup = {
     apiRegistration: true,
@@ -133,6 +137,11 @@ export class CloudflareStreamProvider implements VideoProvider {
       create: async (ref, type) => this.listDownloads(ref, downloadsToNeutral(await this.client.createDownload(requireAssetId(ref), type))),
       list: (ref) => this.listDownloads(ref),
       remove: async (ref, type) => this.client.deleteDownload(requireAssetId(ref), type),
+    }
+
+    this.watermarks = {
+      createProfile: async (spec) => (await this.client.createWatermark(spec.imageUrl, watermarkSettings(spec))).uid,
+      deleteProfile: async (id) => void (await this.client.deleteWatermark(id)),
     }
 
     if (this.options.webhook.secret) {
@@ -222,6 +231,17 @@ export class CloudflareStreamProvider implements VideoProvider {
     return days ? isoSeconds(new Date(Date.now() + days * 86_400_000)) : undefined
   }
 
+  /** The watermark profile for a new video: the chosen one, none (`null`), or `upload.watermarkUID`. */
+  private watermarkUid(watermark: null | undefined | WatermarkInput): string | undefined {
+    if (watermark === null) {
+      return undefined
+    }
+    if (watermark && !watermark.profileId) {
+      throw new CloudflareStreamError('cloudflare: the watermark has no Cloudflare profile yet', 400)
+    }
+    return watermark?.profileId ?? this.options.upload.watermarkUID
+  }
+
   private allowedOrigins(requested: string[] | undefined): string[] | undefined {
     const origins = requested ?? this.options.upload.allowedOrigins
     return origins.length ? origins : undefined
@@ -232,6 +252,7 @@ export class CloudflareStreamProvider implements VideoProvider {
     const maxDurationSeconds = Math.min(input.maxDurationSeconds ?? upload.maxDurationSeconds, upload.maxDurationSeconds)
     const expiry = isoSeconds(new Date(Date.now() + upload.expiryMinutes * 60_000))
     const allowedOrigins = this.allowedOrigins(input.allowedOrigins)
+    const watermarkUID = this.watermarkUid(input.watermark)
     if (input.size > upload.directUploadMaxBytes) {
       const tus = await this.client.createTusUpload({
         allowedOrigins,
@@ -242,7 +263,7 @@ export class CloudflareStreamProvider implements VideoProvider {
         requireSignedURLs: input.signedPlayback,
         scheduledDeletion: this.scheduledDeletion(),
         uploadLength: input.size,
-        watermarkUID: upload.watermarkUID,
+        watermarkUID,
       })
       // tus metadata carries only the name; other meta is set on the (still empty) video right away.
       const meta = { ...input.meta, name: input.title }
@@ -262,13 +283,14 @@ export class CloudflareStreamProvider implements VideoProvider {
       meta: { ...input.meta, name: input.title },
       requireSignedURLs: input.signedPlayback,
       scheduledDeletion: this.scheduledDeletion(),
-      ...(upload.watermarkUID ? { watermark: { uid: upload.watermarkUID } } : {}),
+      ...(watermarkUID ? { watermark: { uid: watermarkUID } } : {}),
     })
     // Cloudflare renames the video after the uploaded file, so the file carries the title.
     return { fileName: input.title, protocol: 'post', ref: { assetId: direct.uid }, url: direct.uploadURL }
   }
 
   async importFromUrl(input: ImportInput): Promise<NeutralAsset> {
+    const watermarkUID = this.watermarkUid(input.watermark)
     const video = await this.client.uploadFromUrl({
       allowedOrigins: this.allowedOrigins(input.allowedOrigins),
       creator: input.creator,
@@ -276,13 +298,14 @@ export class CloudflareStreamProvider implements VideoProvider {
       requireSignedURLs: input.signedPlayback,
       scheduledDeletion: this.scheduledDeletion(),
       input: input.url,
-      ...(this.options.upload.watermarkUID ? { watermark: { uid: this.options.upload.watermarkUID } } : {}),
+      ...(watermarkUID ? { watermark: { uid: watermarkUID } } : {}),
     })
     return this.asset(video)
   }
 
   async uploadFile(input: ServerUploadInput): Promise<NeutralAsset> {
     const { upload } = this.options
+    const watermarkUID = this.watermarkUid(input.watermark)
     // Every setting is sent when the upload is created (see StreamClient.uploadFile).
     const video = await this.client.uploadFile(input.file, {
       allowedOrigins: this.allowedOrigins(input.allowedOrigins),
@@ -294,7 +317,7 @@ export class CloudflareStreamProvider implements VideoProvider {
       meta: { ...input.meta, name: input.title },
       requireSignedURLs: input.signedPlayback,
       scheduledDeletion: this.scheduledDeletion(),
-      ...(upload.watermarkUID ? { watermark: { uid: upload.watermarkUID } } : {}),
+      ...(watermarkUID ? { watermark: { uid: watermarkUID } } : {}),
     })
     return this.asset(video)
   }

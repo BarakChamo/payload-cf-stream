@@ -23,6 +23,8 @@ export type VideoFieldClientProps = {
   pollIntervalMs?: number
   /** The configured providers and what they support. */
   providers?: ClientProviderInfo[]
+  /** Offer a watermark choice when uploading (`watermarks` option). */
+  watermarks?: boolean
 }
 
 const FIELDS_FROM_SYNC = [
@@ -125,7 +127,7 @@ const URL_KEYS = [
  */
 export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Partial<VideoFieldClientProps>> = (props) => {
   const clientProps = { ...props.clientProps, ...props } as VideoFieldClientProps
-  const { collectionSlug, defaultProvider, pollIntervalMs = 3000, providers = [] } = clientProps
+  const { collectionSlug, defaultProvider, pollIntervalMs = 3000, providers = [], watermarks } = clientProps
   const { id } = useDocumentInfo()
   const { adminRoute, api } = usePluginApi(collectionSlug)
   const t = useT()
@@ -142,6 +144,7 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
   const formErrorCode = useFormFields(([fields]) => fields['error.code']?.value as null | string | undefined)
   const formErrorMessage = useFormFields(([fields]) => fields['error.message']?.value as null | string | undefined)
   const formSigned = useFormFields(([fields]) => fields.signedPlayback?.value as boolean | undefined)
+  const formWatermark = useFormFields(([fields]) => fields.watermark?.value as null | number | string | undefined)
   const [synced, setSynced] = useState<null | Partial<VideoDoc>>(null)
   const [replacing, setReplacing] = useState(false)
   const [syncError, setSyncError] = useState<null | string>(null)
@@ -170,8 +173,13 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
       for (const path of FIELDS_FROM_SYNC) {
         dispatchFields({ type: 'UPDATE', path, value: doc[path] ?? null } as never)
       }
+      if (watermarks) {
+        // A replacement may have another watermark.
+        const watermark = doc.watermark
+        dispatchFields({ type: 'UPDATE', path: 'watermark', value: (typeof watermark === 'object' ? watermark?.id : watermark) ?? null } as never)
+      }
     },
-    [dispatchFields],
+    [dispatchFields, watermarks],
   )
 
   const sync = useCallback(async () => {
@@ -224,6 +232,7 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
           }}
           provider={defaultProvider}
           providers={providers}
+          watermarks={watermarks}
         />
         <span className="pvs-muted">{t('payload-video-streaming:uploadCreatesDocument')}</span>
       </div>
@@ -247,6 +256,11 @@ export const VideoField: React.FC<{ clientProps?: VideoFieldClientProps } & Part
             await sync()
             setReplacing(false)
           }}
+          provider={providerId}
+          providers={providers}
+          // A replacement keeps the video's watermark unless the editor picks another.
+          watermark={(uid || pendingUpload) && formWatermark !== undefined ? formWatermark : undefined}
+          watermarks={watermarks}
         />
       </div>
     )

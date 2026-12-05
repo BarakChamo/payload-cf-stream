@@ -102,6 +102,17 @@ const parseBoolean = (value: unknown): boolean | undefined =>
 
 const optionalString = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
 
+/** An upload's `watermark`: an id, `null` (none) or undefined (the default). */
+const watermarkChoice = (value: unknown): null | number | string | undefined => {
+  if (value === undefined || value === null) {
+    return value
+  }
+  if ((typeof value !== 'string' && typeof value !== 'number') || value === '') {
+    throw new HttpError(400, '`watermark` must be a watermark id, or null for none')
+  }
+  return value
+}
+
 /** The browser origin of a request, for providers that lock upload URLs to it. */
 const requestOrigin = (req: PayloadRequest): string | undefined => req.headers.get('origin') || undefined
 
@@ -138,6 +149,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
         size: number
         title: string
         type: string
+        watermark: null | number | string
       }>(req)
       const size = Number(body.size)
       if (!Number.isFinite(size) || size <= 0) {
@@ -182,6 +194,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
         req,
         signedPlayback: parseBoolean(body.signedPlayback),
         size,
+        watermark: watermarkChoice(body.watermark),
       })
       return jsonResponse(result, { status: 201 })
     }),
@@ -191,7 +204,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
 
   const importFromUrl: Endpoint = {
     handler: handle(async (req) => {
-      const body = await readJsonBody<{ provider: string; signedPlayback: boolean; title: string; url: string }>(req)
+      const body = await readJsonBody<{ provider: string; signedPlayback: boolean; title: string; url: string; watermark: null | number | string }>(req)
       if (!body.url || typeof body.url !== 'string') {
         throw new HttpError(400, '`url` is required')
       }
@@ -220,11 +233,25 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
         req,
         signedPlayback: parseBoolean(body.signedPlayback),
         url: body.url,
+        watermark: watermarkChoice(body.watermark),
       })
       return jsonResponse({ doc: await visibleDoc(doc, req) }, { status: 201 })
     }),
     method: 'post',
     path: '/import',
+  }
+
+  /** The watermarks uploaders may choose, for anyone who may create or update videos. */
+  const watermarks: Endpoint = {
+    handler: handle(async (req) => {
+      const create = await resolveCollectionAccess({ collectionSlug: slug, operation: 'create', req })
+      if (create === false && (await resolveCollectionAccess({ collectionSlug: slug, operation: 'update', req })) === false) {
+        throw new HttpError(403, 'You are not allowed to perform this action.')
+      }
+      return jsonResponse(await service.listWatermarks(req), { headers: { 'Cache-Control': 'private, no-store' } })
+    }),
+    method: 'get',
+    path: '/watermarks/options',
   }
 
   const syncPending: Endpoint = {
@@ -543,6 +570,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
   return [
     createUpload,
     importFromUrl,
+    ...(service.options.watermarks ? [watermarks] : []),
     syncPending,
     webhook,
     webhookStatus,

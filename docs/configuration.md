@@ -111,6 +111,11 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `playback.embeddedFields` | `[]` | More fields visitors get on embedded videos, besides those a player needs (`EMBEDDED_VIDEO_FIELDS`). See [Rendering videos](./rendering.md#who-can-watch) |
 | `playback.embedded` | `true` | Visitors who can read a document can watch the videos it embeds (video fields, blocks, rich text), even without read access to the videos collection. Restricted videos are excluded: signed playback, unapproved ones with `moderation`, and those `access.playback` denies. See [Rendering videos](./rendering.md#who-can-watch) |
 | `access.playback` (on reads) | | When it denies a reader, the virtual `playback` field has no URLs, signed or not |
+| `watermarks` | `false` | `true` (or an object) adds watermark profiles: a `video-watermarks` collection and a "Watermark" choice when uploading, for Cloudflare and Mux. See [Watermarks](./watermarks.md) |
+| `watermarks.default` | (none) | The `name` of the profile new videos get unless the upload chooses another one, or none (`watermark: null`) |
+| `watermarks.imageCollection` | `poster.imageCollection` | An upload collection to pick watermark images from. Without it, editors enter an image URL |
+| `watermarks.access` | manage: unrestricted videos `update`; read: videos `create` or `update` | Access control for the watermarks collection |
+| `watermarks.slug` / `.adminGroup` / `.override` | `video-watermarks` / `collection.adminGroup` / (none) | Collection slug, admin group, and a last chance to change the collection |
 | `videoBlock` | `false` | `true` (or `{ slug, defaults, fields, … }`) registers the video block in `config.blocks`, so fields and Lexical can reference it by slug |
 | `syncPendingTask` | `false` | `true` registers the `videoSyncPending` Payload jobs task (queue or run it yourself) |
 | `syncPendingTask.cron` | (none) | How often to sync pending videos, e.g. `'*/5 * * * *'` (5 fields, or 6 with seconds). Adds the schedule and a `jobs.autoRun` entry, so nothing else is needed |
@@ -146,7 +151,7 @@ The admin UI's text comes from Payload's `i18n.translations`, under the `payload
 | `upload.tusChunkSize` | 50 MiB | Normalised to Cloudflare's rules (5–200 MiB, multiple of 256 KiB) |
 | `upload.allowedOrigins` | `[]` | Hostnames allowed to embed new videos |
 | `upload.expiryMinutes` | `360` | How long an upload URL stays valid |
-| `upload.watermarkUID` | (none) | Watermark profile applied to new uploads |
+| `upload.watermarkUID` | (none) | Watermark profile applied to new uploads that choose no watermark (see the plugin's [`watermarks`](./watermarks.md)) |
 | `upload.scheduledDeletionDays` | (none) | Auto-delete new videos after N days (30 to 1096, Cloudflare's limits) |
 | `playback.accessRules` | (none) | Default [access rules](https://developers.cloudflare.com/stream/viewing-videos/securing-your-stream/) embedded in tokens (at most 5) |
 | `playback.iframe` / `playback.thumbnail` | (none) | Default iframe player and thumbnail options |

@@ -2,7 +2,7 @@ import type { StatsAdminSection, StatsRangeName } from './core/stats.js'
 import type { VideoBlockArgs } from './blocks.js'
 import type { CollectionConfig, PayloadRequest, TaskConfig } from 'payload'
 
-import type { DirectUpload, PlaybackUrls, VideoProvider, WebhookSetup } from './core/provider.js'
+import type { DirectUpload, PlaybackUrls, VideoProvider, WatermarkPosition, WebhookSetup } from './core/provider.js'
 import type { VideoStatus } from './core/status.js'
 
 /** The shape of a video document stored by the plugin. */
@@ -76,7 +76,29 @@ export type VideoDoc = {
   uploadedAt?: null | string
   /** Pending upload id, for providers that create the asset in a second step (Mux). */
   uploadId?: null | string
+  /** The watermark burned in when the video was encoded (an id, or the document when populated), with `watermarks`. */
+  watermark?: null | number | string | { id: number | string; name?: string }
   width?: null | number
+}
+
+export const DEFAULT_WATERMARKS_SLUG = 'video-watermarks'
+
+/** A watermark document (`watermarks` option). Margin and scale are percentages of the video's width. */
+export type WatermarkDoc = {
+  id: number | string
+  /** An upload (with `watermarks.imageCollection`), or `url`. */
+  image?: null | number | string | { id: number | string; url?: null | string }
+  /** The image's absolute URL, resolved on save. */
+  imageUrl?: null | string
+  margin?: null | number
+  name: string
+  /** 0–100. */
+  opacity?: null | number
+  position?: null | WatermarkPosition
+  /** Provider profiles made from it, by provider id (`key`: the settings they were made from). */
+  profiles?: null | Record<string, { id: string; key: string }>
+  scale?: null | number
+  url?: null | string
 }
 
 export type VideoAccessArgs = {
@@ -395,7 +417,38 @@ export type VideoPluginOptions = {
    * Not needed when you use `videoBlock()` inline. Default false.
    */
   videoBlock?: boolean | Omit<VideoBlockArgs, 'collectionSlug'>
+  /**
+   * Watermark profiles: adds a `video-watermarks` collection (name, image, position, margin, size,
+   * opacity) and a "Watermark" choice when uploading, for providers that support watermarks (Cloudflare
+   * profiles, Mux overlays). Watermarks are burned in while a video is encoded: they can't be changed
+   * afterwards. `true` uses the defaults below. Default false.
+   */
+  watermarks?:
+    | boolean
+    | {
+        /**
+         * Access control for the watermarks collection, passed to Payload. Default: users with unrestricted
+         * `update` access to videos manage watermarks; users who may create or update videos read them.
+         */
+        access?: CollectionConfig['access']
+        /** Admin sidebar group. Default: the videos collection's `collection.adminGroup`. */
+        adminGroup?: Record<string, string> | string
+        /**
+         * The `name` of the watermark new videos get when the upload doesn't choose one. Uploads can still
+         * choose another one, or none. Default: none.
+         */
+        default?: string
+        /** An upload collection (e.g. `media`) to pick watermark images from. Default: `poster.imageCollection`. */
+        imageCollection?: string
+        /** Last chance to modify the generated collection config. */
+        override?: (collection: CollectionConfig) => CollectionConfig
+        /** Default `video-watermarks`. */
+        slug?: string
+      }
 }
+
+/** The settings of `watermarks`, resolved. */
+export type ResolvedWatermarks = { slug: string } & Omit<Extract<VideoPluginOptions['watermarks'], object>, 'slug'>
 
 export type ResolvedVideoOptions = {
   access: NonNullable<VideoPluginOptions['access']>
@@ -453,6 +506,7 @@ export type ResolvedVideoOptions = {
     thumbnailTime?: number
     validate?: NonNullable<VideoPluginOptions['upload']>['validate']
   }
+  watermarks?: ResolvedWatermarks
 }
 
 /** Result of the playback endpoint / server API, and the virtual `playback` field. */

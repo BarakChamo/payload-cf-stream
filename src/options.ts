@@ -1,6 +1,8 @@
 import type { TaskConfig } from 'payload'
 
-import type { ResolvedVideoOptions, VideoPluginOptions } from './types.js'
+import type { ResolvedVideoOptions, ResolvedWatermarks, VideoPluginOptions } from './types.js'
+
+import { DEFAULT_WATERMARKS_SLUG } from './types.js'
 import { STATS_ADMIN_SECTIONS, STATS_RANGES } from './core/stats.js'
 
 import { ProviderRegistry } from './core/registry.js'
@@ -182,6 +184,39 @@ export const resolveOptions = (
   if (validate !== undefined && typeof validate !== 'function') {
     fail('`upload.validate` must be a function')
   }
+  const watermarksOption = options.watermarks
+  let watermarks: ResolvedWatermarks | undefined
+  if (watermarksOption) {
+    const config = watermarksOption === true ? {} : watermarksOption
+    if (typeof config !== 'object') {
+      fail('`watermarks` must be true, false or an object')
+    }
+    const watermarksSlug = config.slug ?? DEFAULT_WATERMARKS_SLUG
+    if (!/^[a-z0-9-_]+$/i.test(watermarksSlug)) {
+      fail(`invalid \`watermarks.slug\` "${watermarksSlug}"`)
+    }
+    if (watermarksSlug === slug) {
+      fail('`watermarks.slug` must differ from the videos collection slug')
+    }
+    if (config.default !== undefined && (typeof config.default !== 'string' || !config.default.trim())) {
+      fail('`watermarks.default` must be the name of a watermark')
+    }
+    if (config.imageCollection !== undefined && (typeof config.imageCollection !== 'string' || !config.imageCollection)) {
+      fail('`watermarks.imageCollection` must be the slug of an upload collection')
+    }
+    if (config.override !== undefined && typeof config.override !== 'function') {
+      fail('`watermarks.override` must be a function')
+    }
+    watermarks = {
+      access: config.access,
+      adminGroup: config.adminGroup ?? options.collection?.adminGroup,
+      default: config.default?.trim(),
+      imageCollection: config.imageCollection ?? (options.poster?.imageCollection || undefined),
+      override: config.override,
+      slug: watermarksSlug,
+    }
+  }
+
   for (const [name, hook] of Object.entries(options.hooks ?? {})) {
     if (hook !== undefined && typeof hook !== 'function') {
       fail(`\`hooks.${name}\` must be a function`)
@@ -228,5 +263,6 @@ export const resolveOptions = (
       thumbnailTime,
       validate,
     },
+    watermarks,
   }
 }

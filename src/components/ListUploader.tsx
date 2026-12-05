@@ -11,17 +11,17 @@ import { WebhookStatusPanel } from './WebhookStatusPanel.js'
 import { usePluginApi } from './usePluginApi.js'
 import { useT } from './useT.js'
 
-export type ListUploaderProps = { collectionSlug: string; defaultProvider?: string; providers?: ClientProviderInfo[] }
+export type ListUploaderProps = { collectionSlug: string; defaultProvider?: string; providers?: ClientProviderInfo[]; watermarks?: boolean }
 
 /** Shown above the videos list: quick upload and import-from-URL. */
 export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partial<ListUploaderProps>> = (props) => {
-  const { collectionSlug, defaultProvider, providers = [] } = { ...props.clientProps, ...props } as ListUploaderProps
+  const { collectionSlug, defaultProvider, providers = [], watermarks } = { ...props.clientProps, ...props } as ListUploaderProps
   const provider = providers.find((p) => p.id === defaultProvider) ?? providers[0]
   const canImport = providers.some((p) => p.capabilities.importFromUrl)
   const { adminRoute, api } = usePluginApi(collectionSlug)
   const t = useT()
   const [mode, setMode] = useState<'bulk' | 'closed' | 'import' | 'upload'>('closed')
-  const [bulk, setBulk] = useState<{ files: File[]; provider?: string }>({ files: [] })
+  const [bulk, setBulk] = useState<{ files: File[]; provider?: string; watermark?: null | number | string }>({ files: [] })
   const [url, setUrl] = useState('')
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,12 +53,13 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
         <Uploader
           api={api}
           onComplete={(result) => open(result.id)}
-          onFiles={(files, chosen) => {
-            setBulk({ files, provider: chosen })
+          onFiles={(files, chosen, watermark) => {
+            setBulk({ files, provider: chosen, watermark })
             setMode('bulk')
           }}
           provider={provider?.id}
           providers={providers}
+          watermarks={watermarks}
         />
       )}
       {mode === 'bulk' && (
@@ -68,6 +69,7 @@ export const ListUploader: React.FC<{ clientProps?: ListUploaderProps } & Partia
           initialFiles={bulk.files}
           onClose={() => window.location.reload()}
           provider={bulk.provider}
+          watermark={bulk.watermark}
         />
       )}
       {mode === 'import' && (
