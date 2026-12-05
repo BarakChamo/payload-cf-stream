@@ -1,4 +1,4 @@
-import type { StatsRangeName } from './core/stats.js'
+import type { StatsAdminSection, StatsRangeName } from './core/stats.js'
 import type { VideoBlockArgs } from './blocks.js'
 import type { CollectionConfig, PayloadRequest, TaskConfig } from 'payload'
 
@@ -239,6 +239,18 @@ export type VideoPluginOptions = {
     | {
         /** How long fetched stats are reused, in seconds. Providers rate-limit analytics queries. Default 900. 0 disables caching. */
         cacheSeconds?: number
+        /**
+         * The "Viewing stats" panel on each video's edit view (tables; loads when opened). `false` hides
+         * it; the API still works. Shown to users with `access.stats`.
+         */
+        admin?:
+          | false
+          | {
+              /** Start collapsed. Default false. */
+              collapsed?: boolean
+              /** Tables to show, in this order. Default: all (`totals`, `daily`, `countries`, `retention`). */
+              sections?: StatsAdminSection[]
+            }
         /** Range used when none is given. Default `30d`. */
         defaultRange?: StatsRangeName
         /** Only these providers (ids) serve stats, e.g. when one account's token can't read analytics. Default: all. */
@@ -360,7 +372,13 @@ export type ResolvedVideoOptions = {
   moderation?: ResolvedModeration
   ownership?: ResolvedOwnership
   poster: { imageCollection?: string }
-  stats: { cacheSeconds: number; defaultRange: StatsRangeName; enabled: boolean; providers?: string[] }
+  stats: {
+    admin: false | { collapsed: boolean; sections: StatsAdminSection[] }
+    cacheSeconds: number
+    defaultRange: StatsRangeName
+    enabled: boolean
+    providers?: string[]
+  }
   playback: {
     coverDuration: { factor: number; marginSeconds: number } | false
     expiresIn: number

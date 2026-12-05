@@ -1,5 +1,5 @@
 import type { ResolvedVideoOptions, VideoPluginOptions } from './types.js'
-import { STATS_RANGES } from './core/stats.js'
+import { STATS_ADMIN_SECTIONS, STATS_RANGES } from './core/stats.js'
 
 import { ProviderRegistry } from './core/registry.js'
 
@@ -36,6 +36,12 @@ export const resolveOptions = (
   }
   if (statsOptions?.defaultRange && !(statsOptions.defaultRange in STATS_RANGES)) {
     fail(`\`stats.defaultRange\` must be one of ${Object.keys(STATS_RANGES).join(', ')}`)
+  }
+  const adminOptions = statsOptions?.admin === false ? undefined : statsOptions?.admin
+  for (const section of adminOptions?.sections ?? []) {
+    if (!(STATS_ADMIN_SECTIONS as readonly string[]).includes(section)) {
+      fail(`\`stats.admin.sections\` has an unknown section "${section}" (use ${STATS_ADMIN_SECTIONS.join(', ')})`)
+    }
   }
   for (const id of statsOptions?.providers ?? []) {
     if (!providers.some((p) => p.id === id)) {
@@ -166,6 +172,10 @@ export const resolveOptions = (
     hooks: options.hooks ?? {},
     poster: { imageCollection: options.poster?.imageCollection || undefined },
     stats: {
+      admin:
+        statsOptions?.admin === false
+          ? false
+          : { collapsed: adminOptions?.collapsed ?? false, sections: adminOptions?.sections ?? [...STATS_ADMIN_SECTIONS] },
       cacheSeconds: statsOptions?.cacheSeconds ?? 900,
       defaultRange: statsOptions?.defaultRange ?? '30d',
       enabled: options.stats !== false,

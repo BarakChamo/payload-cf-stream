@@ -65,6 +65,10 @@ export type ProviderStats = {
   video(ref: { assetId: string; playbackId?: null | string }, query: StatsQuery): Promise<VideoStats>
 }
 
+/** Tables of the admin's stats panel, in display order. */
+export const STATS_ADMIN_SECTIONS = ['totals', 'daily', 'countries', 'retention'] as const
+export type StatsAdminSection = (typeof STATS_ADMIN_SECTIONS)[number]
+
 /** Ranges the endpoint and `stats()` accept by name. */
 export const STATS_RANGES = { '7d': 7, '30d': 30, '90d': 90 } as const
 export type StatsRangeName = keyof typeof STATS_RANGES

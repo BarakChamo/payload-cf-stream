@@ -1,6 +1,32 @@
 # Viewing stats
 
-Read how often and how long each video is watched, from the provider that hosts it. Stats come back in one shape for every provider, through the server API or a REST endpoint. Showing them in the admin is planned.
+Read how often and how long each video is watched, from the provider that hosts it. Stats come back in one shape for every provider, through the server API, a REST endpoint, or the "Viewing stats" panel on each video in the admin.
+
+## In the admin
+
+Each video's edit view has a **Viewing stats** panel below the poster section (a `viewingStats` UI field), for users who may read stats (`access.stats`). It loads when it's open and in view, and shows tables:
+
+- **Totals:** views, watch time, unique viewers and average watch time per view, as far as the provider reports them.
+- **By day:** days with activity, newest first, or every day of the range.
+- **Countries:** views, watch time and share; the top 10, or all.
+- **Audience retention:** the share still watching at every tenth of the video, for providers with a heatmap.
+
+It switches between the last 7, 30 and 90 days (only ranges the provider keeps), refreshes on demand, and says what the provider's numbers mean and when they were fetched. Configure it with `stats.admin`:
+
+```ts
+videoPlugin({
+  stats: {
+    admin: {
+      sections: ['totals', 'daily'], // tables to show, in this order (default: totals, daily, countries, retention)
+      collapsed: true,                // start closed; nothing loads until it's opened
+    },
+    // admin: false → no panel (the API still works)
+  },
+  // …
+})
+```
+
+For custom admin views, `payload-video-streaming/client` exports the panel (`VideoStatsPanel`, given an API client and a video id) and the field (`VideoStatsField`).
 
 ## Reading stats
 

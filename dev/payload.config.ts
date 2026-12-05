@@ -168,6 +168,8 @@ export default buildConfig({
   ],
   blocks: [heroBlock],
   db: sqliteAdapter({
+    // Wait for a concurrent write instead of failing at once (several requests write while a page loads).
+    busyTimeout: 5000,
     client: { url: process.env.DATABASE_URL || `file:${path.resolve(dirname, process.env.DEV_DB_FILE || 'dev.db')}` },
   }),
   onInit: async (payload) => {

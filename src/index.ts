@@ -35,9 +35,10 @@ export { posterCapabilities } from './core/provider.js'
 export { ProviderRegistry, validateProvider } from './core/registry.js'
 export { buildStoryboardVtt, formatVttTime, parseStoryboardVtt, storyboardCueAt, storyboardInterval } from './core/storyboard.js'
 export type { StoryboardCue } from './core/storyboard.js'
-export { fillSeries, resolveStatsQuery, STATS_RANGES, statsBuckets } from './core/stats.js'
+export { fillSeries, resolveStatsQuery, STATS_ADMIN_SECTIONS, STATS_RANGES, statsBuckets } from './core/stats.js'
 export type {
   ProviderStats,
+  StatsAdminSection,
   StatsCapability,
   StatsGranularity,
   StatsMetric,

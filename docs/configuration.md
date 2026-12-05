@@ -103,6 +103,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `playback.populateOnRead` | `true` | Adds the virtual `playback` field on reads |
 | `stats` | on | Viewing stats. `false` turns them off (no endpoints). See [Viewing stats](./stats.md) |
 | `stats.cacheSeconds` | `900` | How long viewing stats are reused before asking the provider again. `0` turns caching off |
+| `stats.admin` | on | The "Viewing stats" panel on each video: `{ sections, collapsed }`, or `false` for no panel. See [Viewing stats](./stats.md#in-the-admin) |
 | `stats.defaultRange` | `30d` | Range used when a request names none (`7d`, `30d`, `90d`) |
 | `stats.providers` | all | Only these providers (ids) serve stats |
 | `poster.imageCollection` | (none) | An upload collection (e.g. `media`) editors can pick poster images from. Without it, posters are frames or animated clips. See [Posters](./rendering.md#posters) |

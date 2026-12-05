@@ -320,12 +320,32 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
             name: 'videoField',
             type: 'ui',
             admin: {
-              components: { Field: { clientProps, path: `${PKG}/client#VideoField` } },
+              components: {
+                Field: { clientProps, path: `${PKG}/client#VideoField` },
+              },
             },
           },
         ] as Field[])
       : []),
     posterSection(service, enabled, clientProps),
+    // Viewing stats, after the editing tools: long tables shouldn't push them down the page.
+    ...(enabled && service.options.stats.enabled && service.options.stats.admin
+      ? ([
+          {
+            name: 'viewingStats',
+            type: 'ui',
+            admin: {
+              components: {
+                Field: {
+                  clientProps: { ...clientProps, panel: { ...service.options.stats.admin, defaultRange: service.options.stats.defaultRange } },
+                  path: `${PKG}/client#VideoStatsField`,
+                },
+              },
+              condition: (data) => Boolean(data?.assetId),
+            },
+          },
+        ] as Field[])
+      : []),
     {
       name: 'provider',
       type: 'text',
