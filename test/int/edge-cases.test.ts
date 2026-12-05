@@ -1,21 +1,24 @@
-/**
- * @description Failure paths and less common branches: provider clean-up on delete, rollback when the document
- * write fails, validation, disabled webhooks and size limits.
- */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { getVideo, VideoService } from '../../src/index.js'
 import { resolveOptions } from '../../src/options.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
+/**
+ * @description Failure paths and less common branches: provider clean-up on delete, rollback when the document
+ * write fails, validation, disabled webhooks and size limits.
+ */
+import { defined } from '../helpers/defined.js'
 import {
 	CAPABILITIES,
-	getDoc,
 	offlineProvider,
 	pendingId,
 	setupTestPayload,
 	SLUG,
 } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
+import { untyped } from '../helpers/typed.js'
+import { cleanup, json, readDoc } from './_helpers.js'
+import type { ErrorResponse } from './_helpers.js'
 
 let ctx: TestContext
 
@@ -25,7 +28,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 const service = () => getVideo(ctx.payload)
@@ -38,6 +41,22 @@ const readyUpload = async () => {
 	return { ...upload, assetId }
 }
 
+/** @description The `msg` of a pino log call's first argument, if it has one. */
+const logMessage = (arg: unknown): string =>
+	typeof arg === 'object' && arg !== null && 'msg' in arg ? String(arg.msg) : String(undefined)
+
+/** @description The status of an admin `POST` to `path`. */
+const adminPostStatus = async (path: string, body: object): Promise<number> => {
+	const res = await ctx.api('POST', path, { as: 'admin', body })
+	return res.status
+}
+
+/** @description The message of the first error in an error response. */
+const firstErrorMessage = async (res: Response): Promise<string> => {
+	const body = await json<ErrorResponse>(res)
+	return defined(body.errors?.[0], 'an error').message
+}
+
 describe('deleting documents', () => {
 	it('also deletes a pending replaced asset', async () => {
 		const original = await readyUpload()
@@ -46,7 +65,8 @@ describe('deleting documents', () => {
 			id: original.id,
 			size: 10,
 		})
-		expect((await getDoc(ctx, original.id)).replacedAssetId).toBe(original.assetId)
+		const pending = await readDoc(ctx, original.id)
+		expect(pending.replacedAssetId).toBe(original.assetId)
 
 		await ctx.payload.delete({ id: original.id, collection: SLUG, overrideAccess: true })
 		expect(ctx.fake.hasAsset(original.assetId)).toBe(false)
@@ -56,7 +76,7 @@ describe('deleting documents', () => {
 
 	it('keeps provider assets when deleteFromProvider is false', async () => {
 		const upload = await readyUpload()
-		const options = service().options as { deleteFromProvider: boolean }
+		const { options } = service()
 		options.deleteFromProvider = false
 		try {
 			await ctx.payload.delete({ id: upload.id, collection: SLUG, overrideAccess: true })
@@ -83,11 +103,7 @@ describe('deleting documents', () => {
 			where: { id: { equals: upload.id } },
 		})
 		expect(totalDocs).toBe(0)
-		expect(
-			log.mock.calls.some(([arg]) =>
-				String((arg as { msg?: string }).msg).includes(upload.assetId),
-			),
-		).toBe(true)
+		expect(log.mock.calls.some(([arg]) => logMessage(arg).includes(upload.assetId))).toBe(true)
 		log.mockRestore()
 	})
 })
@@ -103,7 +119,7 @@ describe('rollback and validation', () => {
 		} finally {
 			spy.mockRestore()
 		}
-		expect(ctx.fake.assetIds().filter((id) => !before.has(id))).toEqual([])
+		expect(ctx.fake.assetIds().filter((id) => !before.has(id))).toStrictEqual([])
 	})
 
 	it('refuses to track the same asset twice', async () => {
@@ -114,7 +130,7 @@ describe('rollback and validation', () => {
 				data: { assetId: upload.assetId, provider: ctx.providerId, title: 'duplicate' },
 				overrideAccess: true,
 			}),
-		).rejects.toThrow()
+		).rejects.toThrow(/assetKey/u)
 		// A different provider id may use the same asset id.
 		const other = await ctx.payload.create({
 			collection: SLUG,
@@ -122,25 +138,25 @@ describe('rollback and validation', () => {
 			data: { assetId: upload.assetId, provider: 'other-provider', title: 'elsewhere' },
 			overrideAccess: true,
 		})
-		expect(other.id).toBeTruthy()
+		expect(Boolean(other.id)).toBe(true)
 		await ctx.payload.delete({ id: other.id, collection: SLUG, overrideAccess: true })
 	})
 
 	it('validates server API input', async () => {
-		await expect(service().createUpload({ size: 0 })).rejects.toThrow(/size/)
-		await expect(service().importFromUrl({ url: 'not a url' })).rejects.toThrow(/absolute URL/)
+		await expect(service().createUpload({ size: 0 })).rejects.toThrow(/size/u)
+		await expect(service().importFromUrl({ url: 'not a url' })).rejects.toThrow(/absolute URL/u)
 		await expect(service().importFromUrl({ url: 'ftp://example.com/a.mp4' })).rejects.toThrow(
-			/http or https/,
+			/http or https/u,
 		)
-		await expect(service().getPlayback({ id: 1 })).rejects.toThrow(/not been uploaded/)
+		await expect(service().getPlayback({ id: 1 })).rejects.toThrow(/not been uploaded/u)
 		await expect(service().createUpload({ provider: 'nope', size: 10 })).rejects.toThrow(
-			/"nope" is not configured/,
+			/"nope" is not configured/u,
 		)
 	})
 
 	it('requires an initialised Payload instance (or req) for server API calls', async () => {
 		const detached = new VideoService(resolveOptions({ providers: [offlineProvider()] }))
-		await expect(detached.sync(1)).rejects.toThrow(/pass `req`/)
+		await expect(detached.sync(1)).rejects.toThrow(/pass `req`/u)
 	})
 
 	it('rejects non-object JSON bodies', async () => {
@@ -150,7 +166,8 @@ describe('rollback and validation', () => {
 			headers: { 'content-type': 'application/json' },
 		})
 		expect(res.status).toBe(400)
-		expect((await ctx.api('POST', `/${SLUG}/upload`, { as: 'editor', body: '' })).status).toBe(400)
+		const empty = await ctx.api('POST', `/${SLUG}/upload`, { as: 'editor', body: '' })
+		expect(empty.status).toBe(400)
 	})
 })
 
@@ -158,18 +175,18 @@ describe('endpoint guards', () => {
 	it.skipIf(!CAPABILITIES.webhooks)('disables the webhook endpoint without a secret', async () => {
 		const res = await ctx.api('POST', `/${SLUG}/webhook/${ctx.providerId}`, { body: { uid: 'x' } })
 		expect(res.status).toBe(404)
-		const message = (await res.json()).errors[0].message as string
-		expect(message).toMatch(/not configured/)
+		const message = await firstErrorMessage(res)
+		expect(message).toMatch(/not configured/u)
 		// Says how to turn it on, e.g. "Set MUX_WEBHOOK_SECRET (`webhook.secret`)".
-		expect(message).toMatch(/Set \w+_SECRET/)
+		expect(message).toMatch(/Set \w+_SECRET/u)
 	})
 
 	it.skipIf(!CAPABILITIES.webhooks)('reports webhooks as off in the status endpoint', async () => {
 		const res = await ctx.api('GET', `/${SLUG}/webhooks/status`, { as: 'admin' })
 		expect(res.status).toBe(200)
-		const { providers } = (await res.json()) as {
-			providers: { configured: boolean; provider: string }[]
-		}
+		const { providers } = await json<{ providers: { configured: boolean; provider: string }[] }>(
+			res,
+		)
 		expect(providers.find((p) => p.provider === ctx.providerId)).toMatchObject({
 			configured: false,
 		})
@@ -177,25 +194,15 @@ describe('endpoint guards', () => {
 
 	it('enforces access.upload for imports and replacements', async () => {
 		const upload = await readyUpload()
-		const access = service().options.access as { upload?: () => boolean }
+		const { access } = service().options
 		access.upload = () => false
 		try {
-			expect(
-				(
-					await ctx.api('POST', `/${SLUG}/import`, {
-						as: 'admin',
-						body: { url: 'https://example.com/a.mp4' },
-					})
-				).status,
-			).toBe(403)
-			expect(
-				(
-					await ctx.api('POST', `/${SLUG}/upload`, {
-						as: 'admin',
-						body: { id: upload.id, size: 10 },
-					})
-				).status,
-			).toBe(403)
+			await expect(
+				adminPostStatus(`/${SLUG}/import`, { url: 'https://example.com/a.mp4' }),
+			).resolves.toBe(403)
+			await expect(adminPostStatus(`/${SLUG}/upload`, { id: upload.id, size: 10 })).resolves.toBe(
+				403,
+			)
 		} finally {
 			delete access.upload
 		}
@@ -205,20 +212,21 @@ describe('endpoint guards', () => {
 		const doc = await ctx.payload.create({
 			collection: SLUG,
 			context: { videoSkipSync: true },
-			data: {
+			data: untyped({
 				assetId: 'gone-asset',
 				provider: 'removed-provider',
 				readyToStream: true,
 				status: 'ready',
 				title: 'orphan',
-			} as never,
+			}),
 			overrideAccess: true,
 		})
 		const res = await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
 		expect(res.status).toBe(501)
-		expect((await res.json()).errors[0].message).toMatch(/"removed-provider" is not configured/)
+		await expect(firstErrorMessage(res)).resolves.toMatch(/"removed-provider" is not configured/u)
 		// Reads still work; the playback field is just empty.
-		expect(((await getDoc(ctx, doc.id)) as any).playback).toBeNull()
+		const stored = await readDoc(ctx, doc.id)
+		expect(stored.playback).toBeNull()
 		// Deleting it doesn't try to reach a provider.
 		await ctx.payload.delete({ id: doc.id, collection: SLUG, overrideAccess: true })
 	})

@@ -1,5 +1,5 @@
+import { isAbsoluteUrl, isOptionsObject, nonEmpty, trimBaseUrl } from '../optionHelpers.js'
 import { BASIC_UPLOAD_MAX_BYTES } from './client.js'
-import { MAX_TOKEN_TTL_SECONDS } from './signing.js'
 import { normalizeTusChunkSize, TUS_DEFAULT_CHUNK_SIZE } from './tus.js'
 import type { StreamAccessRule } from './types.js'
 import type { IframeOptions, ThumbnailOptions } from './urls.js'
@@ -136,14 +136,8 @@ const fail = (message: string): never => {
 	throw new Error(`[payload-video-streaming] cloudflareStream: ${message}`)
 }
 
-/**
- * @description Validates Cloudflare options and fills defaults. Throws descriptive errors for
- * misconfiguration.
- */
-export const resolveCloudflareOptions = (
-	options: CloudflareStreamOptions,
-): ResolvedCloudflareStreamOptions => {
-	if (!options || typeof options !== 'object') {
+const validateCredentials = (options: CloudflareStreamOptions): void => {
+	if (!isOptionsObject(options)) {
 		fail('options are required')
 	}
 	if (!options.accountId) {
@@ -152,7 +146,11 @@ export const resolveCloudflareOptions = (
 	if (!options.apiToken) {
 		fail('`apiToken` is required (an API token with Account > Stream > Edit permission).')
 	}
+}
 
+const resolveUploadLimits = (
+	options: CloudflareStreamOptions,
+): { directUploadMaxBytes: number; maxDurationSeconds: number } => {
 	const maxDurationSeconds = options.upload?.maxDurationSeconds ?? 3600
 	if (!(maxDurationSeconds >= 1 && maxDurationSeconds <= 36_000)) {
 		fail('`upload.maxDurationSeconds` must be between 1 and 36000')
@@ -161,15 +159,24 @@ export const resolveCloudflareOptions = (
 	if (!(directUploadMaxBytes >= 0 && directUploadMaxBytes <= BASIC_UPLOAD_MAX_BYTES)) {
 		fail(`\`upload.directUploadMaxBytes\` must be between 0 and ${BASIC_UPLOAD_MAX_BYTES}`)
 	}
-	if (options.signingKey) {
-		if (!options.signingKey.keyId) {
-			fail('`signingKey.keyId` is required')
-		}
-		if (!options.signingKey.pem && !options.signingKey.jwk) {
-			fail('`signingKey` requires `pem` or `jwk`')
-		}
+	return { directUploadMaxBytes, maxDurationSeconds }
+}
+
+const validateSigningKey = (signingKey: CloudflareSigningKey | undefined): void => {
+	if (signingKey === undefined) {
+		return
 	}
-	const scheduledDeletionDays = options.upload?.scheduledDeletionDays
+	if (!signingKey.keyId) {
+		fail('`signingKey.keyId` is required')
+	}
+	const hasPem = signingKey.pem !== undefined && signingKey.pem !== ''
+	const hasJwk = signingKey.jwk !== undefined && signingKey.jwk !== ''
+	if (!hasPem && !hasJwk) {
+		fail('`signingKey` requires `pem` or `jwk`')
+	}
+}
+
+const validateScheduledDeletion = (scheduledDeletionDays: number | undefined): void => {
 	if (
 		scheduledDeletionDays !== undefined &&
 		!(scheduledDeletionDays >= 30 && scheduledDeletionDays <= 1096)
@@ -178,30 +185,48 @@ export const resolveCloudflareOptions = (
 			'`upload.scheduledDeletionDays` must be between 30 and 1096 days (Cloudflare rejects uploads otherwise)',
 		)
 	}
+}
+
+const validateUrls = (options: CloudflareStreamOptions): void => {
 	for (const [key, value] of [
 		['apiBaseUrl', options.apiBaseUrl],
 		['deliveryBaseUrl', options.deliveryBaseUrl],
 	] as const) {
-		if (value) {
-			try {
-				new URL(value)
-			} catch {
-				fail(`\`${key}\` must be an absolute URL`)
-			}
+		if (value !== undefined && value !== '' && !isAbsoluteUrl(value)) {
+			fail(`\`${key}\` must be an absolute URL`)
 		}
 	}
-	const accessRules = options.playback?.accessRules
-	if (accessRules && accessRules.length > 5) {
+}
+
+const validateAccessRules = (accessRules: StreamAccessRule[] | undefined): void => {
+	if (accessRules !== undefined && accessRules.length > 5) {
 		fail('`playback.accessRules` supports at most 5 rules')
 	}
+}
+
+/**
+ * @description Validates Cloudflare options and fills defaults. Throws descriptive errors for
+ * misconfiguration.
+ */
+export const resolveCloudflareOptions = (
+	options: CloudflareStreamOptions,
+): ResolvedCloudflareStreamOptions => {
+	validateCredentials(options)
+	const { directUploadMaxBytes, maxDurationSeconds } = resolveUploadLimits(options)
+	validateSigningKey(options.signingKey)
+	const scheduledDeletionDays = options.upload?.scheduledDeletionDays
+	validateScheduledDeletion(scheduledDeletionDays)
+	validateUrls(options)
+	const accessRules = options.playback?.accessRules
+	validateAccessRules(accessRules)
 
 	return {
 		accountId: options.accountId,
-		analyticsToken: options.analyticsToken || undefined,
+		analyticsToken: nonEmpty(options.analyticsToken),
 		apiBaseUrl: options.apiBaseUrl,
 		apiToken: options.apiToken,
-		customerCode: options.customerCode?.trim() || undefined,
-		deliveryBaseUrl: options.deliveryBaseUrl?.trim().replace(/\/+$/, '') || undefined,
+		customerCode: nonEmpty(options.customerCode?.trim()),
+		deliveryBaseUrl: trimBaseUrl(options.deliveryBaseUrl),
 		fetch: options.fetch,
 		id: options.id ?? 'cloudflare',
 		label: options.label ?? 'Cloudflare Stream',
@@ -219,13 +244,13 @@ export const resolveCloudflareOptions = (
 			maxDurationSeconds,
 			scheduledDeletionDays,
 			tusChunkSize: normalizeTusChunkSize(options.upload?.tusChunkSize ?? TUS_DEFAULT_CHUNK_SIZE),
-			watermarkUID: options.upload?.watermarkUID || undefined,
+			watermarkUID: nonEmpty(options.upload?.watermarkUID),
 		},
 		webhook: {
-			secret: options.webhook?.secret || undefined,
+			secret: nonEmpty(options.webhook?.secret),
 			toleranceSeconds: options.webhook?.toleranceSeconds ?? 300,
 		},
 	}
 }
 
-export { MAX_TOKEN_TTL_SECONDS }
+export { MAX_TOKEN_TTL_SECONDS } from './signing.js'

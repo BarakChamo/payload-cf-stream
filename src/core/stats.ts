@@ -5,6 +5,8 @@
  * than reported as zero.
  */
 
+import { optional } from '../utils/guards.js'
+
 /** @description A metric a provider can report. */
 export type StatsMetric = 'countries' | 'retention' | 'uniqueViewers' | 'views' | 'watchTime'
 
@@ -111,13 +113,14 @@ export const resolveStatsQuery = (
 	const unit = granularity === 'hour' ? 3_600_000 : DAY
 	const ceil = (d: Date) => new Date(Math.ceil(d.getTime() / unit) * unit)
 	const floor = (d: Date) => new Date(Math.floor(d.getTime() / unit) * unit)
-	const to = ceil(input.to ? new Date(input.to) : now)
+	const to = ceil(input.to === undefined || input.to === '' ? now : new Date(input.to))
 	let from: Date
-	if (input.from) {
+	if (input.from !== undefined && input.from !== '') {
 		from = floor(new Date(input.from))
 	} else {
-		const days = STATS_RANGES[input.range ?? '30d']
-		if (!days) {
+		// Typed as a known range, but endpoints pass whatever the query string says.
+		const days = optional(STATS_RANGES[input.range ?? '30d'])
+		if (days === undefined) {
 			throw Object.assign(
 				new Error(
 					`Unknown range "${String(input.range)}": use ${Object.keys(STATS_RANGES).join(', ')} or from/to`,
@@ -159,11 +162,14 @@ export const fillSeries = (
 ): StatsPoint[] =>
 	statsBuckets(query).map((t) => {
 		const v = values.get(t) ?? {}
-		return {
-			t,
-			...(metrics.views ? { views: v.views ?? 0 } : {}),
-			...(metrics.watchTime ? { watchTimeSeconds: v.watchTimeSeconds ?? 0 } : {}),
+		const point: StatsPoint = { t }
+		if (metrics.views === true) {
+			point.views = v.views ?? 0
 		}
+		if (metrics.watchTime === true) {
+			point.watchTimeSeconds = v.watchTimeSeconds ?? 0
+		}
+		return point
 	})
 
 /**

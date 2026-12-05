@@ -4,7 +4,7 @@ import { isProviderError, ProviderError, UnsupportedFeatureError } from '../../s
 import type { VideoProvider } from '../../src/core/provider.js'
 import { ProviderRegistry, validateProvider } from '../../src/core/registry.js'
 import { STUB_CAPABILITIES, StubProvider } from '../helpers/stubProvider.js'
-import { stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 
 const withCaps = (
 	caps: Partial<VideoProvider['capabilities']>,
@@ -46,7 +46,7 @@ describe('validateProvider', () => {
 
 	it('rejects implemented but undeclared features and mismatched caption actions', () => {
 		expect(() => {
-			validateProvider(withCaps({}, { importFromUrl: async () => stub<never>({}) }))
+			validateProvider(withCaps({}, { importFromUrl: async () => typed<never>({}) }))
 		}).toThrow(/does not declare the importFromUrl capability but implements it/u)
 		const captions = {
 			list: async () => [],
@@ -71,7 +71,7 @@ describe('validateProvider', () => {
 
 	it('checks audio track actions against the implementation', () => {
 		const audioTracks = {
-			add: async () => stub<never>({}),
+			add: async () => typed<never>({}),
 			list: async () => [],
 			remove: async () => {},
 		}
@@ -86,7 +86,7 @@ describe('validateProvider', () => {
 			validateProvider(
 				withCaps(
 					{ audioTracks: caps },
-					{ audioTracks: { ...audioTracks, update: async () => stub<never>({}) } },
+					{ audioTracks: { ...audioTracks, update: async () => typed<never>({}) } },
 				),
 			)
 		}).toThrow(/audioTracks.update/u)
@@ -101,14 +101,14 @@ describe('validateProvider', () => {
 		}).not.toThrow()
 		const caps = { granularities: ['day'], historyDays: 30, library: true, metrics: ['views'] }
 		expect(() => {
-			validateProvider(withCaps({ stats: stub(caps) }))
+			validateProvider(withCaps({ stats: typed(caps) }))
 		}).toThrow(/declares the stats.*does not implement/u)
-		const videoOnly = { stats: { video: async () => stub<never>({}) } }
+		const videoOnly = { stats: { video: async () => typed<never>({}) } }
 		expect(() => {
-			validateProvider(withCaps({ stats: stub(caps) }, videoOnly))
+			validateProvider(withCaps({ stats: typed(caps) }, videoOnly))
 		}).toThrow(/stats.library/u)
 		expect(() => {
-			validateProvider(withCaps({ stats: stub({ ...caps, library: false }) }, videoOnly))
+			validateProvider(withCaps({ stats: typed({ ...caps, library: false }) }, videoOnly))
 		}).not.toThrow()
 	})
 

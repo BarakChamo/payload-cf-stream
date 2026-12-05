@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 import { resolveOptions } from '../../src/options.js'
 import type { VideoPluginOptions } from '../../src/types.js'
-import { must, stub } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 import { base, pluginConfig, taskOf, tasksOf } from './options-support.js'
 
 const apply = (options: Partial<VideoPluginOptions>, config: Partial<Config> = {}): Config =>
@@ -21,14 +22,14 @@ describe('videoPlugin jobs wiring', () => {
 			{
 				jobs: {
 					autoRun: [{ cron: '0 * * * *', queue: 'default' }],
-					tasks: [stub(existingTask)],
+					tasks: [typed(existingTask)],
 				},
 			},
 		)
 		expect(tasksOf(config)).toStrictEqual(['mine', 'videoSyncPending'])
 		const task = taskOf(config, 'videoSyncPending')
 		expect(task.schedule).toStrictEqual([{ cron: '*/2 * * * *', queue: 'videos' }])
-		expect(must(config.jobs).autoRun).toStrictEqual([
+		expect(defined(config.jobs).autoRun).toStrictEqual([
 			{ cron: '0 * * * *', queue: 'default' },
 			{ cron: '*/2 * * * *', queue: 'videos' },
 		])
@@ -39,13 +40,13 @@ describe('videoPlugin jobs wiring', () => {
 			{ syncPendingTask: { cron: '* * * * *' } },
 			{ jobs: { autoRun: async () => [{ cron: '0 0 * * *', queue: 'nightly' }] } },
 		)
-		const autoRun = stub<(p: unknown) => Promise<unknown[]>>(must(fnConfig.jobs).autoRun)
+		const autoRun = typed<(p: unknown) => Promise<unknown[]>>(defined(fnConfig.jobs).autoRun)
 		await expect(autoRun({})).resolves.toStrictEqual([
 			{ cron: '0 0 * * *', queue: 'nightly' },
 			{ cron: '* * * * *', queue: 'videos' },
 		])
 		const manual = apply({ syncPendingTask: { autoRun: false, cron: '* * * * *' } })
-		expect(must(manual.jobs).autoRun).toBeUndefined()
+		expect(defined(manual.jobs).autoRun).toBeUndefined()
 		expect(tasksOf(manual)).toStrictEqual(['videoSyncPending'])
 	})
 
@@ -55,10 +56,10 @@ describe('videoPlugin jobs wiring', () => {
 			providers: [],
 			syncPendingTask: { autoRun: true, cron: '* * * * *' },
 		})
-		const tasks = must(must(config.jobs).tasks)
+		const tasks = defined(defined(config.jobs).tasks)
 		expect(tasks.map((t) => t.slug)).toHaveLength(1)
-		expect(must(tasks[0]).schedule).toBeUndefined()
-		expect(must(config.jobs).autoRun).toBeUndefined()
+		expect(defined(tasks[0]).schedule).toBeUndefined()
+		expect(defined(config.jobs).autoRun).toBeUndefined()
 	})
 
 	it('registers the orphan cleanup task only when asked, next to the sync task', () => {
@@ -71,7 +72,7 @@ describe('videoPlugin jobs wiring', () => {
 		expect(taskOf(config, 'videoCleanupOrphans').schedule).toStrictEqual([
 			{ cron: '0 3 * * 0', queue: 'videos' },
 		])
-		expect(must(config.jobs).autoRun).toStrictEqual([
+		expect(defined(config.jobs).autoRun).toStrictEqual([
 			{ cron: '*/5 * * * *', queue: 'videos' },
 			{ cron: '0 3 * * 0', queue: 'videos' },
 		])
@@ -81,7 +82,7 @@ describe('videoPlugin jobs wiring', () => {
 			providers: [],
 		})
 		expect(tasksOf(disabled)).toStrictEqual(['videoCleanupOrphans'])
-		expect(must(disabled.jobs).autoRun).toBeUndefined()
+		expect(defined(disabled.jobs).autoRun).toBeUndefined()
 	})
 })
 
@@ -133,6 +134,6 @@ describe('orphan cleanup options', () => {
 		[{ creator: 42 }, /orphans.creator/u],
 		[{ task: { cron: 'weekly' } }, /orphans.task.cron/u],
 	])('rejects invalid orphans option %#', (orphans, error) => {
-		expect(() => resolveOptions({ ...base, orphans: stub(orphans) })).toThrow(error)
+		expect(() => resolveOptions({ ...base, orphans: typed(orphans) })).toThrow(error)
 	})
 })

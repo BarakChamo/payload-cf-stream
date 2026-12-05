@@ -18,19 +18,12 @@ const converters: JSXConvertersFunction = ({ defaultConverters }) => ({
 	blocks: { ...defaultConverters.blocks, ...videoJSXConverters({ player: HlsJsPlayer }).blocks },
 })
 
-interface Page {
-	content?: Parameters<typeof RichText>[0]['data']
-	heroVideo?: unknown
-	layout?: ({ blockType: string; id?: string } & Record<string, unknown>)[]
-	title: string
-}
-
 export default async function CustomPlayerPage({ params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params
 	const payload = await getPayload({ config })
-	const page = (await payload
-		.findByID({ id, collection: 'pages' as never, depth: 1, overrideAccess: false })
-		.catch(() => null)) as null | Page
+	const page = await payload
+		.findByID({ id, collection: 'pages', depth: 1, overrideAccess: false })
+		.catch(() => null)
 	if (!page) {
 		return notFound()
 	}
@@ -38,7 +31,9 @@ export default async function CustomPlayerPage({ params }: { params: Promise<{ i
 	return (
 		<main>
 			<h1>{page.title}</h1>
-			{page.heroVideo ? <Video player={HlsJsPlayer} video={page.heroVideo} /> : null}
+			{page.heroVideo !== null && page.heroVideo !== undefined ? (
+				<Video player={HlsJsPlayer} video={page.heroVideo} />
+			) : null}
 			{page.layout?.map((block, i) =>
 				block.blockType === 'video' ? (
 					<VideoBlock block={block} key={block.id ?? i} player={HlsJsPlayer} />

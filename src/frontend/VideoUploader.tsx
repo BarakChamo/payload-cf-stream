@@ -3,10 +3,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { createPluginApi } from '../components/api.js'
+import { errorMessage } from '../components/errorMessage.js'
 import { uploadVideoFile } from '../components/uploadFile.js'
 import type { VideoUploadController } from '../components/uploadFile.js'
 import type { CreateUploadResult, VideoDoc } from '../types.js'
+import { text } from './playerOptions.js'
+import { DefaultStatus } from './UploaderStatus.js'
 import { useVideoStatus } from './useVideoStatus.js'
+import type { UseVideoStatusResult } from './useVideoStatus.js'
 
 export type VideoUploaderState =
 	| { doc: null | VideoDoc; id: number | string; phase: 'processing' }
@@ -16,11 +20,11 @@ export type VideoUploaderState =
 	| { phase: 'idle' }
 
 export interface VideoUploaderControls {
-	cancel(): void
-	pause(): void
+	cancel: () => void
+	pause: () => void
 	/** @description Back to an empty form, for another upload. */
-	reset(): void
-	resume(): void
+	reset: () => void
+	resume: () => void
 }
 
 export interface VideoUploaderProps {
@@ -57,6 +61,28 @@ export interface VideoUploaderProps {
 
 const formatMB = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
+/** @description Why the provider could not process the video. */
+const processingError = (doc: VideoDoc): string =>
+	text(doc.error?.message) ?? 'The video could not be processed'
+
+/** @description The upload's state once the polled document is ready or failed; else as it is. */
+const settledView = (
+	state: VideoUploaderState,
+	status: UseVideoStatusResult,
+): VideoUploaderState => {
+	if (state.phase !== 'processing' || !status.doc) {
+		return state
+	}
+	if (status.status === 'ready') {
+		return { doc: status.doc, id: state.id, phase: 'ready' }
+	}
+	if (status.status === 'error') {
+		return { error: processingError(status.doc), id: state.id, phase: 'error' }
+	}
+	// While processing, the doc comes from `status`.
+	return { ...state, doc: status.doc }
+}
+
 /**
  * @description An upload form for your site's frontend, e.g. members uploading their own videos:
  * pick a file, optionally a title, then follow the upload and the provider's processing until the
@@ -64,7 +90,7 @@ const formatMB = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
  * rules apply. Unstyled: target the `pvs-uploader*` class names or `data-phase`, or render your own
  * UI with `children`.
  */
-export const VideoUploader: React.FC<VideoUploaderProps> = ({
+export function VideoUploader({
 	accept = 'video/*',
 	apiRoute = '/api',
 	children,
@@ -77,43 +103,50 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 	provider,
 	showTitle = true,
 	sync = false,
-}) => {
+}: VideoUploaderProps): React.JSX.Element {
 	const api = useMemo(() => createPluginApi(apiRoute, collectionSlug), [apiRoute, collectionSlug])
 	const [state, setState] = useState<VideoUploaderState>({ phase: 'idle' })
 	const [file, setFile] = useState<File | null>(null)
 	const [title, setTitle] = useState('')
-	const controller = useRef<null | VideoUploadController>(null)
+	// The upload in flight (state, so the controls handed to render props can use it).
+	const [controller, setController] = useState<null | VideoUploadController>(null)
 	const processingId = state.phase === 'processing' ? state.id : null
 	const status = useVideoStatus(processingId, { apiRoute, collectionSlug, sync })
 	const callbacks = useRef({ onError, onReady, onUploaded })
-	callbacks.current = { onError, onReady, onUploaded }
-
-	// Settle once the polled document is ready or failed. While processing, the doc comes from `status`.
 	useEffect(() => {
-		if (processingId === null || !status.doc) {
+		callbacks.current = { onError, onReady, onUploaded }
+	}, [onError, onReady, onUploaded])
+	const notified = useRef<null | number | string>(null)
+
+	// Settled once the polled document is ready or failed (derived in `settledView`); tell the page once.
+	useEffect(() => {
+		if (processingId === null || !status.doc || notified.current === processingId) {
 			return
 		}
 		if (status.status === 'ready') {
-			setState({ doc: status.doc, id: processingId, phase: 'ready' })
+			notified.current = processingId
 			callbacks.current.onReady?.(status.doc)
 		} else if (status.status === 'error') {
-			const message = status.doc.error?.message || 'The video could not be processed'
-			setState({ error: message, id: processingId, phase: 'error' })
-			callbacks.current.onError?.(message)
+			notified.current = processingId
+			callbacks.current.onError?.(processingError(status.doc))
 		}
 	}, [processingId, status.doc, status.status])
 
-	const view: VideoUploaderState =
-		state.phase === 'processing' ? { ...state, doc: status.doc } : state
+	const view = settledView(state, status)
 
-	useEffect(() => () => controller.current?.cancel(), [])
+	useEffect(
+		() => () => {
+			controller?.cancel()
+		},
+		[controller],
+	)
 
 	const fail = (error: string) => {
 		setState({ error, phase: 'error' })
 		callbacks.current.onError?.(error)
 	}
 
-	const submit = async (event: React.FormEvent) => {
+	const submit = async (event: React.SyntheticEvent) => {
 		event.preventDefault()
 		if (!file) {
 			return
@@ -140,22 +173,25 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 				},
 			},
 		)
-		controller.current = upload
-		try {
-			const result = await upload.done
-			callbacks.current.onUploaded?.(result)
-			setState({ doc: null, id: result.id, phase: 'processing' })
-		} catch (error) {
-			fail((error as Error).message || 'Upload failed')
-		} finally {
-			controller.current = null
-		}
+		setController(upload)
+		await upload.done.then(
+			(result) => {
+				callbacks.current.onUploaded?.(result)
+				setState({ doc: null, id: result.id, phase: 'processing' })
+			},
+			(error: unknown) => {
+				fail(errorMessage(error) || 'Upload failed')
+			},
+		)
+		setController(null)
 	}
 
 	const controls: VideoUploaderControls = {
-		cancel: () => controller.current?.cancel(),
+		cancel: () => {
+			controller?.cancel()
+		},
 		pause: () => {
-			controller.current?.pause()
+			controller?.pause()
 			setState((prev) => (prev.phase === 'uploading' ? { ...prev, paused: true } : prev))
 		},
 		reset: () => {
@@ -164,20 +200,22 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 			setState({ phase: 'idle' })
 		},
 		resume: () => {
-			controller.current?.resume()
+			controller?.resume()
 			setState((prev) => (prev.phase === 'uploading' ? { ...prev, paused: false } : prev))
 		},
 	}
 
-	const busy = state.phase === 'uploading' || state.phase === 'processing'
+	const busy = view.phase === 'uploading' || view.phase === 'processing'
 
 	return (
 		<form
 			className={['pvs-uploader', className].filter(Boolean).join(' ')}
 			data-phase={view.phase}
-			onSubmit={submit}
+			onSubmit={(event) => {
+				void submit(event)
+			}}
 		>
-			{state.phase === 'idle' || state.phase === 'error' ? (
+			{view.phase === 'idle' || view.phase === 'error' ? (
 				<>
 					<input
 						accept={accept}
@@ -210,58 +248,4 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 			{children ? children(view, controls) : <DefaultStatus controls={controls} state={view} />}
 		</form>
 	)
-}
-
-const DefaultStatus: React.FC<{ controls: VideoUploaderControls; state: VideoUploaderState }> = ({
-	controls,
-	state,
-}) => {
-	switch (state.phase) {
-		case 'error': {
-			return (
-				<p className="pvs-uploader-error" role="alert">
-					{state.error}
-				</p>
-			)
-		}
-		case 'processing': {
-			return (
-				<p className="pvs-uploader-status" role="status">
-					Uploaded. Processing{state.doc?.progress ? ` (${Math.round(state.doc.progress)}%)` : ''}…
-				</p>
-			)
-		}
-		case 'ready': {
-			return (
-				<div className="pvs-uploader-status" role="status">
-					<p>Your video is ready.</p>
-					<button onClick={controls.reset} type="button">
-						Upload another
-					</button>
-				</div>
-			)
-		}
-		case 'uploading': {
-			const pct = state.total ? Math.round((state.loaded / state.total) * 100) : 0
-			return (
-				<div className="pvs-uploader-status" role="status">
-					<progress max={100} value={pct} />
-					<span>
-						{state.paused ? 'Paused' : 'Uploading'} {pct}%
-					</span>
-					{state.canPause && (
-						<button onClick={state.paused ? controls.resume : controls.pause} type="button">
-							{state.paused ? 'Resume' : 'Pause'}
-						</button>
-					)}
-					<button onClick={controls.cancel} type="button">
-						Cancel
-					</button>
-				</div>
-			)
-		}
-		default: {
-			return null
-		}
-	}
 }

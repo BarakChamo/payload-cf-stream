@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -7,8 +6,9 @@ import { ClientVideo } from '../../src/frontend/ClientVideo.js'
 import type { UseVideoSourceResult } from '../../src/frontend/useVideoSource.js'
 import { useVideoSource } from '../../src/frontend/useVideoSource.js'
 import type { VideoPlayback } from '../../src/types.js'
+// @vitest-environment happy-dom
+import { defined } from '../helpers/defined.js'
 import { requestUrl } from './_fetch.js'
-import { must } from './_helpers.js'
 
 const base = 'https://customer-abc.cloudflarestream.com'
 const playback = (id = 'uid1', extra: Partial<VideoPlayback> = {}): VideoPlayback => ({
@@ -98,8 +98,8 @@ describe('useVideoSource', () => {
 		)
 		const { result, unmount } = await renderHook(5, fetchImpl)
 		expect(fetchImpl).toHaveBeenCalledTimes(1)
-		expect(must(fetchImpl.mock.calls[0])[0]).toBe('/cms/api/videos/5?depth=0')
-		expect(must(fetchImpl.mock.calls[0])[1]).toMatchObject({ credentials: 'include' })
+		expect(defined(fetchImpl.mock.calls[0])[0]).toBe('/cms/api/videos/5?depth=0')
+		expect(defined(fetchImpl.mock.calls[0])[1]).toMatchObject({ credentials: 'include' })
 		expect(result.current?.source).toMatchObject({ id: 5, title: 'Fetched' })
 		unmount()
 	})

@@ -3,8 +3,15 @@ import { STATUS_KEYS } from '../translations/index.js'
 /** @description Formatting helpers and status labels shared by the admin components. */
 import type { VideoT } from './useT.js'
 
-export const statusTone = (status?: null | string): 'error' | 'muted' | 'success' | 'warning' =>
-	status === 'ready' ? 'success' : status === 'error' ? 'error' : status ? 'warning' : 'muted'
+export const statusTone = (status?: null | string): 'error' | 'muted' | 'success' | 'warning' => {
+	if (status === 'ready') {
+		return 'success'
+	}
+	if (status === 'error') {
+		return 'error'
+	}
+	return status === null || status === undefined || status === '' ? 'muted' : 'warning'
+}
 
 /** @description A video status as text in the admin's language; unknown values as they are. */
 export const statusText = (t: VideoT, status?: null | string): string =>
@@ -13,7 +20,7 @@ export const statusText = (t: VideoT, status?: null | string): string =>
 		: (status ?? t('payload-video-streaming:statusUnknown'))
 
 /** @description A BCP 47 language tag such as `en` or `pt-BR`. */
-export const LANGUAGE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
+export const LANGUAGE_RE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u
 
 const STATE_KEYS = {
 	error: 'payload-video-streaming:stateError',
@@ -25,11 +32,14 @@ const STATE_KEYS = {
  * @description A caption or download state (`ready`, `processing`, `error`) as text; unknown values
  * as they are.
  */
+const isStateKey = (state: string): state is keyof typeof STATE_KEYS =>
+	Object.hasOwn(STATE_KEYS, state)
+
 export const stateText = (t: VideoT, state: string): string =>
-	Object.hasOwn(STATE_KEYS, state) ? t(STATE_KEYS[state as keyof typeof STATE_KEYS]) : state
+	isStateKey(state) ? t(STATE_KEYS[state]) : state
 
 export const formatBytes = (bytes?: null | number): string => {
-	if (!bytes || bytes <= 0) {
+	if (bytes === null || bytes === undefined || Number.isNaN(bytes) || bytes <= 0) {
 		return '—'
 	}
 	const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -45,7 +55,7 @@ export const formatDuration = (seconds?: null | number): string => {
 	const h = Math.floor(s / 3600)
 	const m = Math.floor((s % 3600) / 60)
 	const sec = s % 60
-	return h
+	return h > 0
 		? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
 		: `${m}:${String(sec).padStart(2, '0')}`
 }

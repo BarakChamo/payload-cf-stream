@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createPluginApi, VideoApiError } from '../../src/components/api.js'
-import { must, stub } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 
 interface Call {
 	body?: BodyInit | null
@@ -19,7 +20,7 @@ const mockFetch = (status = 200, body: unknown = {}) => {
 			calls.push({
 				body: init.body,
 				credentials: init.credentials,
-				headers: stub<Record<string, string>>(init.headers ?? {}),
+				headers: typed<Record<string, string>>(init.headers ?? {}),
 				method: init.method ?? 'GET',
 				url,
 			})
@@ -31,7 +32,7 @@ const mockFetch = (status = 200, body: unknown = {}) => {
 
 /** @description The JSON body a recorded call sent. */
 const jsonBody = (call: Call | undefined): unknown => {
-	const { body } = must(call, 'fetch call')
+	const { body } = defined(call, 'fetch call')
 	if (typeof body !== 'string') {
 		throw new TypeError('expected a JSON string body')
 	}
@@ -115,7 +116,7 @@ describe('createPluginApi (admin REST client)', () => {
 	it('sends JSON bodies with a content type', async () => {
 		const calls = mockFetch()
 		await api.importFromUrl('https://x/y.mp4', 'T')
-		expect(must(calls[0]).headers['Content-Type']).toBe('application/json')
+		expect(defined(calls[0]).headers['Content-Type']).toBe('application/json')
 		expect(jsonBody(calls[0])).toStrictEqual({
 			title: 'T',
 			url: 'https://x/y.mp4',
@@ -131,8 +132,8 @@ describe('createPluginApi (admin REST client)', () => {
 		const calls = mockFetch()
 		await api.uploadCaption(1, 'en', new File(['WEBVTT'], 'en.vtt', { type: 'text/vtt' }))
 		expect(calls[0]).toMatchObject({ method: 'PUT', url: '/api/videos/1/captions/en' })
-		expect(must(calls[0]).body).toBeInstanceOf(FormData)
-		expect(must(calls[0]).headers['Content-Type']).toBeUndefined()
+		expect(defined(calls[0]).body).toBeInstanceOf(FormData)
+		expect(defined(calls[0]).headers['Content-Type']).toBeUndefined()
 	})
 
 	it('uploads files to an upload collection and resolves the new id', async () => {
@@ -141,7 +142,7 @@ describe('createPluginApi (admin REST client)', () => {
 			api.uploadToCollection('media', new File(['x'], 'dub.mp3', { type: 'audio/mpeg' })),
 		).resolves.toBe(7)
 		expect(calls[0]).toMatchObject({ credentials: 'include', method: 'POST', url: '/api/media' })
-		expect(must(calls[0]).body).toBeInstanceOf(FormData)
+		expect(defined(calls[0]).body).toBeInstanceOf(FormData)
 		mockFetch(403, { errors: [{ message: 'Not allowed' }] })
 		await expect(api.uploadToCollection('media', new File(['x'], 'dub.mp3'))).rejects.toMatchObject(
 			{ message: 'Not allowed', status: 403 },

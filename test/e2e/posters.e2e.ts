@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
+import { defined } from '../helpers/defined.js'
 import { login } from './auth.js'
+import { fetchJson, readJson, statusOf } from './http.js'
 import { E2E_PROVIDER } from './providers.js'
 
 /**
@@ -28,15 +30,15 @@ const createReadyVideo = async (page: Page, title: string): Promise<Doc> => {
 		data: { title, url: 'https://example.com/clips/poster.mp4' },
 	})
 	expect(res.status()).toBe(201)
-	const { doc } = (await res.json()) as { doc: Doc }
+	const { doc } = await readJson<{ doc: Doc }>(res)
 	await expect
 		.poll(
-			async () =>
-				(
-					(await (await page.request.post(`/api/videos/${doc.id}/sync`)).json()) as {
-						doc?: { status?: string }
-					}
-				).doc?.status,
+			async () => {
+				const synced = await fetchJson<{ doc?: { status?: string } }>(
+					page.request.post(`/api/videos/${doc.id}/sync`),
+				)
+				return synced.doc?.status
+			},
 			{
 				intervals: [500],
 				timeout: 30_000,
@@ -47,11 +49,25 @@ const createReadyVideo = async (page: Page, title: string): Promise<Doc> => {
 }
 
 const getDoc = async (page: Page, id: number | string) =>
-	(await (await page.request.get(`/api/videos/${id}`)).json()) as Doc
+	fetchJson<Doc>(page.request.get(`/api/videos/${id}`))
+
+/** @description The video's playback URLs, which every ready video has. */
+const urlsOf = (doc: Doc) => defined(doc.playback, 'playback').urls
+
+/**
+ * @description What the seek preview shows per provider. Cloudflare: a generated track of frame
+ * thumbnails; Mux: tiles of its own sprite; Bunny: tiles of its seek sprites.
+ */
+const seekPreview = (): RegExp => {
+	if (E2E_PROVIDER === 'mux') {
+		return /storyboard\.jpg/u
+	}
+	return bunny ? /\/seek\/_0\.jpg/u : /thumbnail\.jpg\?time=/u
+}
 
 const save = async (page: Page) => {
 	await page.getByRole('button', { name: 'Save' }).click()
-	await expect(page.getByText(/updated successfully/i).first()).toBeVisible({ timeout: 30_000 })
+	await expect(page.getByText(/updated successfully/iu).first()).toBeVisible({ timeout: 30_000 })
 }
 
 /** @description Scrubs the picker's preview to `seconds` once it has loaded. */
@@ -87,7 +103,8 @@ test.describe('Posters and seek previews', () => {
 		await page.getByTestId('poster-use-frame').click()
 		await expect(page.locator('input[name="thumbnailTime"]')).toHaveValue('1')
 		await save(page)
-		expect((await getDoc(page, video.id)).thumbnailTime).toBe(1)
+		const saved = await getDoc(page, video.id)
+		expect(saved.thumbnailTime).toBe(1)
 	})
 
 	test('sets an animated clip and shows it as the poster', async ({ page }) => {
@@ -100,12 +117,11 @@ test.describe('Posters and seek previews', () => {
 		await save(page)
 		const doc = await getDoc(page, video.id)
 		expect(doc.poster).toMatchObject({ clipDuration: 2, clipStart: 0.5, mode: 'animated' })
-		const poster = new URL(doc.playback!.urls.poster)
-		expect(poster.pathname).toMatch(E2E_PROVIDER === 'mux' ? /animated\.webp$/ : /thumbnail\.gif$/)
-		await expect(page.getByTestId('poster-current')).toHaveAttribute(
-			'src',
-			doc.playback!.urls.poster,
+		const poster = new URL(urlsOf(doc).poster)
+		expect(poster.pathname).toMatch(
+			E2E_PROVIDER === 'mux' ? /animated\.webp$/u : /thumbnail\.gif$/u,
 		)
+		await expect(page.getByTestId('poster-current')).toHaveAttribute('src', urlsOf(doc).poster)
 	})
 
 	test("chooses one of Bunny's thumbnails, or its animated preview", async ({ page }) => {
@@ -117,12 +133,12 @@ test.describe('Posters and seek previews', () => {
 		let doc = await getDoc(page, video.id)
 		expect(doc.poster).toMatchObject({ choice: 3 })
 		// Bunny copies the chosen thumbnail to a new, uniquely named file.
-		expect(doc.playback!.urls.thumbnail).toMatch(/thumbnail_[0-9a-f]{8}\.jpg$/)
+		expect(urlsOf(doc).thumbnail).toMatch(/thumbnail_[0-9a-f]{8}\.jpg$/u)
 
 		await page.getByTestId('poster-mode-animated').click()
 		await save(page)
 		doc = await getDoc(page, video.id)
-		expect(doc.playback!.urls.poster).toMatch(/preview\.webp$/)
+		expect(urlsOf(doc).poster).toMatch(/preview\.webp$/u)
 	})
 
 	test('uses an image from the media collection, on the site too', async ({ page, browser }) => {
@@ -133,33 +149,32 @@ test.describe('Posters and seek previews', () => {
 			},
 		})
 		expect(upload.status()).toBe(201)
-		const media = ((await upload.json()) as { doc: { id: number | string; url: string } }).doc
+		const { doc: media } = await readJson<{ doc: { id: number | string; url: string } }>(upload)
 		expect(
-			(
-				await page.request.patch(`/api/videos/${video.id}`, {
+			await statusOf(
+				page.request.patch(`/api/videos/${video.id}`, {
 					data: { poster: { image: media.id, mode: 'image' } },
-				})
-			).status(),
+				}),
+			),
 		).toBe(200)
 		const doc = await getDoc(page, video.id)
-		expect(doc.playback!.urls.poster).toMatch(/\/api\/media\/file\/poster.*\.png$/)
+		expect(urlsOf(doc).poster).toMatch(/\/api\/media\/file\/poster.*\.png$/u)
 
 		await page.reload()
-		await expect(page.getByTestId('poster-current')).toHaveAttribute(
-			'src',
-			doc.playback!.urls.poster,
-		)
+		await expect(page.getByTestId('poster-current')).toHaveAttribute('src', urlsOf(doc).poster)
 
 		// Visitors see it in any player: here the hls.js example on a public page.
 		const created = await page.request.post('/api/pages', {
 			data: { heroVideo: video.id, title: 'Poster page' },
 		})
-		const pageId = ((await created.json()) as { doc: { id: number | string } }).doc.id
+		const {
+			doc: { id: pageId },
+		} = await readJson<{ doc: { id: number | string } }>(created)
 		const visitor = await browser.newPage()
 		await visitor.goto(`/examples/custom-player/${pageId}`, { waitUntil: 'domcontentloaded' })
 		await expect(visitor.locator('video[data-player="hls.js"]').first()).toHaveAttribute(
 			'poster',
-			doc.playback!.urls.poster,
+			urlsOf(doc).poster,
 		)
 		await visitor.close()
 		await page.request.delete(`/api/pages/${pageId}`)
@@ -172,7 +187,9 @@ test.describe('Posters and seek previews', () => {
 		const created = await page.request.post('/api/pages', {
 			data: { heroVideo: video.id, title: 'Storyboard page' },
 		})
-		const pageId = ((await created.json()) as { doc: { id: number | string } }).doc.id
+		const {
+			doc: { id: pageId },
+		} = await readJson<{ doc: { id: number | string } }>(created)
 		const visitor = await browser.newPage()
 		try {
 			await visitor.goto(`/examples/custom-player/${pageId}`, { waitUntil: 'domcontentloaded' })
@@ -183,19 +200,13 @@ test.describe('Posters and seek previews', () => {
 				})
 				.toBeGreaterThan(0)
 			const bar = visitor.getByTestId('storyboard-seekbar').first()
-			const box = (await bar.boundingBox())!
+			const box = defined(await bar.boundingBox(), 'seek bar box')
 			await visitor.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2)
 			const preview = visitor.getByTestId('storyboard-preview')
 			await expect(preview).toBeVisible()
 			const background = await preview.evaluate((el) => getComputedStyle(el).backgroundImage)
 			// Cloudflare: a generated track of frame thumbnails; Mux: tiles of its own sprite; Bunny: tiles of its seek sprites.
-			expect(background).toMatch(
-				E2E_PROVIDER === 'mux'
-					? /storyboard\.jpg/
-					: bunny
-						? /\/seek\/_0\.jpg/
-						: /thumbnail\.jpg\?time=/,
-			)
+			expect(background).toMatch(seekPreview())
 			// Clicking jumps there.
 			await bar.click({ position: { x: box.width * 0.5, y: box.height / 2 } })
 			await expect

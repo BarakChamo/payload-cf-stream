@@ -12,6 +12,8 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 
+import { nonEmpty } from '../guards.js'
+
 const sha256Hex = (value: string): string =>
 	createHash('sha256').update(value, 'utf8').digest('hex')
 
@@ -38,7 +40,7 @@ export const embedViewToken = (args: {
 
 /** @description Constant-time comparison of two hex strings (case-insensitive). */
 export const hexEquals = (a: string, b: string): boolean => {
-	if (!/^[0-9a-f]+$/i.test(a) || !/^[0-9a-f]+$/i.test(b) || a.length !== b.length) {
+	if (!/^[0-9a-f]+$/iu.test(a) || !/^[0-9a-f]+$/iu.test(b) || a.length !== b.length) {
 		return false
 	}
 	return timingSafeEqual(Buffer.from(a.toLowerCase(), 'hex'), Buffer.from(b.toLowerCase(), 'hex'))
@@ -68,14 +70,18 @@ export const ipToTokenBytes = (ip: string): Buffer => {
 	}
 	const [left = '', right] = value.split('::')
 	const head = left ? left.split(':') : []
-	const tail = right ? right.split(':') : []
+	const tail = right !== undefined && right !== '' ? right.split(':') : []
 	const groups =
 		right === undefined
 			? head
-			: [...head, ...Array<string>(8 - head.length - tail.length).fill('0'), ...tail]
+			: [...head, ...Array.from({ length: 8 - head.length - tail.length }, () => '0'), ...tail]
 	const bytes = Buffer.alloc(16)
-	groups.forEach((group, i) => bytes.writeUInt16BE(Number.parseInt(group, 16), i * 2))
-	v4.forEach((byte, i) => (bytes[12 + i] = byte))
+	for (const [i, group] of groups.entries()) {
+		bytes.writeUInt16BE(Number.parseInt(group, 16), i * 2)
+	}
+	for (const [i, byte] of v4.entries()) {
+		bytes[12 + i] = byte
+	}
 	bytes.fill(0, 8)
 	return bytes
 }
@@ -100,6 +106,17 @@ export interface CdnTokenOptions {
 	userIp?: string
 }
 
+/**
+ * @description Sorts entries by key, by code point (the reference implementations agree on this for
+ * these keys).
+ */
+const byKey = ([a]: [string, string], [b]: [string, string]): number => {
+	if (a < b) {
+		return -1
+	}
+	return a > b ? 1 : 0
+}
+
 /** @description Computes an advanced CDN token (`HS256-…`) for a URL path. */
 export const cdnToken = (
 	key: string,
@@ -110,31 +127,34 @@ export const cdnToken = (
 		throw new Error('A CDN token authentication key is required')
 	}
 	const params: Record<string, string> = {}
-	if (options.ignoreParams) {
+	const ignoreParams = options.ignoreParams === true
+	const countriesAllowed = nonEmpty(options.countriesAllowed)
+	const countriesBlocked = nonEmpty(options.countriesBlocked)
+	const tokenPath = nonEmpty(options.tokenPath)
+	const userIp = nonEmpty(options.userIp)
+	if (ignoreParams) {
 		params.token_ignore_params = 'true'
 	}
-	if (options.countriesAllowed) {
-		params.token_countries = options.countriesAllowed
+	if (countriesAllowed !== undefined) {
+		params.token_countries = countriesAllowed
 	}
-	if (options.countriesBlocked) {
-		params.token_countries_blocked = options.countriesBlocked
+	if (countriesBlocked !== undefined) {
+		params.token_countries_blocked = countriesBlocked
 	}
-	if (options.tokenPath) {
-		params.token_path = options.tokenPath
+	if (tokenPath !== undefined) {
+		params.token_path = tokenPath
 	}
-	// Sorted by code point (the reference implementations agree on this for these keys).
-	const byKey = ([a]: [string, string], [b]: [string, string]) => (a < b ? -1 : a > b ? 1 : 0)
-	const sorted = Object.entries(params).sort(byKey)
-	const signed = options.ignoreParams ? sorted : [...sorted, ...(options.query ?? [])].sort(byKey)
+	const sorted = Object.entries(params).toSorted(byKey)
+	const signed = ignoreParams ? sorted : [...sorted, ...(options.query ?? [])].toSorted(byKey)
 	const signingData = signed.map(([k, v]) => `${k}=${v}`).join('&')
-	const ip = options.userIp ? ipToTokenBytes(options.userIp) : Buffer.alloc(0)
+	const ip = userIp === undefined ? Buffer.alloc(0) : ipToTokenBytes(userIp)
 	const digest = createHmac('sha256', key)
-		.update(options.tokenPath || path)
+		.update(tokenPath ?? path)
 		.update(String(options.expires))
 		.update(ip)
 		.update(signingData)
 		.digest('base64url')
-	return { params: sorted, token: `HS256-${options.userIp ? '1-' : ''}${digest}` }
+	return { params: sorted, token: `HS256-${userIp === undefined ? '' : '1-'}${digest}` }
 }
 
 /**
@@ -150,7 +170,7 @@ export const signCdnUrl = (
 	options: { directory?: boolean } & CdnTokenOptions,
 ): string => {
 	const parsed = new URL(url)
-	if (options.directory && parsed.search) {
+	if (options.directory === true && parsed.search) {
 		throw new Error('Directory tokens do not support query parameters')
 	}
 	const { params, token } = cdnToken(key, parsed.pathname, {
@@ -159,7 +179,7 @@ export const signCdnUrl = (
 	})
 	const tail = params.map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('')
 	const base = `${parsed.protocol}//${parsed.host}`
-	if (options.directory) {
+	if (options.directory === true) {
 		return `${base}/bcdn_token=${token}${tail}&expires=${options.expires}${parsed.pathname}`
 	}
 	const existing = parsed.search ? `${parsed.search}&` : '?'
@@ -173,11 +193,11 @@ export const signCdnUrl = (
 export const parseDirectoryToken = (
 	pathname: string,
 ): { params: URLSearchParams; path: string } | null => {
-	const match = /^\/(bcdn_token=[^/]*)(\/.*)$/.exec(pathname)
-	if (!match) {
+	const groups = /^\/(?<token>bcdn_token=[^/]*)(?<path>\/.*)$/u.exec(pathname)?.groups
+	if (groups?.token === undefined || groups.path === undefined) {
 		return null
 	}
-	return { params: new URLSearchParams(match[1]), path: match[2]! }
+	return { params: new URLSearchParams(groups.token), path: groups.path }
 }
 
 /**
@@ -192,14 +212,14 @@ export const verifyCdnToken = (
 ): { ok: true } | { ok: false; reason: 'expired' | 'invalid' | 'missing' | 'path' } => {
 	const token = params.get('token') ?? params.get('bcdn_token')
 	const expires = Number(params.get('expires'))
-	if (!token || !Number.isFinite(expires)) {
+	if (token === null || token === '' || !Number.isFinite(expires)) {
 		return { ok: false, reason: 'missing' }
 	}
 	if (expires < now) {
 		return { ok: false, reason: 'expired' }
 	}
 	const tokenPath = params.get('token_path') ?? undefined
-	if (tokenPath && !path.startsWith(tokenPath)) {
+	if (tokenPath !== undefined && tokenPath !== '' && !path.startsWith(tokenPath)) {
 		return { ok: false, reason: 'path' }
 	}
 	const expected = cdnToken(key, path, {
@@ -207,7 +227,7 @@ export const verifyCdnToken = (
 		countriesBlocked: params.get('token_countries_blocked') ?? undefined,
 		expires,
 		ignoreParams: params.get('token_ignore_params') === 'true',
-		query: [...params].filter(([k]) => !/^(token|bcdn_token|expires)$|^token_/.test(k)),
+		query: [...params].filter(([k]) => !/^(?:token|bcdn_token|expires)$|^token_/u.test(k)),
 		tokenPath,
 		userIp: token.startsWith('HS256-1-') ? userIp : undefined,
 	}).token

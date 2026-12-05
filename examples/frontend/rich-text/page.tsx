@@ -21,12 +21,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 	const { id } = await params
 	const payload = await getPayload({ config })
 	// Lexical populates relationships inside blocks within the editor's `maxDepth`; depth 1 is enough.
-	const page = (await payload
-		.findByID({ id, collection: 'pages' as never, depth: 1, overrideAccess: false })
-		.catch(() => null)) as null | {
-		content?: Parameters<typeof RichText>[0]['data']
-		title: string
-	}
+	const page = await payload
+		.findByID({ id, collection: 'pages', depth: 1, overrideAccess: false })
+		.catch(() => null)
 	if (!page) {
 		return notFound()
 	}

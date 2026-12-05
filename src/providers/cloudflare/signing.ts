@@ -1,6 +1,7 @@
 import { createPrivateKey, createSign } from 'node:crypto'
 import type { JsonWebKey as NodeJsonWebKey, KeyObject } from 'node:crypto'
 
+import { isRecord } from '../guards.js'
 import type { StreamAccessRule } from './types.js'
 
 /**
@@ -44,9 +45,29 @@ export type SignStreamTokenArgs = {
 const base64url = (input: Buffer | string): string => Buffer.from(input).toString('base64url')
 
 const looksBase64 = (value: string): boolean =>
-	/^[A-Za-z0-9+/=\s]+$/.test(value) && !value.includes('-----')
+	/^[A-Za-z0-9+/=\s]+$/u.test(value) && !value.includes('-----')
 
 const keyCache = new Map<string, KeyObject>()
+
+/**
+ * @description Node validates the key's fields; this only checks that it's a JSON object. Node
+ * types JWKs as an open record, so any object qualifies.
+ */
+const isJwkObject = (value: unknown): value is NodeJsonWebKey => isRecord(value)
+
+const parseJwk = (input: object | string): NodeJsonWebKey => {
+	let jwk: unknown = input
+	if (typeof jwk === 'string') {
+		const trimmed = jwk.trim()
+		jwk = JSON.parse(
+			trimmed.startsWith('{') ? trimmed : Buffer.from(trimmed, 'base64').toString('utf8'),
+		)
+	}
+	if (!isJwkObject(jwk)) {
+		throw new Error('A Cloudflare Stream signing key `jwk` must be a JSON object.')
+	}
+	return jwk
+}
 
 /** @description Parses a Stream signing key (PEM or JWK, plain or base64-wrapped) into a KeyObject. */
 export const parseSigningKey = (input: StreamSigningKeyInput): KeyObject => {
@@ -57,23 +78,16 @@ export const parseSigningKey = (input: StreamSigningKeyInput): KeyObject => {
 	}
 
 	let key: KeyObject
-	if (input.pem) {
+	if (input.pem !== undefined && input.pem !== '') {
 		let pem = input.pem.trim()
 		if (looksBase64(pem)) {
 			pem = Buffer.from(pem, 'base64').toString('utf8').trim()
 		}
 		// Support PEMs with literal "\n" sequences from env files
-		pem = pem.replaceAll('\\n', '\n')
+		pem = pem.replaceAll(String.raw`\n`, '\n')
 		key = createPrivateKey({ format: 'pem', key: pem })
-	} else if (input.jwk) {
-		let jwk: unknown = input.jwk
-		if (typeof jwk === 'string') {
-			const trimmed = jwk.trim()
-			jwk = JSON.parse(
-				trimmed.startsWith('{') ? trimmed : Buffer.from(trimmed, 'base64').toString('utf8'),
-			)
-		}
-		key = createPrivateKey({ format: 'jwk', key: jwk as NodeJsonWebKey })
+	} else if (input.jwk !== undefined && input.jwk !== '') {
+		key = createPrivateKey({ format: 'jwk', key: parseJwk(input.jwk) })
 	} else {
 		throw new Error('A Cloudflare Stream signing key requires either `pem` or `jwk`.')
 	}
@@ -120,10 +134,10 @@ export const signStreamToken = (args: SignStreamTokenArgs): string => {
 	if (notBefore !== undefined) {
 		payload.nbf = now + Math.floor(notBefore)
 	}
-	if (downloadable) {
+	if (downloadable === true) {
 		payload.downloadable = true
 	}
-	if (accessRules?.length) {
+	if (accessRules !== undefined && accessRules.length > 0) {
 		payload.accessRules = accessRules
 	}
 
@@ -137,11 +151,13 @@ export const decodeStreamToken = (
 	token: string,
 ): { header: Record<string, unknown>; payload: Record<string, unknown> } => {
 	const [h, p] = token.split('.')
-	if (!h || !p) {
+	if (h === undefined || h === '' || p === undefined || p === '') {
 		throw new Error('Malformed token')
 	}
-	return {
-		header: JSON.parse(Buffer.from(h, 'base64url').toString('utf8')),
-		payload: JSON.parse(Buffer.from(p, 'base64url').toString('utf8')),
+	const header: unknown = JSON.parse(Buffer.from(h, 'base64url').toString('utf8'))
+	const payload: unknown = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'))
+	if (!isRecord(header) || !isRecord(payload)) {
+		throw new Error('Malformed token')
 	}
+	return { header, payload }
 }

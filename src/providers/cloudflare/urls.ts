@@ -5,6 +5,8 @@
  * @see https://developers.cloudflare.com/stream/viewing-videos/
  */
 
+import { isSetNumber } from '../guards.js'
+
 export interface ThumbnailOptions {
 	fit?: 'clip' | 'crop' | 'fill' | 'scale'
 	height?: number
@@ -41,26 +43,26 @@ export interface PlaybackUrls {
 
 /** @description Normalises a customer code or full customer subdomain into a base URL. */
 export const streamBaseUrl = (customerCodeOrHost: string): string => {
-	const value = customerCodeOrHost.trim().replace(/\/+$/, '')
+	const value = customerCodeOrHost.trim().replace(/\/+$/u, '')
 	if (!value) {
 		throw new Error('A Cloudflare Stream customer code is required to build playback URLs')
 	}
-	if (/^https?:\/\//.test(value)) {
+	if (/^https?:\/\//u.test(value)) {
 		return value
 	}
 	if (value.includes('.')) {
 		return `https://${value}`
 	}
-	return `https://customer-${value.replace(/^customer-/, '')}.cloudflarestream.com`
+	return `https://customer-${value.replace(/^customer-/u, '')}.cloudflarestream.com`
 }
 
 /** @description Extracts the customer code from any Stream delivery URL (e.g. `video.playback.hls`). */
 export const extractCustomerCode = (url: null | string | undefined): null | string => {
-	if (!url) {
+	if (url === null || url === undefined || url === '') {
 		return null
 	}
-	const match = /customer-([a-z0-9]+)\.cloudflarestream\.com/i.exec(url)
-	return match?.[1] ?? null
+	const match = /customer-(?<code>[a-z0-9]+)\.cloudflarestream\.com/iu.exec(url)
+	return match?.groups?.code ?? null
 }
 
 const formatTime = (time: number | string): string => (typeof time === 'number' ? `${time}s` : time)
@@ -68,17 +70,16 @@ const formatTime = (time: number | string): string => (typeof time === 'number' 
 const query = (params: Record<string, boolean | number | string | undefined>): string => {
 	const search = new URLSearchParams()
 	for (const [key, value] of Object.entries(params)) {
-		if (value === undefined || value === false) {
-			continue
+		if (value !== undefined && value !== false) {
+			search.set(key, value === true ? 'true' : String(value))
 		}
-		search.set(key, value === true ? 'true' : String(value))
 	}
 	const str = search.toString()
 	return str ? `?${str}` : ''
 }
 
 const assertId = (id: string): string => {
-	if (!id || /[/?#\s]/.test(id)) {
+	if (!id || /[/?#\s]/u.test(id)) {
 		throw new Error(`Invalid Cloudflare Stream video id or token: "${id}"`)
 	}
 	return encodeURIComponent(id)
@@ -163,12 +164,12 @@ export const frameUrl = (
 	size: { height?: number; width?: number } = {},
 ): string => {
 	const url = new URL(thumbnail)
-	url.pathname = url.pathname.replace(/\/thumbnails\/[^/]*$/, '/thumbnails/thumbnail.jpg')
+	url.pathname = url.pathname.replace(/\/thumbnails\/[^/]*$/u, '/thumbnails/thumbnail.jpg')
 	url.searchParams.set('time', `${Math.max(0, Math.round(seconds * 100) / 100)}s`)
-	if (size.height) {
+	if (isSetNumber(size.height)) {
 		url.searchParams.set('height', String(size.height))
 	}
-	if (size.width) {
+	if (isSetNumber(size.width)) {
 		url.searchParams.set('width', String(size.width))
 	}
 	return url.toString()

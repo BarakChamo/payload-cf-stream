@@ -12,19 +12,19 @@ import { useVideoSource, VideoPlaceholder } from 'payload-video-streaming/react'
 
 import { HlsJsPlayer } from '../../players/HlsJsPlayer.js'
 
-export const ClientOnlyVideo = ({
+export function ClientOnlyVideo({
 	apiBase = '/api',
 	id,
 }: {
 	apiBase?: string
 	id: number | string
-}) => {
+}) {
 	// Re-fetches automatically shortly before a signed token expires.
 	const { error, source } = useVideoSource(id, { apiBase })
 	if (error) {
 		return <VideoPlaceholder label={error.message} options={{}} source={null} />
 	}
-	if (!source?.ready) {
+	if (source?.ready !== true) {
 		return (
 			<VideoPlaceholder
 				label={source ? 'Still processing…' : 'Loading…'}

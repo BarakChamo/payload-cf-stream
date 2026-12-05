@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 
 import { StreamClient } from '../../../src/providers/cloudflare/client.js'
 import { startFakeCloudflareStream } from '../../../src/testing/cloudflare.js'
-import { stub } from '../_helpers.js'
+import { typed } from '../../helpers/typed.js'
 
 test('hands out URLs on the configured public URL (e.g. behind portless)', async () => {
 	const fake = await startFakeCloudflareStream({ publicUrl: 'http://fake.myapp.localhost/' })
@@ -16,7 +16,7 @@ test('hands out URLs on the configured public URL (e.g. behind portless)', async
 			deliveryBaseUrl: 'http://fake.myapp.localhost/delivery',
 		})
 		// The server itself still listens locally; talk to it directly.
-		const local = stub<{ server: { address: () => { port: number } } }>(fake).server.address().port
+		const local = typed<{ server: { address: () => { port: number } } }>(fake).server.address().port
 		const client = new StreamClient({
 			accountId: fake.accountId,
 			apiBaseUrl: `http://127.0.0.1:${local}/client/v4`,

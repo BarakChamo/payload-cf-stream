@@ -7,6 +7,10 @@
 import type { CreateUploadResult } from 'payload-video-streaming'
 import { ChunkedUpload } from 'payload-video-streaming/client'
 
+/** @description A light check that the plugin answered with an upload, not an error page. */
+const isCreateUploadResult = (value: unknown): value is CreateUploadResult =>
+	typeof value === 'object' && value !== null && 'upload' in value
+
 export const uploadVideo = async (
 	file: File,
 	{
@@ -24,7 +28,10 @@ export const uploadVideo = async (
 	if (!res.ok) {
 		throw new Error(`Could not start the upload (HTTP ${res.status})`)
 	}
-	const result = (await res.json()) as CreateUploadResult
+	const result: unknown = await res.json()
+	if (!isCreateUploadResult(result)) {
+		throw new Error('Unexpected response from the upload endpoint')
+	}
 	const { upload } = result
 	const progress = (sent: number, total: number) => onProgress?.(Math.round((sent / total) * 100))
 

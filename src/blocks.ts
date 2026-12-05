@@ -1,12 +1,13 @@
 import type { Block, Field } from 'payload'
 
 import { videoField } from './fields.js'
-import { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS } from './frontend/constants.js'
+import type { VIDEO_BLOCK_ASPECT_RATIOS } from './frontend/constants.js'
+import { DEFAULT_VIDEO_BLOCK_SLUG } from './frontend/constants.js'
 import { DEFAULT_COLLECTION_SLUG } from './options.js'
 import { i18nLabel as l } from './translations/index.js'
 import { payloadMajorVersion } from './utils/version.js'
 
-export { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS }
+export { DEFAULT_VIDEO_BLOCK_SLUG, VIDEO_BLOCK_ASPECT_RATIOS } from './frontend/constants.js'
 
 export interface VideoBlockArgs {
 	/** @description Slug of the videos collection if you changed it. */
@@ -154,7 +155,8 @@ export const videoBlock = ({
  */
 export const videoBlockReferences = (...slugs: string[]): { blocks: Block[] } =>
 	// Typed as `Block[]` so the result spreads into any blocks field, whether or not the slugs are in
-	// Your generated types yet; Payload resolves the references at runtime.
+	// your generated types yet; Payload resolves the references at runtime.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberate: slugs stand in for Block configs, which Payload resolves at runtime
 	(payloadMajorVersion() === 3
 		? { blockReferences: slugs, blocks: [] }
 		: { blocks: slugs }) as unknown as { blocks: Block[] }

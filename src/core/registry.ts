@@ -1,3 +1,4 @@
+import { isRecord } from '../utils/guards.js'
 import { UnsupportedFeatureError } from './errors.js'
 import type { VideoProvider } from './provider.js'
 
@@ -7,21 +8,33 @@ const fail = (message: string): never => {
 	throw new Error(`[${PKG}] ${message}`)
 }
 
-/** @description Checks that a provider's optional methods match the capabilities it declares. */
-export const validateProvider = (provider: VideoProvider): void => {
-	if (!provider || typeof provider !== 'object') {
+/**
+ * @description The provider object, its id and its upload protocols (providers may come from plain
+ * JS).
+ */
+const validateShape = (provider: VideoProvider): void => {
+	if (!isRecord(provider)) {
 		fail('every entry in `providers` must be a provider, e.g. `cloudflareStream({ … })`')
 	}
 	const id = provider.id
-	if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-_]*$/i.test(id)) {
-		fail(`invalid provider id "${String(id)}" (letters, digits, "-" and "_" only)`)
+	if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-_]*$/iu.test(id)) {
+		fail(`invalid provider id "${id}" (letters, digits, "-" and "_" only)`)
 	}
 	const caps = provider.capabilities
-	if (!caps || !Array.isArray(caps.uploadProtocols) || caps.uploadProtocols.length === 0) {
+	if (
+		!isRecord(caps) ||
+		!Array.isArray(caps.uploadProtocols) ||
+		caps.uploadProtocols.length === 0
+	) {
 		fail(
 			`provider "${id}" must declare at least one upload protocol in \`capabilities.uploadProtocols\``,
 		)
 	}
+}
+
+/** @description Each optional feature is declared in `capabilities` exactly when it's implemented. */
+const validatePairs = (provider: VideoProvider): void => {
+	const { capabilities: caps, id } = provider
 	const pairs: [string, boolean, boolean][] = [
 		['importFromUrl', caps.importFromUrl, typeof provider.importFromUrl === 'function'],
 		['serverUpload', caps.serverUpload, typeof provider.uploadFile === 'function'],
@@ -43,27 +56,47 @@ export const validateProvider = (provider: VideoProvider): void => {
 			)
 		}
 	}
-	if (caps.captions && caps.captions.upload !== (typeof provider.captions?.upload === 'function')) {
+}
+
+/**
+ * @description Capability details (caption upload/generate, audio track edits, library stats) match
+ * the methods.
+ */
+const validateDetails = (provider: VideoProvider): void => {
+	const { capabilities: caps, id } = provider
+	const { captions } = caps
+	if (captions !== false && captions.upload !== (typeof provider.captions?.upload === 'function')) {
 		fail(`provider "${id}": \`capabilities.captions.upload\` must match \`captions.upload\``)
 	}
 	if (
-		caps.captions &&
-		caps.captions.generate !== (typeof provider.captions?.generate === 'function')
+		captions !== false &&
+		captions.generate !== (typeof provider.captions?.generate === 'function')
 	) {
 		fail(`provider "${id}": \`capabilities.captions.generate\` must match \`captions.generate\``)
 	}
 	const audio = caps.audioTracks
 	if (
-		audio &&
+		audio !== undefined &&
+		audio !== false &&
 		(audio.rename || audio.setDefault) !== (typeof provider.audioTracks?.update === 'function')
 	) {
 		fail(
 			`provider "${id}": \`audioTracks.update\` must exist exactly when \`capabilities.audioTracks\` allows \`rename\` or \`setDefault\``,
 		)
 	}
-	if (caps.stats && caps.stats.library !== (typeof provider.stats?.library === 'function')) {
+	const { stats } = caps
+	if (
+		stats !== undefined &&
+		stats !== false &&
+		stats.library !== (typeof provider.stats?.library === 'function')
+	) {
 		fail(`provider "${id}": \`capabilities.stats.library\` must match \`stats.library\``)
 	}
+}
+
+/** @description Poster choices, generated storyboards and webhooks have what they need. */
+const validateExtras = (provider: VideoProvider): void => {
+	const { capabilities: caps, id } = provider
 	if (caps.posterFrame === 'choices' && typeof provider.posterChoices !== 'function') {
 		fail(
 			`provider "${id}" declares \`posterFrame: 'choices'\` but does not implement \`posterChoices()\``,
@@ -79,12 +112,20 @@ export const validateProvider = (provider: VideoProvider): void => {
 	}
 }
 
+/** @description Checks that a provider's optional methods match the capabilities it declares. */
+export const validateProvider = (provider: VideoProvider): void => {
+	validateShape(provider)
+	validatePairs(provider)
+	validateDetails(provider)
+	validateExtras(provider)
+}
+
 /** @description The configured providers, looked up by id. */
 export class ProviderRegistry {
-	readonly defaultId: string
+	public readonly defaultId: string
 	private readonly byId: Map<string, VideoProvider>
 
-	constructor(providers: VideoProvider[], defaultProvider?: string) {
+	public constructor(providers: VideoProvider[], defaultProvider?: string) {
 		this.byId = new Map()
 		for (const provider of providers) {
 			validateProvider(provider)
@@ -103,11 +144,11 @@ export class ProviderRegistry {
 		this.defaultId = defaultProvider ?? providers[0]?.id ?? ''
 	}
 
-	get all(): VideoProvider[] {
+	public get all(): VideoProvider[] {
 		return [...this.byId.values()]
 	}
 
-	get size(): number {
+	public get size(): number {
 		return this.byId.size
 	}
 
@@ -115,15 +156,15 @@ export class ProviderRegistry {
 	 * @description The provider for an id (default: `defaultProvider`). Throws a 501-style error when
 	 * it isn't configured.
 	 */
-	get(id?: null | string): VideoProvider {
-		const key = id || this.defaultId
+	public get(id?: null | string): VideoProvider {
+		const key = id === undefined || id === null || id === '' ? this.defaultId : id
 		const provider = this.byId.get(key)
-		if (!provider) {
+		if (provider === undefined) {
 			throw Object.assign(
 				new Error(
-					key
-						? `The video provider "${key}" is not configured. Add it to \`providers\` (configured: ${this.list() || 'none'}).`
-						: 'No video provider is configured.',
+					key === ''
+						? 'No video provider is configured.'
+						: `The video provider "${key}" is not configured. Add it to \`providers\` (configured: ${this.list() || 'none'}).`,
 				),
 				{ status: 501 },
 			)
@@ -131,12 +172,13 @@ export class ProviderRegistry {
 		return provider
 	}
 
-	has(id: string): boolean {
+	public has(id: string): boolean {
 		return this.byId.has(id)
 	}
 
 	/** @description Throws UnsupportedFeatureError (HTTP 501) unless `check` passes. */
-	require(provider: VideoProvider, feature: string, check: boolean): void {
+	// oxlint-disable-next-line eslint/class-methods-use-this -- public API: callers use `registry.require(...)`
+	public require(provider: VideoProvider, feature: string, check: boolean): void {
 		if (!check) {
 			throw new UnsupportedFeatureError(provider.label || provider.id, feature)
 		}

@@ -25,10 +25,10 @@ export default buildConfig({
 			],
 		},
 	],
-	db: sqliteAdapter({ client: { url: process.env.DATABASE_URL || 'file:./basic.db' } }),
+	db: sqliteAdapter({ client: { url: (process.env.DATABASE_URL ?? '') || 'file:./basic.db' } }),
 	plugins: [
 		// Reads CLOUDFLARE_* (and VIDEO_*) variables; anything passed here wins.
 		videoPlugin(videoOptionsFromEnv({ collection: { adminGroup: 'Media' } })),
 	],
-	secret: process.env.PAYLOAD_SECRET || '',
+	secret: process.env.PAYLOAD_SECRET ?? '',
 })

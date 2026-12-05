@@ -10,7 +10,7 @@ import {
 	parseBunnyDate,
 	verifyBunnyWebhook,
 } from '../../../src/providers/bunny/webhook.js'
-import { must } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
 
 const SECRET = 'read-only-key'
 const body = JSON.stringify({
@@ -132,7 +132,7 @@ describe('provider webhook handling', () => {
 		libraryId: 424_242,
 		webhookSecret: SECRET,
 	})
-	const webhook = must(provider.webhook, 'provider.webhook')
+	const webhook = defined(provider.webhook, 'provider.webhook')
 	const handle = async (raw: string, secret = SECRET) =>
 		webhook.handle({
 			headers: new Headers(bunnyWebhookHeaders(secret, raw)),
@@ -192,7 +192,7 @@ describe('provider webhook handling', () => {
 		})
 		const raw = payload({ Timestamp: '2001-01-01T00:00:00' })
 		const headers = new Headers(bunnyWebhookHeaders(SECRET, raw))
-		const result = must(lenient.webhook, 'lenient.webhook').handle({ headers, rawBody: raw })
+		const result = defined(lenient.webhook, 'lenient.webhook').handle({ headers, rawBody: raw })
 		await expect(result).resolves.toMatchObject({ ok: true })
 	})
 })

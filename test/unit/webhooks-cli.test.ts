@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parseWebhooksArgs } from '../../src/bin/args.js'
 import { interpretWebhookCheck, runWebhooks } from '../../src/bin/webhooks.js'
 import { FakeCloudflareStream } from '../../src/testing/cloudflare.js'
-import { must, stub } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 
 const MUX_ENV = { MUX_TOKEN_ID: 'id', MUX_TOKEN_SECRET: 'secret' }
 
@@ -90,7 +91,7 @@ describe('webhooks command', () => {
 		const o = fake.providerOptions
 		cfEnv = {
 			CLOUDFLARE_ACCOUNT_ID: o.accountId,
-			CLOUDFLARE_STREAM_API_BASE_URL: must(o.apiBaseUrl, 'apiBaseUrl'),
+			CLOUDFLARE_STREAM_API_BASE_URL: defined(o.apiBaseUrl, 'apiBaseUrl'),
 			CLOUDFLARE_STREAM_API_TOKEN: o.apiToken,
 		}
 	})
@@ -121,7 +122,7 @@ describe('webhooks command', () => {
 	})
 
 	it('checks deployed endpoints', async () => {
-		const fetchStub = stub<typeof fetch>(respondByUrl)
+		const fetchStub = typed<typeof fetch>(respondByUrl)
 		const ok = await run(
 			['--url', 'https://example.com', '--check'],
 			{ ...MUX_ENV, MUX_WEBHOOK_SECRET: 's' },
@@ -144,19 +145,19 @@ describe('webhooks command', () => {
 		expect(fake.webhook).toMatchObject({
 			notificationUrl: 'https://example.com/api/videos/webhook/cloudflare',
 		})
-		expect(first.out).toContain(`CLOUDFLARE_STREAM_WEBHOOK_SECRET=${must(fake.webhook).secret}`)
+		expect(first.out).toContain(`CLOUDFLARE_STREAM_WEBHOOK_SECRET=${defined(fake.webhook).secret}`)
 
 		const other = await run(['--url', 'https://other.example', '--register', 'cloudflare'], cfEnv)
 		expect(other.code).toBe(1)
 		expect(other.err).toMatch(/already sends its webhook to https:\/\/example.com/u)
-		expect(must(fake.webhook).notificationUrl).toContain('https://example.com')
+		expect(defined(fake.webhook).notificationUrl).toContain('https://example.com')
 
 		const forced = await run(
 			['--url', 'https://other.example', '--register', 'cloudflare', '--force'],
 			cfEnv,
 		)
 		expect(forced.code).toBe(0)
-		expect(must(fake.webhook).notificationUrl).toBe(
+		expect(defined(fake.webhook).notificationUrl).toBe(
 			'https://other.example/api/videos/webhook/cloudflare',
 		)
 	})

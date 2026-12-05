@@ -10,7 +10,7 @@ import {
 	verifyCdnToken,
 } from '../../../src/providers/bunny/signing.js'
 import { videoFileSigner } from '../../../src/providers/bunny/urls.js'
-import { must } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
 
 const KEY = '229248f0-f007-4bf9-ba1f-bbf1b4ad9d40'
 
@@ -166,7 +166,7 @@ describe('CDN advanced token authentication', () => {
 
 	it('signs token_ignore_params=true in place of the query parameters (Bunny advanced token spec)', () => {
 		// Token = HS256-Base64URL(HMAC-SHA256(key, signature_path + expires + signing_data)), where signing_data
-		// Holds only the `token_*` parameters when token_ignore_params=true.
+		// holds only the `token_*` parameters when token_ignore_params=true.
 		const expected = createHmac('sha256', KEY)
 			.update('/3a1c/')
 			.update('1700000000')
@@ -222,7 +222,7 @@ describe('CDN advanced token authentication', () => {
 			tokenPath: '/cdn/guid/',
 		})
 		const segment = new URL('stream.m3u8', signed)
-		const parsed = must(parseDirectoryToken(segment.pathname))
+		const parsed = defined(parseDirectoryToken(segment.pathname))
 		expect(parsed.path).toBe('/cdn/guid/stream.m3u8')
 		expect(verifyCdnToken(KEY, parsed.path, parsed.params, { now: 1_800_000_000 })).toStrictEqual({
 			ok: true,

@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import type { ProviderRef } from '../../core/provider.js'
+import { isRecord } from '../guards.js'
 import type { MuxWebhookEvent } from './types.js'
 
 export const MUX_SIGNATURE_HEADER = 'mux-signature'
@@ -15,16 +16,13 @@ export const parseMuxSignatureHeader = (
 ): { signatures: string[]; timestamp: number } | null => {
 	let timestamp: number | undefined
 	const signatures: string[] = []
-	for (const part of header.split(',')) {
+	for (const part of header.split(',').filter((p) => p.includes('='))) {
 		const idx = part.indexOf('=')
-		if (idx === -1) {
-			continue
-		}
 		const key = part.slice(0, idx).trim()
 		const value = part.slice(idx + 1).trim()
 		if (key === 't') {
-			timestamp = /^\d+$/.test(value) ? Number(value) : Number.NaN
-		} else if (key === 'v1' && value) {
+			timestamp = /^\d+$/u.test(value) ? Number(value) : Number.NaN
+		} else if (key === 'v1' && value !== '') {
 			signatures.push(value)
 		}
 	}
@@ -72,7 +70,7 @@ export const verifyMuxWebhookSignature = ({
 	secret: string
 	toleranceSeconds?: number
 }): MuxWebhookVerificationResult => {
-	if (!header) {
+	if (header === null || header === undefined || header === '') {
 		return { ok: false, reason: 'missing_header' }
 	}
 	const parsed = parseMuxSignatureHeader(header)
@@ -81,7 +79,7 @@ export const verifyMuxWebhookSignature = ({
 	}
 	const expected = Buffer.from(computeMuxSignature(secret, parsed.timestamp, rawBody), 'hex')
 	const match = parsed.signatures.some((sig) => {
-		if (!/^[0-9a-f]+$/i.test(sig)) {
+		if (!/^[0-9a-f]+$/iu.test(sig)) {
 			return false
 		}
 		const candidate = Buffer.from(sig, 'hex')
@@ -97,7 +95,7 @@ export const verifyMuxWebhookSignature = ({
 }
 
 const str = (value: unknown): string | undefined =>
-	typeof value === 'string' && value ? value : undefined
+	typeof value === 'string' && value !== '' ? value : undefined
 
 /**
  * @description Events that never change what the plugin stores. Skipping them saves an asset read per event (Mux
@@ -115,23 +113,34 @@ const IGNORED_EVENTS = new Set([
  * whose read then comes back empty. Asset state is never taken from the payload: Mux may deliver
  * events twice or out of order, so the core re-reads the asset (`getAsset`) instead.
  */
-export const muxEventRef = (event: MuxWebhookEvent): null | ProviderRef => {
-	const { data, type } = event
-	if (!data || typeof data !== 'object' || typeof type !== 'string') {
+/** @description The id of the event's `object` when it's of `type` (provider JSON). */
+const objectId = (event: MuxWebhookEvent, type: string): string | undefined => {
+	const object: unknown = event.object
+	return isRecord(object) && object.type === type ? str(object.id) : undefined
+}
+
+const uploadEventRef = (
+	event: MuxWebhookEvent,
+	data: Record<string, unknown>,
+): null | ProviderRef => {
+	const uploadId = str(data.id) ?? objectId(event, 'upload')
+	if (uploadId === undefined) {
 		return null
 	}
-	if (IGNORED_EVENTS.has(type)) {
+	// Without an asset yet, leave `assetId` out so it never masks one the document already has.
+	const assetId = str(data.asset_id)
+	return { ...(assetId === undefined ? {} : { assetId }), uploadId }
+}
+
+export const muxEventRef = (event: MuxWebhookEvent): null | ProviderRef => {
+	// The event is provider JSON: its shape is checked, not assumed.
+	const data: unknown = event.data
+	const type: unknown = event.type
+	if (!isRecord(data) || typeof type !== 'string' || IGNORED_EVENTS.has(type)) {
 		return null
 	}
 	if (type.startsWith('video.upload.')) {
-		const uploadId =
-			str(data.id) ?? (event.object?.type === 'upload' ? str(event.object.id) : undefined)
-		if (!uploadId) {
-			return null
-		}
-		// Without an asset yet, leave `assetId` out so it never masks one the document already has.
-		const assetId = str(data.asset_id)
-		return { ...(assetId ? { assetId } : {}), uploadId }
+		return uploadEventRef(event, data)
 	}
 	if (
 		!type.startsWith('video.asset.') ||
@@ -143,12 +152,10 @@ export const muxEventRef = (event: MuxWebhookEvent): null | ProviderRef => {
 	// Track and static rendition events carry the asset id in `data.asset_id`; asset events in `data.id`.
 	const nested =
 		type.startsWith('video.asset.track.') || type.startsWith('video.asset.static_rendition.')
-	const assetId = nested
-		? (str(data.asset_id) ?? (event.object?.type === 'asset' ? str(event.object.id) : undefined))
-		: str(data.id)
-	if (!assetId) {
+	const assetId = nested ? (str(data.asset_id) ?? objectId(event, 'asset')) : str(data.id)
+	if (assetId === undefined) {
 		return null
 	}
 	const uploadId = nested ? undefined : str(data.upload_id)
-	return { assetId, ...(uploadId ? { uploadId } : {}) }
+	return { assetId, ...(uploadId === undefined ? {} : { uploadId }) }
 }

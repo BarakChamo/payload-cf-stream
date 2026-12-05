@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getVideo } from '../../../src/index.js'
 import { FAKE_MUX_DATA } from '../../../src/testing/mux.js'
 import { createVideoDoc, setupMuxPayload, SLUG } from '../../helpers/payload.js'
+import { cleanup, json } from '../_helpers.js'
 
 let ctx: Awaited<ReturnType<typeof setupMuxPayload>>
 
@@ -12,20 +13,30 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 const HOURS = 7 * 24
 const MS = FAKE_MUX_DATA.playingTimeMsPerView
 
+interface MuxStats {
+	countries: { country: string; views: number; watchTimeSeconds: number }[]
+	definitions: Record<string, string>
+	errors?: { message: string }[]
+	provider: string
+	retention?: number[]
+	series: { t: string; views: number; watchTimeSeconds: number }[]
+	totals: Record<string, number>
+}
+
 const stats = async (path: string, as: 'admin' | 'editor' = 'editor') => {
 	const res = await ctx.api('GET', `/${SLUG}${path}`, { as })
-	return { body: (await res.json()) as Record<string, any>, status: res.status }
+	return { body: await json<MuxStats>(res), status: res.status }
 }
 
 describe('Mux viewing stats', () => {
 	it('declares what Mux Data reports', () => {
-		expect(getVideo(ctx.payload).providers.get('mux').capabilities.stats).toEqual({
+		expect(getVideo(ctx.payload).providers.get('mux').capabilities.stats).toStrictEqual({
 			granularities: ['day', 'hour'],
 			historyDays: 100,
 			library: true,
@@ -45,20 +56,17 @@ describe('Mux viewing stats', () => {
 			totals: { uniqueViewers: 7, views: HOURS, watchTimeSeconds: (HOURS * MS) / 1000 },
 		})
 		expect(body.series).toHaveLength(7)
-		expect(
-			body.series.every(
-				(p: { views: number; watchTimeSeconds: number }) =>
-					p.views === 24 && p.watchTimeSeconds === (24 * MS) / 1000,
-			),
-		).toBe(true)
-		expect(body.countries).toEqual([
+		expect(body.series.map((p) => [p.views, p.watchTimeSeconds])).toStrictEqual(
+			Array.from({ length: 7 }, () => [24, (24 * MS) / 1000]),
+		)
+		expect(body.countries).toStrictEqual([
 			{ country: 'US', views: (HOURS * 2) / 3, watchTimeSeconds: (((HOURS * 2) / 3) * MS) / 1000 },
 			{ country: 'GB', views: HOURS / 3, watchTimeSeconds: ((HOURS / 3) * MS) / 1000 },
 		])
 		expect(body.retention).toHaveLength(10)
-		expect(body.retention[0]).toBe(1)
-		expect(body.retention[9]).toBeCloseTo(0.6)
-		expect(body.definitions.views).toMatch(/Mux Data SDK/)
+		expect(body.retention?.[0]).toBe(1)
+		expect(body.retention?.[9]).toBeCloseTo(0.6)
+		expect(body.definitions.views).toMatch(/Mux Data SDK/u)
 
 		const calls = ctx.fake.requests.filter((r) => r.path.startsWith('/data/v1/'))
 		expect(calls).toHaveLength(5)
@@ -93,8 +101,8 @@ describe('Mux viewing stats', () => {
 			const { body, status } = await stats(`/${doc.id}/stats?range=7d&refresh=true`)
 			expect(status).toBe(502)
 			expect(body.provider).toBe('mux')
-			expect(body.errors[0].message).toMatch(/"Mux Data" read permission/)
-			expect(body.errors[0].message).toMatch(/cannot be added to an existing token/)
+			expect(body.errors?.[0]?.message).toMatch(/"Mux Data" read permission/u)
+			expect(body.errors?.[0]?.message).toMatch(/cannot be added to an existing token/u)
 		} finally {
 			ctx.fake.setDataAccess(true)
 		}

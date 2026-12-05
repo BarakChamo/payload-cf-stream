@@ -3,14 +3,16 @@
 import type { AudioTrack, CaptionTrack, Downloads, DownloadType } from '../core/provider.js'
 import type { StatsOptions, VideoStatsResult } from '../core/stats.js'
 import type { CreateUploadResult, VideoDoc, VideoPlayback, WebhookStatus } from '../types.js'
+import { isRecord } from './guards.js'
 
 /** @description Error from the plugin's REST endpoints, with the HTTP status. */
 export class VideoApiError extends Error {
-	constructor(
-		message: string,
-		readonly status: number,
-	) {
+	public readonly status: number
+
+	public constructor(message: string, status: number) {
 		super(message)
+		this.name = 'VideoApiError'
+		this.status = status
 	}
 }
 
@@ -32,50 +34,81 @@ const statsQuery = (options: Record<string, boolean | string | undefined>): stri
 	return query ? `?${query}` : ''
 }
 
+/** @description The first error message of a Payload REST error body (`{ errors: [{ message }] }`). */
+const serverMessage = (body: unknown): string | undefined => {
+	const errors: unknown = isRecord(body) ? body.errors : undefined
+	if (!Array.isArray(errors)) {
+		return undefined
+	}
+	const first: unknown = errors[0]
+	return isRecord(first) && typeof first.message === 'string' ? first.message : undefined
+}
+
+/**
+ * @description Types a response body as what the endpoint returns. The bodies are the plugin's own
+ * endpoint contract and are not validated at runtime.
+ */
+const asResponse = async <T>(body: Promise<unknown>): Promise<T> =>
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin's own REST contract, typed by each endpoint method
+	body as Promise<T>
+
+const trimBase = (apiBase: string): string => apiBase.replace(/\/+$/u, '')
+
+const track = (id: number | string, trackId: string) =>
+	`/${id}/audio-tracks/${encodeURIComponent(trackId)}`
+
+interface AudioResult {
+	audioTrack: AudioTrack
+	audioTracks: AudioTrack[]
+}
+
 /** @description Minimal typed client for the plugin's REST endpoints, used by the admin components. */
 export const createPluginApi = (apiBase: string, collectionSlug: string) => {
-	const base = `${apiBase.replace(/\/+$/, '')}/${collectionSlug}`
+	const base = `${trimBase(apiBase)}/${collectionSlug}`
 
-	const call = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+	const send = async (
+		path: string,
+		init: { headers?: Record<string, string> } & Omit<RequestInit, 'headers'>,
+	): Promise<unknown> => {
 		const res = await fetch(`${base}${path}`, {
 			credentials: 'include',
 			...init,
 			headers: {
-				...(init.body && typeof init.body === 'string'
+				...(typeof init.body === 'string' && init.body !== ''
 					? { 'Content-Type': 'application/json' }
 					: {}),
 				...init.headers,
 			},
 		})
 		const text = await res.text()
-		const json = text ? (JSON.parse(text) as Record<string, unknown>) : {}
+		const json: unknown = text ? JSON.parse(text) : {}
 		if (!res.ok) {
-			const message =
-				(json.errors as { message?: string }[] | undefined)?.[0]?.message ??
-				`Request failed (HTTP ${res.status})`
-			throw new VideoApiError(message, res.status)
+			throw new VideoApiError(
+				serverMessage(json) ?? `Request failed (HTTP ${res.status})`,
+				res.status,
+			)
 		}
-		return json as T
+		return json
 	}
+
+	const call = async <T>(
+		path: string,
+		init: { headers?: Record<string, string> } & Omit<RequestInit, 'headers'> = {},
+	): Promise<T> => asResponse<T>(send(path, init))
 
 	/** @description A GET shared with identical requests already in flight. */
 	const read = async <T>(path: string): Promise<T> => {
 		const key = `${base}${path}`
 		const pending = inflight.get(key)
 		if (pending) {
-			return pending as Promise<T>
+			return asResponse<T>(pending)
 		}
-		const request = call<T>(path).finally(() => inflight.delete(key))
+		const request = send(path, {}).finally(() => {
+			inflight.delete(key)
+		})
 		inflight.set(key, request)
-		return request
+		return asResponse<T>(request)
 	}
-
-	interface AudioResult {
-		audioTrack: AudioTrack
-		audioTracks: AudioTrack[]
-	}
-	const track = (id: number | string, trackId: string) =>
-		`/${id}/audio-tracks/${encodeURIComponent(trackId)}`
 
 	return {
 		/**
@@ -102,22 +135,20 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
 		uploadToCollection: async (collection: string, file: File): Promise<number | string> => {
 			const form = new FormData()
 			form.append('file', file, file.name)
-			const res = await fetch(`${apiBase.replace(/\/+$/, '')}/${collection}`, {
+			const res = await fetch(`${trimBase(apiBase)}/${collection}`, {
 				body: form,
 				credentials: 'include',
 				method: 'POST',
 			})
-			const json = (await res.json().catch(() => ({}))) as {
-				doc?: { id: number | string }
-				errors?: { message?: string }[]
-			}
-			if (!res.ok || !json.doc) {
+			const json: unknown = await res.json().catch(() => ({}))
+			const id = isRecord(json) && isRecord(json.doc) ? json.doc.id : undefined
+			if (!res.ok || (typeof id !== 'number' && typeof id !== 'string')) {
 				throw new VideoApiError(
-					json.errors?.[0]?.message ?? `Upload failed (HTTP ${res.status})`,
+					serverMessage(json) ?? `Upload failed (HTTP ${res.status})`,
 					res.status,
 				)
 			}
-			return json.doc.id
+			return id
 		},
 		captions: async (id: number | string) => call<{ captions: CaptionTrack[] }>(`/${id}/captions`),
 		createDownload: async (id: number | string, type: DownloadType) =>

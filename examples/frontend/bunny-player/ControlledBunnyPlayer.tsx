@@ -12,7 +12,7 @@ import { BunnyPlayer } from '../../players/BunnyPlayer.js'
 
 type State = 'ended' | 'loading' | 'paused' | 'playing' | 'ready'
 
-export const ControlledBunnyPlayer = (props: VideoPlayerProps) => {
+export function ControlledBunnyPlayer({ className, options, source, title }: VideoPlayerProps) {
 	const [player, setPlayer] = useState<null | Player>(null)
 	const [state, setState] = useState<State>('loading')
 	const [seconds, setSeconds] = useState(0)
@@ -36,14 +36,23 @@ export const ControlledBunnyPlayer = (props: VideoPlayerProps) => {
 
 	return (
 		<div>
-			<BunnyPlayer {...props} onReady={onReady} />
-			<p data-player-state={state} data-testid="bunny-player-state" role="status">
-				{state} · {seconds.toFixed(1)}s
+			<BunnyPlayer
+				className={className}
+				onReady={onReady}
+				options={options}
+				source={source}
+				title={title}
+			/>
+			<p>
+				<output data-player-state={state} data-testid="bunny-player-state">
+					{state} · {seconds.toFixed(1)}s
+				</output>
 			</p>
 			<button
 				disabled={!player}
 				onClick={() => {
-					player?.mute() // Browsers only allow muted autoplay without a user gesture inside the iframe
+					// Browsers only allow muted autoplay without a user gesture inside the iframe
+					player?.mute()
 					player?.play()
 				}}
 				type="button"

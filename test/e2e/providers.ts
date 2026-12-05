@@ -1,8 +1,10 @@
+import { defined } from '../helpers/defined.js'
+
 /**
  * @description What the E2E suites expect from each provider's fake: the shape of its delivery URLs and how its
  * uploads travel. Everything else in the suites is provider-neutral.
  */
-export interface E2EDoc {
+interface E2EDoc {
 	assetId: string
 	playbackId?: null | string
 }
@@ -41,31 +43,32 @@ interface ProviderExpectations {
 	uploadRequests: { method: string; url: string }
 }
 
-const escape = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
+const escape = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
 
-export const PROVIDER_EXPECTATIONS: Record<string, ProviderExpectations> = {
+const PROVIDER_EXPECTATIONS: Record<string, ProviderExpectations> = {
 	cloudflare: {
 		iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', startTime: '1s' },
-		hls: /manifest\/video\.m3u8$/,
+		hls: /manifest\/video\.m3u8$/u,
 		iframePath: (doc) => `/${doc.assetId}/iframe`,
-		manifest: /\/delivery\/[^/]+\/manifest\/video\.m3u8$/,
+		manifest: /\/delivery\/[^/]+\/manifest\/video\.m3u8$/u,
 		playerId: (doc) => doc.assetId,
-		poster: (doc) => new RegExp(`/delivery/${escape(doc.assetId)}/thumbnails/thumbnail\\.jpg`),
-		segment: /\/delivery\/.+\/manifest\/.+\.(m4s|mp4)$/,
-		signedIframe: /\/[\w-]+\.[\w-]+\.[\w-]+\/iframe/,
+		poster: (doc) => new RegExp(`/delivery/${escape(doc.assetId)}/thumbnails/thumbnail\\.jpg`, 'u'),
+		segment: /\/delivery\/.+\/manifest\/.+\.(?:m4s|mp4)$/u,
+		signedIframe: /\/[\w-]+\.[\w-]+\.[\w-]+\/iframe/u,
 		signsInBrowser: true,
 		tokenReplacesId: true,
 		uploadRequests: { method: 'PATCH', url: '**/tus/**' },
 	},
 	mux: {
 		iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', 'start-time': '1' },
-		hls: /\/[^/]+\.m3u8(\?|$)/,
+		hls: /\/[^/]+\.m3u8(?:\?|$)/u,
 		iframePath: (doc) => `/${doc.playbackId}`,
-		manifest: /\/stream\/[^/]+\.m3u8(\?|$)/,
-		playerId: (doc) => doc.playbackId!,
-		poster: (doc) => new RegExp(`/image/${escape(doc.playbackId!)}/thumbnail\\.jpg`),
-		segment: /\/stream\/[^/]+\/[^/?]+\.(m4s|mp4)(\?|$)/,
-		signedIframe: /\/[^/?]+\?(.+&)?playback-token=[\w-]+\.[\w-]+\.[\w-]+/,
+		manifest: /\/stream\/[^/]+\.m3u8(?:\?|$)/u,
+		playerId: (doc) => defined(doc.playbackId, 'playbackId'),
+		poster: (doc) =>
+			new RegExp(`/image/${escape(defined(doc.playbackId, 'playbackId'))}/thumbnail\\.jpg`, 'u'),
+		segment: /\/stream\/[^/]+\/[^/?]+\.(?:m4s|mp4)(?:\?|$)/u,
+		signedIframe: /\/[^/?]+\?(?:.+&)?playback-token=[\w-]+\.[\w-]+\.[\w-]+/u,
 		signsInBrowser: false,
 		tokenReplacesId: false,
 		uploadRequests: { method: 'PUT', url: '**/upload/**' },
@@ -73,13 +76,13 @@ export const PROVIDER_EXPECTATIONS: Record<string, ProviderExpectations> = {
 	bunny: {
 		// Bunny's player has its own parameter names, and autoplay is always explicit.
 		iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', t: '1s' },
-		hls: /\/playlist\.m3u8(\?|$)/,
+		hls: /\/playlist\.m3u8(?:\?|$)/u,
 		iframePath: (doc) => `/${doc.assetId}`,
-		manifest: /\/cdn\/.+\/playlist\.m3u8(\?|$)/,
+		manifest: /\/cdn\/.+\/playlist\.m3u8(?:\?|$)/u,
 		playerId: (doc) => doc.assetId,
-		poster: (doc) => new RegExp(`/cdn/${escape(doc.assetId)}/thumbnail\\.jpg`),
-		segment: /\/cdn\/.+\/[\w-]+\.(m4s|mp4)(\?|$)/,
-		signedIframe: /[?&]token=[0-9a-f]+/,
+		poster: (doc) => new RegExp(`/cdn/${escape(doc.assetId)}/thumbnail\\.jpg`, 'u'),
+		segment: /\/cdn\/.+\/[\w-]+\.(?:m4s|mp4)(?:\?|$)/u,
+		signedIframe: /[?&]token=[0-9a-f]+/u,
 		// Signing is a library setting on Bunny, done locally on the server (see test/int/bunny).
 		signsInBrowser: false,
 		tokenReplacesId: false,
@@ -87,7 +90,8 @@ export const PROVIDER_EXPECTATIONS: Record<string, ProviderExpectations> = {
 	},
 }
 
-export const E2E_PROVIDER = process.env.VIDEO_PROVIDER || 'cloudflare'
+const provider = process.env.VIDEO_PROVIDER
+export const E2E_PROVIDER = provider === undefined || provider === '' ? 'cloudflare' : provider
 
 /** @description The expectations for the provider under test. */
 export const expected = (): ProviderExpectations => {

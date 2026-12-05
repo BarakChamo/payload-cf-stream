@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { CreateUploadResult } from '../types.js'
 import type { PluginApi } from './api.js'
+import { errorMessage } from './errorMessage.js'
 import { uploadVideoFile } from './uploadFile.js'
 import type { VideoUploadController } from './uploadFile.js'
 
@@ -35,7 +36,13 @@ export interface UploadQueueOptions {
 	watermark?: null | number | string
 }
 
-let nextKey = 0
+const keyCounter = { last: 0 }
+
+/** @description A key no other queued item (in any queue on the page) has. */
+const nextUploadKey = (): string => {
+	keyCounter.last += 1
+	return `upload-${keyCounter.last}`
+}
 
 /**
  * @description Uploads several files, `concurrency` at a time, each to its own new document (titled after the
@@ -48,7 +55,9 @@ export const useUploadQueue = (
 	const [items, setItems] = useState<QueuedUpload[]>([])
 	const controllers = useRef(new Map<string, VideoUploadController>())
 	const onUploadedRef = useRef(onUploaded)
-	onUploadedRef.current = onUploaded
+	useEffect(() => {
+		onUploadedRef.current = onUploaded
+	}, [onUploaded])
 
 	const patch = useCallback((key: string, change: Partial<QueuedUpload>) => {
 		setItems((prev) => prev.map((item) => (item.key === key ? { ...item, ...change } : item)))
@@ -75,17 +84,23 @@ export const useUploadQueue = (
 					patch(item.key, { loaded: item.file.size, result, status: 'done' })
 					onUploadedRef.current?.(result, item.file)
 				},
-				(error: Error) => {
+				(error: unknown) => {
 					setItems((prev) =>
 						prev.map((i) =>
 							i.key === item.key && i.status !== 'cancelled'
-								? { ...i, error: error.message || 'Upload failed', status: 'error' }
+								? { ...i, error: errorMessage(error) || 'Upload failed', status: 'error' }
 								: i,
 						),
 					)
 				},
 			)
-			void controller.done.catch(() => {}).finally(() => controllers.current.delete(item.key))
+			void controller.done
+				.catch(() => {
+					// Handled above; this chain only forgets the controller.
+				})
+				.finally(() => {
+					controllers.current.delete(item.key)
+				})
 		},
 		[api, patch, provider, watermark],
 	)
@@ -99,22 +114,27 @@ export const useUploadQueue = (
 			return
 		}
 		const keys = new Set(next.map((i) => i.key))
+		// oxlint-disable-next-line react/set-state-in-effect -- the queue's scheduler: marking the items it starts in the same pass keeps the concurrency count right
 		setItems((prev) => prev.map((i) => (keys.has(i.key) ? { ...i, status: 'uploading' } : i)))
-		next.forEach(begin)
+		for (const item of next) {
+			begin(item)
+		}
 	}, [begin, concurrency, items])
 
 	// Stop everything still running when the component goes away.
 	useEffect(() => {
 		const running = controllers.current
 		return () => {
-			running.forEach((c) => c.cancel())
+			for (const controller of running.values()) {
+				controller.cancel()
+			}
 		}
 	}, [])
 
 	const add = useCallback((files: File[] | FileList) => {
 		const added = [...files].map((file): QueuedUpload => ({
 			file,
-			key: `upload-${++nextKey}`,
+			key: nextUploadKey(),
 			loaded: 0,
 			status: 'queued',
 			total: file.size,

@@ -1,7 +1,3 @@
-/**
- * @description The provider against the in-process fake, without Payload: tus signing and captions.
- * Playback signing is in provider-playback.test.ts.
- */
 import { Upload } from 'tus-js-client'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -9,7 +5,11 @@ import type { DirectUpload } from '../../../src/core/provider.js'
 import { bunnyStream } from '../../../src/providers/bunny/provider.js'
 import type { BunnyStreamProvider } from '../../../src/providers/bunny/provider.js'
 import { FakeBunnyStream } from '../../../src/testing/bunny.js'
-import { must } from '../_helpers.js'
+/**
+ * @description The provider against the in-process fake, without Payload: tus signing and captions.
+ * Playback signing is in provider-playback.test.ts.
+ */
+import { defined } from '../../helpers/defined.js'
 
 let fake: FakeBunnyStream
 let provider: BunnyStreamProvider
@@ -52,10 +52,10 @@ const tusTarget = (direct: DirectUpload) => {
 		throw new Error(`expected tus, got ${direct.protocol}`)
 	}
 	return {
-		assetId: must(direct.ref.assetId, 'ref.assetId'),
-		endpoint: must(direct.endpoint, 'endpoint'),
-		headers: must(direct.headers, 'headers'),
-		metadata: must(direct.metadata, 'metadata'),
+		assetId: defined(direct.ref.assetId, 'ref.assetId'),
+		endpoint: defined(direct.endpoint, 'endpoint'),
+		headers: defined(direct.headers, 'headers'),
+		metadata: defined(direct.metadata, 'metadata'),
 	}
 }
 
@@ -90,13 +90,13 @@ describe('tus uploads', () => {
 			Math.floor(Date.now() / 1000) + 3600,
 		)
 		expect(JSON.stringify(direct)).not.toContain(fake.apiKey)
-		expect(must(fake.videos.get(guid)).metaTags).toStrictEqual([
+		expect(defined(fake.videos.get(guid)).metaTags).toStrictEqual([
 			{ property: 'campaign', value: 'x' },
 			{ property: 'creator', value: 'u1' },
 		])
 
 		await upload(target.endpoint, target.headers, target.metadata)
-		const asset = must(await provider.getAsset({ assetId: guid }))
+		const asset = defined(await provider.getAsset({ assetId: guid }))
 		expect(asset.status).not.toBe('waiting')
 	})
 

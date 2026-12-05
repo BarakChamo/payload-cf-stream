@@ -18,11 +18,11 @@ export interface ChunkedUploadOptions {
 
 export class ChunkedUpload {
 	/** @description Bytes the server has acknowledged. */
-	offset = 0
+	public offset = 0
 	private controller: AbortController | null = null
 	private readonly options: ChunkedUploadOptions
 
-	constructor(options: ChunkedUploadOptions) {
+	public constructor(options: ChunkedUploadOptions) {
 		if (!(options.chunkSize > 0)) {
 			throw new Error('ChunkedUpload: chunkSize must be a positive number of bytes')
 		}
@@ -33,7 +33,7 @@ export class ChunkedUpload {
 	 * @description Uploads from the current offset until the file is complete. Rejects with an
 	 * AbortError when paused.
 	 */
-	async start(): Promise<void> {
+	public async start(): Promise<void> {
 		const { chunkSize, file, headers, onProgress, url } = this.options
 		const doFetch =
 			this.options.fetch ?? (async (...args: Parameters<typeof fetch>) => globalThis.fetch(...args))
@@ -51,7 +51,7 @@ export class ChunkedUpload {
 			if (res.status !== 308 && !res.ok) {
 				throw new Error(`Upload failed (HTTP ${res.status})`)
 			}
-			const range = /bytes=\d+-(\d+)/.exec(res.headers.get('range') ?? '')
+			const range = /bytes=\d+-(?<end>\d+)/u.exec(res.headers.get('range') ?? '')
 			this.offset = range ? Number(range[1]) + 1 : end
 			onProgress?.(this.offset, total)
 		}
@@ -59,7 +59,7 @@ export class ChunkedUpload {
 	}
 
 	/** @description Stops after aborting the request in flight; call `start()` again to resume. */
-	pause(): void {
+	public pause(): void {
 		this.controller?.abort()
 		this.controller = null
 	}

@@ -12,5 +12,5 @@ export const login = async (page: Page): Promise<void> => {
 	})
 	expect(res.status(), await res.text()).toBe(200)
 	await page.goto('/admin')
-	await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
+	await expect(page).not.toHaveURL(/login/u, { timeout: 60_000 })
 }

@@ -1,123 +1,87 @@
-import type { CollectionConfig, Config, Payload, SanitizedConfig } from 'payload'
-import { buildConfig, getPayload, handleEndpoints } from 'payload'
+/**
+ * @description The Payload test harness: boots a real Payload instance with the plugin against a
+ * throwaway database and a provider fake. Also re-exports the harness vocabulary
+ * (`./payloadContext.js`) and document helpers (`./payloadDocs.js`), so suites import one module.
+ */
+import { setTimeout as sleep } from 'node:timers/promises'
 
-import type { ProviderCapabilities, VideoProvider } from '../../src/core/provider.js'
-import { videoField, videoPlugin } from '../../src/index.js'
+import { buildConfig, getPayload, handleEndpoints } from 'payload'
+import type { Payload } from 'payload'
+
+import { envOr } from '../../dev/helpers/env.js'
+import type { VideoProvider } from '../../src/core/provider.js'
+import { videoPlugin } from '../../src/index.js'
 import type { BunnyStreamProvider } from '../../src/providers/bunny/provider.js'
 import type { CloudflareStreamProvider } from '../../src/providers/cloudflare/provider.js'
 import type { MuxVideoProvider } from '../../src/providers/mux/provider.js'
 import type { FakeBunnyStream } from '../../src/testing/bunny.js'
 import type { FakeCloudflareStream } from '../../src/testing/cloudflare.js'
-import { FAKE_PROVIDERS, isFakeProviderId } from '../../src/testing/index.js'
+import { FAKE_PROVIDERS } from '../../src/testing/index.js'
 import type { FakeProviderId } from '../../src/testing/index.js'
 import type { FakeMux } from '../../src/testing/mux.js'
-import type { FakeProviderServer, FakeServerOptions } from '../../src/testing/types.js'
-import type { VideoDoc, VideoPluginOptions } from '../../src/types.js'
+import type { FakeProviderServer } from '../../src/testing/types.js'
 import { createTestDatabase } from './db.js'
-import type { TestDB } from './db.js'
+import { defined } from './defined.js'
+import { isRole, Posts, SERVER_URL, testProvider, USERS, Users } from './payloadContext.js'
+import type { Role, SetupOptions, TestContext } from './payloadContext.js'
+import { typed } from './typed.js'
 
-export const SERVER_URL = 'http://localhost:3000'
-export const SLUG = 'videos' as const
-export const SKIP_SYNC = { videoSkipSync: true }
+export {
+	CAPABILITIES,
+	offlineProvider,
+	Posts,
+	SERVER_URL,
+	SKIP_SYNC,
+	SLUG,
+	testProvider,
+	USERS,
+	Users,
+} from './payloadContext.js'
+export type { SetupOptions, TestContext } from './payloadContext.js'
+export { assetOf, createVideoDoc, pendingId, waitFor } from './payloadDocs.js'
+
+const isOptionsFactory = (
+	options: SetupOptions['providerOptions'],
+): options is (fake: FakeProviderServer<object>) => object => typeof options === 'function'
+
+const login = async (payload: Payload, role: Role): Promise<string> => {
+	const user = USERS[role]
+	await payload.create({ collection: 'users', data: user, overrideAccess: true })
+	const result = await payload.login({
+		collection: 'users',
+		data: { email: user.email, password: user.password },
+		overrideAccess: true,
+	})
+	return defined(result.token, `${role} token`)
+}
 
 /**
- * @description The provider the provider-neutral suites run against: `TEST_PROVIDER=cloudflare|mux|bunny`
- * (default `cloudflare`). Each needs an entry in `FAKE_PROVIDERS` (src/testing/index.ts).
+ * @description Closes the database and fake. Postgres: idle clients get "terminating connection due
+ * to administrator command" when the throwaway server stops – swallow those so they don't surface
+ * as unhandled errors.
  */
-export const testProvider = (): FakeProviderId => {
-	const value = (process.env.TEST_PROVIDER ?? 'cloudflare').toLowerCase()
-	if (!isFakeProviderId(value)) {
-		throw new Error(
-			`TEST_PROVIDER=${value} has no fake provider (available: ${Object.keys(FAKE_PROVIDERS).join(', ')})`,
-		)
+const shutdown = async (payload: Payload): Promise<void> => {
+	interface PgClient {
+		on?: (e: string, fn: () => void) => void
 	}
-	return value
-}
-
-/** @description A provider instance pointed nowhere, for config-level tests that never call it. */
-export const offlineProvider = (
-	provider: FakeProviderId = testProvider(),
-	overrides: object = {},
-): VideoProvider =>
-	FAKE_PROVIDERS[provider].provider(
-		FAKE_PROVIDERS[provider].optionsForUrl('http://127.0.0.1:9'),
-		overrides,
-	)
-
-/**
- * @description What the selected test provider supports, known before any test runs (for
- * `it.skipIf`).
- */
-export const CAPABILITIES: ProviderCapabilities = offlineProvider().capabilities
-
-export const USERS = {
-	admin: { email: 'admin@example.com', password: 'password-admin', role: 'admin' },
-	editor: { email: 'editor@example.com', password: 'password-editor', role: 'editor' },
-	viewer: { email: 'viewer@example.com', password: 'password-viewer', role: 'viewer' },
-} as const
-
-type Role = keyof typeof USERS
-
-const isRole =
-	(...roles: string[]) =>
-	({ req }: { req: { user?: unknown } }) =>
-		roles.includes(String((req.user as null | { role?: string })?.role))
-
-export const Users: CollectionConfig = {
-	slug: 'users',
-	auth: true,
-	fields: [
-		{
-			name: 'role',
-			type: 'select',
-			defaultValue: 'viewer',
-			options: ['admin', 'editor', 'viewer'],
-		},
-	],
-}
-
-export const Posts: CollectionConfig = {
-	slug: 'posts',
-	access: { read: () => true },
-	fields: [{ name: 'title', type: 'text' }, videoField({ name: 'video' })],
-}
-
-export interface TestContext<
-	F extends FakeProviderServer<object> = FakeProviderServer<object>,
-	P extends VideoProvider = VideoProvider,
-> {
-	/** @description Calls the REST API through Payload's real request pipeline. */
-	api: (
-		method: string,
-		path: string,
-		options?: { as?: Role; body?: BodyInit | object; headers?: Record<string, string> },
-	) => Promise<Response>
-	cleanup: () => Promise<void>
-	config: SanitizedConfig
-	db: TestDB
-	fake: F
-	payload: Payload
-	/** @description The provider instance the plugin uses. */
-	provider: P
-	/** @description Its id, e.g. `cloudflare`. */
-	providerId: string
-	tokens: Record<Role, string>
-}
-
-export interface SetupOptions {
-	/** @description Extra top-level Payload config (e.g. `jobs`). */
-	configOverrides?: Partial<Config>
-	db?: TestDB
-	fakeOptions?: FakeServerOptions
-	/** @description Plugin options (anything but `providers`, which the harness builds). */
-	pluginOptions?: Partial<VideoPluginOptions>
-	/**
-	 * @description Provider factory options merged over the fake's (can use the fake, e.g.
-	 * `fake.webhookOptions()`).
-	 */
-	providerOptions?: ((fake: FakeProviderServer<object>) => object) | object
-	/** @description Extra providers configured next to the test provider. */
-	extraProviders?: VideoProvider[]
+	interface Pool {
+		_clients?: PgClient[]
+		end?: () => Promise<void>
+		on?: (e: string, fn: () => void) => void
+		totalCount?: number
+	}
+	const { pool } = typed<{ pool?: Pool }>(payload.db)
+	pool?.on?.('error', () => {})
+	// oxlint-disable-next-line eslint/no-underscore-dangle -- pg's Pool keeps its clients in this private field; there is no public accessor
+	for (const client of pool?._clients ?? []) {
+		client.on?.('error', () => {})
+	}
+	await payload.destroy().catch(() => {})
+	await pool?.end?.().catch(() => {})
+	const busy = () => (pool?.totalCount ?? 0) > 0
+	for (let i = 0; i < 100 && busy(); i += 1) {
+		await sleep(20)
+	}
 }
 
 const setup = async <F extends FakeProviderServer<object>, P extends VideoProvider>(
@@ -132,11 +96,9 @@ const setup = async <F extends FakeProviderServer<object>, P extends VideoProvid
 	}: SetupOptions,
 ): Promise<TestContext<F, P>> => {
 	const entry = FAKE_PROVIDERS[providerId]
-	const fake = (await entry
-		.create({ processingDelayMs: 50, ...fakeOptions })
-		.start()) as unknown as F
-	const overrides = typeof providerOptions === 'function' ? providerOptions(fake) : providerOptions
-	const provider = entry.provider(fake.providerOptions, overrides) as unknown as P
+	const fake = typed<F>(await entry.create({ processingDelayMs: 50, ...fakeOptions }).start())
+	const overrides = isOptionsFactory(providerOptions) ? providerOptions(fake) : providerOptions
+	const provider = typed<P>(entry.provider(fake.providerOptions, overrides))
 	const database = await createTestDatabase(db)
 
 	const config = await buildConfig({
@@ -160,7 +122,7 @@ const setup = async <F extends FakeProviderServer<object>, P extends VideoProvid
 				providers: [provider, ...extraProviders],
 			}),
 		],
-		secret: process.env.PAYLOAD_SECRET || 'test-secret',
+		secret: envOr('PAYLOAD_SECRET', 'test-secret'),
 		serverURL: SERVER_URL,
 		telemetry: false,
 		typescript: { autoGenerate: false },
@@ -168,18 +130,14 @@ const setup = async <F extends FakeProviderServer<object>, P extends VideoProvid
 	})
 
 	// Default cache key on purpose: `handleEndpoints({ config })` resolves Payload via `getPayload({ config })`,
-	// So both must share the same cached instance (each vitest file runs in its own worker).
+	// so both must share the same cached instance (each vitest file runs in its own worker).
 	const payload = await getPayload({ config })
 
-	const tokens = {} as Record<Role, string>
-	for (const [role, user] of Object.entries(USERS) as [Role, (typeof USERS)[Role]][]) {
-		await payload.create({ collection: 'users', data: user, overrideAccess: true })
-		const result = await payload.login({
-			collection: 'users',
-			data: { email: user.email, password: user.password },
-			overrideAccess: true,
-		})
-		tokens[role] = result.token!
+	// Sequential on purpose: the users are created (and log in) one after the other, in this order.
+	const tokens: Record<Role, string> = {
+		admin: await login(payload, 'admin'),
+		editor: await login(payload, 'editor'),
+		viewer: await login(payload, 'viewer'),
 	}
 
 	const api: TestContext['api'] = async (method, path, options = {}) => {
@@ -208,27 +166,7 @@ const setup = async <F extends FakeProviderServer<object>, P extends VideoProvid
 	return {
 		api,
 		cleanup: async () => {
-			interface PgClient {
-				on?: (e: string, fn: () => void) => void
-			}
-			interface Pool {
-				_clients?: PgClient[]
-				end?: () => Promise<void>
-				on?: (e: string, fn: () => void) => void
-				totalCount?: number
-			}
-			const pool = (payload.db as { pool?: Pool }).pool
-			// Postgres: idle clients get "terminating connection due to administrator command" when the
-			// Throwaway server stops – swallow those so they don't surface as unhandled errors.
-			pool?.on?.('error', () => {})
-			for (const client of pool?._clients ?? []) {
-				client.on?.('error', () => {})
-			}
-			await payload.destroy().catch(() => {})
-			await pool?.end?.().catch(() => {})
-			for (let i = 0; i < 100 && (pool?.totalCount ?? 0) > 0; i++) {
-				await new Promise((r) => setTimeout(r, 20))
-			}
+			await shutdown(payload)
 			await fake.stop()
 			await database.cleanup()
 		},
@@ -266,75 +204,3 @@ export const setupBunnyPayload = async (
 export const setupMuxPayload = async (
 	options: SetupOptions = {},
 ): Promise<TestContext<FakeMux, MuxVideoProvider>> => setup('mux', options)
-
-/**
- * @description Creates an asset in the fake and a document tracking it (without calling the
- * provider).
- */
-export const createVideoDoc = async (
-	ctx: TestContext<FakeProviderServer<object>>,
-	data: Partial<VideoDoc> = {},
-): Promise<{ assetId: string; doc: VideoDoc }> => {
-	const status = data.status ?? 'ready'
-	const { assetId, playbackId } = ctx.fake.addAsset({
-		signedPlayback: Boolean(data.signedPlayback),
-		status,
-	})
-	const doc = (await ctx.payload.create({
-		collection: SLUG,
-		context: SKIP_SYNC,
-		data: {
-			assetId,
-			...(playbackId ? { playbackId } : {}),
-			provider: ctx.providerId,
-			readyToStream: status === 'ready',
-			status,
-			title: 'v',
-			...data,
-		} as never,
-		overrideAccess: true,
-	})) as unknown as VideoDoc
-	return { assetId, doc }
-}
-
-interface UploadLike {
-	assetId?: null | string
-	upload: { ref: { assetId?: null | string; uploadId?: null | string } }
-}
-
-/**
- * @description The asset behind an upload result (`POST /upload` or `createUpload`). Providers that
- * create the asset up front (Cloudflare) already have it; two-step providers (Mux) get the file
- * delivered first.
- */
-export const assetOf = (ctx: TestContext<FakeProviderServer<object>>, upload: UploadLike): string =>
-	upload.assetId ?? upload.upload.ref.assetId ?? ctx.fake.simulateUpload(upload.upload.ref).assetId
-
-/**
- * @description The id a fake knows a pending upload by: its asset id, or (two-step providers) its
- * upload id.
- */
-export const pendingId = (upload: UploadLike): string =>
-	(upload.assetId ?? upload.upload.ref.assetId ?? upload.upload.ref.uploadId)!
-
-export const getDoc = async (ctx: TestContext<FakeProviderServer<object>>, id: number | string) =>
-	ctx.payload.findByID({ id, collection: SLUG, overrideAccess: true }) as unknown as Promise<
-		Record<string, any> & VideoDoc
-	>
-
-/** @description Polls until `fn` returns a truthy value. */
-export const waitFor = async <T>(
-	fn: () => Promise<T> | T,
-	{ interval = 25, timeout = 5000 } = {},
-): Promise<T> => {
-	const start = Date.now()
-	let last: T
-	do {
-		last = await fn()
-		if (last) {
-			return last
-		}
-		await new Promise((r) => setTimeout(r, interval))
-	} while (Date.now() - start < timeout)
-	throw new Error(`waitFor timed out after ${timeout}ms (last value: ${JSON.stringify(last)})`)
-}

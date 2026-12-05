@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,7 +7,7 @@ import type { DatabaseAdapterObj } from 'payload'
 
 export type TestDB = 'mongodb' | 'postgres' | 'sqlite'
 
-export const testDB = (): TestDB => {
+const testDB = (): TestDB => {
 	const value = (process.env.TEST_DB ?? 'sqlite').toLowerCase()
 	if (value === 'mongodb' || value === 'mongo') {
 		return 'mongodb'
@@ -22,9 +22,13 @@ const freePort = async (): Promise<number> =>
 	new Promise((resolve, reject) => {
 		const srv = createServer()
 		srv.listen(0, '127.0.0.1', () => {
-			const { port } = srv.address() as { port: number }
+			const address = srv.address()
+			if (address === null || typeof address === 'string') {
+				reject(new Error(`Unexpected server address: ${String(address)}`))
+				return
+			}
 			srv.close(() => {
-				resolve(port)
+				resolve(address.port)
 			})
 		})
 		srv.on('error', reject)
@@ -40,10 +44,8 @@ const freePort = async (): Promise<number> =>
 export const createTestDatabase = async (
 	kind: TestDB = testDB(),
 ): Promise<{ adapter: DatabaseAdapterObj; cleanup: () => Promise<void>; kind: TestDB }> => {
-	const dir = mkdtempSync(path.join(tmpdir(), `videos-${kind}-`))
-	const removeDir = () => {
-		rmSync(dir, { force: true, recursive: true })
-	}
+	const dir = await mkdtemp(path.join(tmpdir(), `videos-${kind}-`))
+	const removeDir = async () => rm(dir, { force: true, recursive: true })
 
 	if (kind === 'mongodb') {
 		const { MongoMemoryReplSet } = await import('mongodb-memory-server')
@@ -53,7 +55,7 @@ export const createTestDatabase = async (
 			adapter: mongooseAdapter({ ensureIndexes: true, url: replSet.getUri('videos') }),
 			cleanup: async () => {
 				await replSet.stop()
-				removeDir()
+				await removeDir()
 			},
 			kind,
 		}
@@ -82,7 +84,7 @@ export const createTestDatabase = async (
 			}),
 			cleanup: async () => {
 				await pg.stop()
-				removeDir()
+				await removeDir()
 			},
 			kind,
 		}
@@ -91,9 +93,7 @@ export const createTestDatabase = async (
 	const { sqliteAdapter } = await import('@payloadcms/db-sqlite')
 	return {
 		adapter: sqliteAdapter({ client: { url: `file:${path.join(dir, 'test.db')}` }, push: true }),
-		cleanup: async () => {
-			removeDir()
-		},
+		cleanup: removeDir,
 		kind,
 	}
 }

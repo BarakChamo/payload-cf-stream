@@ -247,11 +247,53 @@
 		"react/react-in-jsx-scope": "off",
 		// payload-video-streaming: React components are PascalCase and modules camelCase (as the
 		// package was written); kebab-case stays allowed. Renaming would change every import path.
-		"unicorn/filename-case": ["error", { "cases": { "camelCase": true, "kebabCase": true, "pascalCase": true } }],
+		"unicorn/filename-case": [
+			"error",
+			{ "cases": { "camelCase": true, "kebabCase": true, "pascalCase": true } }
+		],
+		// Contradiction resolutions found while adopting the preset (payload-video-streaming):
+		// `return cb()` (callback-return) vs. no void-valued expressions (no-confusing-void-expression).
+		"node/callback-return": "off",
+		// Wrapped comments continue a sentence; only the first line of a comment block starts with a capital.
+		"eslint/capitalized-comments": ["error", "always", { "ignoreConsecutiveComments": true }],
 		"typescript/consistent-type-imports": "error",
 		"typescript/no-floating-promises": "error"
 	},
 	"overrides": [
+		{
+			// Ambient module declarations (`declare module 'x'`) must stay scripts: an import or export
+			// would turn them into augmentations.
+			"files": ["**/*.d.ts"],
+			"rules": { "import/unambiguous": "off" }
+		},
+		{
+			// The library and dev app are bundled by Next (Turbopack), where import.meta.dirname and
+			// import.meta.filename are undefined; keep fileURLToPath(import.meta.url).
+			"files": ["src/**", "dev/**"],
+			"rules": { "unicorn/prefer-import-meta-properties": "off" }
+		},
+		{
+			// The package isn't a Next.js app: its components render in Payload's admin and in any React
+			// app, so next/image and other Next.js-only advice doesn't apply.
+			"files": ["src/**"],
+			"rules": { "nextjs/no-img-element": "off" }
+		},
+		{
+			// Library modules must not use top-level await (it blocks every importer), so the rule that
+			// asks for it is off there; elsewhere (ESM scripts, configs, tests) top-level await is fine.
+			"files": ["src/**"],
+			"rules": { "unicorn/prefer-top-level-await": "off" }
+		},
+		{
+			"files": ["dev/**", "scripts/**", "test/**", "examples/**", "*.config.ts"],
+			"rules": { "node/no-top-level-await": "off" }
+		},
+		{
+			// The provider contract is implemented by third-party providers: method signatures keep
+			// parameter bivariance, so an implementation with narrower parameter types still type-checks.
+			"files": ["src/core/provider*.ts", "src/core/stats.ts"],
+			"rules": { "typescript/method-signature-style": "off" }
+		},
 		{
 			"files": [
 				"**/*.config.ts",

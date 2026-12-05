@@ -13,7 +13,7 @@ import {
 	BunnyStreamProvider,
 } from '../../../src/providers/bunny/provider.js'
 import { embedUrl, iframeParams } from '../../../src/providers/bunny/urls.js'
-import { must } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
 
 const base = { apiKey: 'k', cdnHostname: 'vz-1.b-cdn.net', libraryId: 42 }
 
@@ -101,7 +101,7 @@ describe('bunnyOptionsFromEnv', () => {
 			},
 		)
 		expect(options.providers.map((p) => p.id)).toStrictEqual(['cloudflare', 'bunny'])
-		expect(must(options.providers[1]).label).toBe('Bunny EU')
+		expect(defined(options.providers[1]).label).toBe('Bunny EU')
 	})
 })
 
@@ -141,7 +141,7 @@ describe('Bunny player parameters', () => {
 			ready: true,
 			signed: true,
 		}
-		expect(must(IFRAME_PARAMS.bunny)({})).toMatchObject({ autoplay: 'false' })
+		expect(defined(IFRAME_PARAMS.bunny)({})).toMatchObject({ autoplay: 'false' })
 		const url = new URL(
 			videoIframeSrc(source, {
 				autoplay: true,

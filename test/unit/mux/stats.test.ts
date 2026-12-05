@@ -1,7 +1,3 @@
-/**
- * @description Mux viewing stats: Data API answers → the neutral shape, and the calls made for a
- * query.
- */
 import { describe, expect, it } from 'vitest'
 
 import type { StatsQuery } from '../../../src/core/stats.js'
@@ -21,7 +17,11 @@ import type {
 	MuxMetricOverall,
 	MuxMetricTimeseries,
 } from '../../../src/providers/mux/types.js'
-import { must } from '../_helpers.js'
+/**
+ * @description Mux viewing stats: Data API answers → the neutral shape, and the calls made for a
+ * query.
+ */
+import { defined } from '../../helpers/defined.js'
 import { instanceOf } from './_helpers.js'
 
 const query = (granularity: 'day' | 'hour' = 'day'): StatsQuery =>
@@ -30,7 +30,7 @@ const query = (granularity: 'day' | 'hour' = 'day'): StatsQuery =>
 		: { from: new Date('2026-12-04T07:00:00Z'), granularity, to: new Date('2026-12-04T10:00:00Z') }
 
 // Shaped like live answers (December 2026): numbers sometimes as strings, `null` for empty buckets,
-// The timeframe snapped to Mux's buckets.
+// the timeframe snapped to Mux's buckets.
 const viewsSeries: MuxMetricTimeseries = {
 	data: [
 		['2026-12-01T00:00:00Z', 12, 12],
@@ -264,8 +264,8 @@ describe('createMuxStats', () => {
 		for (const url of urls.slice(0, 4)) {
 			expect(url.searchParams.getAll('filters[]')).toStrictEqual(['asset_id:asset1'])
 		}
-		expect(must(urls[0]).searchParams.get('group_by')).toBe('day')
-		expect(must(urls[3]).searchParams.get('group_by')).toBe('country')
+		expect(defined(urls[0]).searchParams.get('group_by')).toBe('day')
+		expect(defined(urls[3]).searchParams.get('group_by')).toBe('country')
 	})
 
 	it('asks for the library without filters or heatmap, by hour', async () => {
@@ -273,7 +273,7 @@ describe('createMuxStats', () => {
 		await stats.library(query('hour'))
 		expect(urls).toHaveLength(4)
 		expect(urls.every((u) => !u.searchParams.has('filters[]'))).toBe(true)
-		expect(must(urls[1]).searchParams.get('group_by')).toBe('hour')
+		expect(defined(urls[1]).searchParams.get('group_by')).toBe('hour')
 	})
 
 	it('leaves retention out when the heatmap is unavailable', async () => {

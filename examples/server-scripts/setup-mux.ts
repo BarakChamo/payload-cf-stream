@@ -13,11 +13,18 @@
  */
 import { MuxClient } from 'payload-video-streaming/mux'
 
-const client = new MuxClient({
-	tokenId: process.env.MUX_TOKEN_ID!,
-	tokenSecret: process.env.MUX_TOKEN_SECRET!,
-})
+const main = async () => {
+	const client = new MuxClient({
+		tokenId: process.env.MUX_TOKEN_ID ?? '',
+		tokenSecret: process.env.MUX_TOKEN_SECRET ?? '',
+	})
 
-const key = await client.createSigningKey()
-console.log(`MUX_SIGNING_KEY_ID=${key.id}`)
-console.log(`MUX_SIGNING_KEY_PRIVATE=${key.private_key}`) // Base64 PEM, accepted as-is by the plugin
+	const key = await client.createSigningKey()
+	console.log(`MUX_SIGNING_KEY_ID=${key.id}`)
+	// Base64 PEM, accepted as-is by the plugin
+	console.log(`MUX_SIGNING_KEY_PRIVATE=${key.private_key}`)
+}
+
+// Like top-level await: an error rejects main(), and Node prints it and exits non-zero.
+// oxlint-disable-next-line unicorn/prefer-top-level-await -- node/no-top-level-await rules out the alternative for this CLI entry point
+void main()

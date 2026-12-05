@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { BunnyStreamClient, BunnyStreamError } from '../../../src/providers/bunny/client.js'
-import { must, stub } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
+import { typed } from '../../helpers/typed.js'
 
 interface Call {
 	body?: BodyInit | null
@@ -30,7 +31,7 @@ const setup = (...responses: (Error | Response)[]) => {
 	const fetchMock = vi.fn<typeof fetch>(async (input, init = {}) => {
 		calls.push({
 			body: init.body,
-			headers: stub<Record<string, string>>(init.headers ?? {}),
+			headers: typed<Record<string, string>>(init.headers ?? {}),
 			method: init.method ?? 'GET',
 			url: input instanceof Request ? input.url : input.toString(),
 		})
@@ -56,11 +57,11 @@ const BASE = 'https://video.bunnycdn.com/library/42/videos'
 
 /** @description The JSON body of the recorded call `call`. */
 const jsonBody = (call: Call | undefined): Record<string, unknown> => {
-	const body = must(call, 'call').body
+	const body = defined(call, 'call').body
 	if (typeof body !== 'string') {
 		throw new TypeError(`expected a JSON string body, got ${typeof body}`)
 	}
-	return stub<Record<string, unknown>>(JSON.parse(body))
+	return typed<Record<string, unknown>>(JSON.parse(body))
 }
 
 /** @description `value`, which must be a BunnyStreamError. */
@@ -99,7 +100,7 @@ describe('BunnyStreamClient', () => {
 			`POST ${BASE}/g1`,
 			`DELETE ${BASE}/g1`,
 		])
-		expect(must(calls[0]).headers.AccessKey).toBe('lib-key')
+		expect(defined(calls[0]).headers.AccessKey).toBe('lib-key')
 		expect(jsonBody(calls[0])).toStrictEqual({ thumbnailTime: 1500, title: 'T' })
 		expect(jsonBody(calls[3])).toStrictEqual({
 			metaTags: [{ property: 'a', value: 'b' }],
@@ -115,11 +116,11 @@ describe('BunnyStreamClient', () => {
 		)
 		await client.uploadVideo('g1', new Uint8Array([1, 2, 3]))
 		expect(calls[0]).toMatchObject({ method: 'PUT', url: `${BASE}/g1` })
-		expect(must(calls[0]).headers['content-type']).toBe('application/octet-stream')
+		expect(defined(calls[0]).headers['content-type']).toBe('application/octet-stream')
 		await expect(
 			client.fetchVideo({ title: 'x', url: 'https://e.com/a.mp4' }, { thumbnailTime: 2000 }),
 		).resolves.toMatchObject({ guid: 'g2' })
-		expect(must(calls[1]).url).toBe(`${BASE}/fetch?thumbnailTime=2000`)
+		expect(defined(calls[1]).url).toBe(`${BASE}/fetch?thumbnailTime=2000`)
 		// The documented response has no id.
 		const fetched = await client.fetchVideo({ url: 'https://e.com/b.mp4' })
 		expect(fetched.guid).toBeUndefined()
@@ -133,7 +134,7 @@ describe('BunnyStreamClient', () => {
 			status(404, 'Caption not found'),
 		)
 		await client.addCaption('g1', 'en', 'WEBVTT\n', 'English')
-		expect(must(calls[0]).url).toBe(`${BASE}/g1/captions/en`)
+		expect(defined(calls[0]).url).toBe(`${BASE}/g1/captions/en`)
 		expect(jsonBody(calls[0])).toStrictEqual({
 			captionsFile: Buffer.from('WEBVTT\n').toString('base64'),
 			label: 'English',
@@ -142,7 +143,7 @@ describe('BunnyStreamClient', () => {
 		await client.addCaption('g1', 'fr', new Blob(['WEBVTT fr']))
 		expect(jsonBody(calls[1]).captionsFile).toBe(Buffer.from('WEBVTT fr').toString('base64'))
 		await client.transcribe('g1', { targetLanguages: ['de'] })
-		expect(must(calls[2]).url).toBe(`${BASE}/g1/transcribe`)
+		expect(defined(calls[2]).url).toBe(`${BASE}/g1/transcribe`)
 		expect(jsonBody(calls[2])).toStrictEqual({ targetLanguages: ['de'] })
 		await expect(client.deleteCaption('g1', 'xx')).resolves.toBeUndefined()
 	})

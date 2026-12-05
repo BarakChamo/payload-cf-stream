@@ -6,8 +6,11 @@ import { getVideo } from '../../../src/index.js'
  * clean-up.
  */
 import type { StreamVideo } from '../../../src/providers/cloudflare/types.js'
+import type { FakeCloudflareStream } from '../../../src/testing/cloudflare.js'
 import { createLocalRequest } from '../../../src/utils/localReq.js'
+import { defined } from '../../helpers/defined.js'
 import { setupCloudflarePayload, SLUG } from '../../helpers/payload.js'
+import { cleanup } from '../_helpers.js'
 
 let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
 
@@ -16,14 +19,42 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
+
+/**
+ * @description Forces a unique-constraint failure: the fake's next new video gets an already-used
+ * uid (once; the original `set` is restored right after).
+ */
+const forceDuplicateUid = (fake: FakeCloudflareStream, usedUid: string) => {
+	const originalAdd = fake.videos.set.bind(fake.videos)
+	let forced = false
+	fake.videos.set = (key, value) => {
+		if (!forced && key !== usedUid) {
+			forced = true
+			value.uid = usedUid
+			fake.videos.set = originalAdd
+			return originalAdd(`dup-${key}`, value)
+		}
+		return originalAdd(key, value)
+	}
+}
+
+/** @description A page of `n` listed videos, newest first, starting `offset` seconds back. */
+const page = (n: number, offset: number): StreamVideo[] =>
+	Array.from({ length: n }, (_, i) => ({
+		created: new Date(Date.UTC(2024, 0, 1) - (offset + i) * 1000).toISOString(),
+		uid: (offset + i).toString(16).padStart(32, '0'),
+	})) as StreamVideo[]
 
 describe('Cloudflare server API', () => {
 	it('signs tokens through the provider', async () => {
 		const doc = await getVideo(ctx.payload).importFromUrl({ url: 'https://example.com/a.mp4' })
-		expect(ctx.fake.videos.get(doc.assetId!)!.meta).toEqual({ name: 'a' })
-		const { expiresAt, token } = await ctx.provider.signToken(doc.assetId!, { expiresIn: 30 })
+		const assetId = defined(doc.assetId, 'the asset id')
+		expect(defined(ctx.fake.videos.get(assetId), 'the fake video').meta).toStrictEqual({
+			name: 'a',
+		})
+		const { expiresAt, token } = await ctx.provider.signToken(assetId, { expiresIn: 30 })
 		expect(token.split('.')).toHaveLength(3)
 		expect(new Date(expiresAt).getTime()).toBeGreaterThan(Date.now())
 	})
@@ -38,33 +69,17 @@ describe('Cloudflare server API', () => {
 			overrideAccess: true,
 		})
 		const countBefore = ctx.fake.videos.size
-		// Force a unique-constraint failure by making the fake hand out an already-used uid.
-		const originalAdd = ctx.fake.videos.set.bind(ctx.fake.videos)
-		let forced = false
-		ctx.fake.videos.set = (key, value) => {
-			if (!forced && key !== existing.uid) {
-				forced = true
-				value.uid = existing.uid
-				ctx.fake.videos.set = originalAdd
-				return originalAdd(`dup-${key}`, value)
-			}
-			return originalAdd(key, value)
-		}
+		forceDuplicateUid(ctx.fake, existing.uid)
 		await expect(
 			api.importFromUrl({
 				req: await createLocalRequest(ctx.payload),
 				url: 'https://example.com/b.mp4',
 			}),
-		).rejects.toThrow()
+		).rejects.toThrow(/assetKey/u)
 		expect(ctx.fake.videos.size).toBeLessThanOrEqual(countBefore + 1)
 	})
 
 	it('adoptExisting walks pages using the last created timestamp', async () => {
-		const page = (n: number, offset: number): StreamVideo[] =>
-			Array.from({ length: n }, (_, i) => ({
-				created: new Date(Date.UTC(2024, 0, 1) - (offset + i) * 1000).toISOString(),
-				uid: (offset + i).toString(16).padStart(32, '0'),
-			})) as StreamVideo[]
 		const first = page(1000, 0)
 		const second = page(3, 1000)
 		const list = vi
@@ -75,9 +90,11 @@ describe('Cloudflare server API', () => {
 		// Pretend everything is tracked already so the test doesn't create 1003 documents.
 		const find = vi.spyOn(api, 'findDocByAsset').mockResolvedValue({ id: 1 })
 		try {
-			await expect(api.adoptExisting()).resolves.toEqual({ created: 0, skipped: 1003 })
+			await expect(api.adoptExisting()).resolves.toStrictEqual({ created: 0, skipped: 1003 })
 			expect(list).toHaveBeenCalledTimes(2)
-			expect(list.mock.calls[1]![0]).toMatchObject({ before: first.at(-1)!.created })
+			expect(defined(list.mock.calls[1], 'the second listVideos call')[0]).toMatchObject({
+				before: defined(first.at(-1), 'the last video of the first page').created,
+			})
 		} finally {
 			list.mockRestore()
 			find.mockRestore()

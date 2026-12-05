@@ -1,11 +1,15 @@
+import type { Field } from 'payload'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { cfStreamLegacyFields, migrateFromCfStream } from '../../../src/index.js'
+import { defined } from '../../helpers/defined.js'
+import { setupCloudflarePayload, Users } from '../../helpers/payload.js'
 /**
  * @description MigrateFromCfStream() in place: keeping the old `cf-stream-videos` slug, so ids and relationships
  * stay as they are. Runs on every database adapter (TEST_DB).
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-
-import { cfStreamLegacyFields, migrateFromCfStream } from '../../../src/index.js'
-import { setupCloudflarePayload, Users } from '../../helpers/payload.js'
+import { untyped } from '../../helpers/typed.js'
+import { asDoc, cleanup } from '../_helpers.js'
 
 const LEGACY = 'cf-stream-videos'
 
@@ -32,6 +36,9 @@ const legacyDoc = (n: number, extra: Record<string, unknown> = {}) => ({
 	...extra,
 })
 
+const withoutField = (fields: Field[], name: string): Field[] =>
+	fields.filter((f) => !('name' in f) || f.name !== name)
+
 describe('in place, keeping the old slug', () => {
 	let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
 	let migratedId: number | string
@@ -52,37 +59,40 @@ describe('in place, keeping the old slug', () => {
 			},
 		})
 		// Documents as payload-cf-stream left them. The status column may already have been converted to
-		// The new values (e.g. by a Postgres migration), so the status comes from the stored payload.
+		// the new values (e.g. by a Postgres migration), so the status comes from the stored payload.
 		const { status: _status, ...old } = legacyDoc(7, {
 			cloudflare: { status: { state: 'inprogress' }, uid: 'uid7' },
 			requireSignedURLs: true,
 		})
-		const create = async (data: object, context = {}) =>
-			(await ctx.payload.create({
-				collection: LEGACY as never,
-				context,
-				data: data as never,
-				overrideAccess: true,
-			})) as unknown as {
-				id: number | string
-			}
-		migratedId = (await create(old)).id
-		doneId = (
-			await create(
-				{
-					assetId: 'uid8',
-					provider: 'cloudflare',
-					status: 'ready',
-					streamUID: 'uid8',
-					title: 'Already migrated',
-				},
-				{ videoSkipSync: true },
+		const create = async (data: object, context = {}) => {
+			const doc = asDoc(
+				await ctx.payload.create({
+					collection: untyped(LEGACY),
+					context,
+					data: untyped(data),
+					overrideAccess: true,
+				}),
 			)
-		).id
+			return doc.id
+		}
+		migratedId = await create(old)
+		doneId = await create(
+			{
+				assetId: 'uid8',
+				provider: 'cloudflare',
+				status: 'ready',
+				streamUID: 'uid8',
+				title: 'Already migrated',
+			},
+			{ videoSkipSync: true },
+		)
 	})
 
+	const readLegacy = async (id: number | string) =>
+		asDoc(await ctx.payload.findByID({ id, collection: untyped(LEGACY), overrideAccess: true }))
+
 	afterAll(async () => {
-		await ctx?.cleanup()
+		await cleanup(ctx)
 	})
 
 	it('maps the renamed fields on the same documents (ids unchanged)', async () => {
@@ -91,11 +101,7 @@ describe('in place, keeping the old slug', () => {
 		).resolves.toMatchObject({ migrated: 1, mode: 'in-place' })
 		const result = await migrateFromCfStream({ from: LEGACY, payload: ctx.payload, to: LEGACY })
 		expect(result).toMatchObject({ idMap: {}, migrated: 1, mode: 'in-place', skipped: 1, total: 2 })
-		const doc = (await ctx.payload.findByID({
-			id: migratedId,
-			collection: LEGACY as never,
-			overrideAccess: true,
-		})) as any
+		const doc = await readLegacy(migratedId)
 		expect(doc).toMatchObject({
 			assetId: 'uid7',
 			progress: 100,
@@ -111,11 +117,7 @@ describe('in place, keeping the old slug', () => {
 			duration: 10,
 			meta: { campaign: 'launch' },
 		})
-		const done = (await ctx.payload.findByID({
-			id: doneId,
-			collection: LEGACY as never,
-			overrideAccess: true,
-		})) as unknown as { title: string }
+		const done = await readLegacy(doneId)
 		expect(done.title).toBe('Already migrated')
 	})
 
@@ -126,17 +128,13 @@ describe('in place, keeping the old slug', () => {
 	})
 
 	it('needs the legacy fields to read the old values', async () => {
-		const collections = ctx.payload.collections as Record<
-			string,
-			{ config: { fields: { name?: string }[] } }
-		>
-		const config = collections[LEGACY]!.config
+		const { config } = defined(new Map(Object.entries(ctx.payload.collections)).get(LEGACY), LEGACY)
 		const fields = config.fields
-		config.fields = fields.filter((f) => f.name !== 'streamUID')
+		config.fields = withoutField(fields, 'streamUID')
 		try {
 			await expect(
 				migrateFromCfStream({ from: LEGACY, payload: ctx.payload, to: LEGACY }),
-			).rejects.toThrow(/cfStreamLegacyFields/)
+			).rejects.toThrow(/cfStreamLegacyFields/u)
 		} finally {
 			config.fields = fields
 		}

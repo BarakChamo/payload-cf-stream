@@ -13,18 +13,21 @@ import { videoOptionsFromEnv, videoPlugin } from 'payload-video-streaming'
 export default buildConfig({
 	admin: { user: 'users' },
 	collections: [{ slug: 'users', auth: true, fields: [] }],
-	db: sqliteAdapter({ client: { url: process.env.DATABASE_URL || 'file:./webhook-free.db' } }),
+	db: sqliteAdapter({
+		client: { url: (process.env.DATABASE_URL ?? '') || 'file:./webhook-free.db' },
+	}),
 	plugins: [
 		videoPlugin(
 			videoOptionsFromEnv({
 				syncPendingTask: {
-					batchSize: 100, // Documents refreshed per run
-					cron: '*/2 * * * *', // Every 2 minutes (or set VIDEO_SYNC_CRON)
-					// Queue: 'videos',     // default
-					// AutoRun: false,      // if you already run Payload jobs elsewhere
+					// Documents refreshed per run
+					batchSize: 100,
+					// Every 2 minutes (or set VIDEO_SYNC_CRON)
+					cron: '*/2 * * * *',
+					// Also available: `queue` (default 'videos'), and `autoRun: false` when jobs run elsewhere.
 				},
 			}),
 		),
 	],
-	secret: process.env.PAYLOAD_SECRET || '',
+	secret: process.env.PAYLOAD_SECRET ?? '',
 })

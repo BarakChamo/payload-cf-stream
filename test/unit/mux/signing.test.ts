@@ -10,7 +10,8 @@ import {
 	parseMuxSigningKey,
 	signMuxToken,
 } from '../../../src/providers/mux/signing.js'
-import { must, stub } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
+import { typed } from '../../helpers/typed.js'
 
 const generateKeyPairAsync = promisify(generateKeyPair)
 
@@ -26,7 +27,7 @@ const verifies = (token: string) => {
 		'RSA-SHA256',
 		Buffer.from(`${h}.${p}`),
 		publicKey,
-		Buffer.from(must(s, 'signature'), 'base64url'),
+		Buffer.from(defined(s, 'signature'), 'base64url'),
 	)
 }
 
@@ -108,7 +109,7 @@ describe('signMuxToken', () => {
 		expect(() => signMuxToken({ ...base, playbackId: '' })).toThrow(/playbackId/u)
 		expect(() => signMuxToken({ ...base, keyId: '' })).toThrow(/keyId/u)
 		expect(() => signMuxToken({ ...base, expiresIn: 0 })).toThrow(/expiresIn/u)
-		expect(() => signMuxToken({ ...base, type: stub('drm') })).toThrow(/unknown token type/u)
+		expect(() => signMuxToken({ ...base, type: typed('drm') })).toThrow(/unknown token type/u)
 		expect(() => parseMuxSigningKey('not a key')).toThrow(/PEM/u)
 		const ecKeys = await generateKeyPairAsync('ec', { namedCurve: 'P-256' })
 		const ec = ecKeys.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()

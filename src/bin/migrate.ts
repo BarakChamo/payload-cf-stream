@@ -1,4 +1,5 @@
 import { migrateFromCfStream } from '../migrate/cfStream.js'
+import { errorMessage } from '../utils/guards.js'
 import { parseMigrateArgs } from './args.js'
 import { loadPayload } from './loadPayload.js'
 
@@ -20,9 +21,11 @@ export const runMigrateCfStream = async (argv: string[]): Promise<number> => {
 		console.log(JSON.stringify(result, null, 2))
 		return 0
 	} catch (error) {
-		console.error((error as Error).message)
+		console.error(errorMessage(error))
 		return 1
 	} finally {
-		await payload.destroy().catch(() => {})
+		await payload.destroy().catch(() => {
+			// Best effort: the command's result is already decided.
+		})
 	}
 }

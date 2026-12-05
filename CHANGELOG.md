@@ -4,7 +4,13 @@
 
 ### Development
 
-- Tooling from the shared boilerplate: [oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats the code (tabs, 100 columns, sorted imports), [oxlint](https://oxc.rs/docs/guide/usage/linter) replaces ESLint with every rule category as an error and type-aware rules, [knip](https://knip.dev) finds unused files, exports and dependencies, and [rumdl](https://github.com/rvben/rumdl) lints Markdown. `npm run check` runs them all with the typecheck and the unit and integration tests; CI runs them in a new `quality` job. No change to the published package's behaviour.
+- Tooling from the shared boilerplate: [oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats the code (tabs, 100 columns, sorted imports), [oxlint](https://oxc.rs/docs/guide/usage/linter) replaces ESLint with every rule category as an error and type-aware rules, [knip](https://knip.dev) finds unused files, exports and dependencies, and [rumdl](https://github.com/rvben/rumdl) lints Markdown. `npm run check` runs them all with the typecheck and the unit and integration tests; CI runs them in a new `quality` job. The code was restructured to pass it (large modules split behind the same entry points); the public API is unchanged.
+
+### Changed
+
+- `VideoApiError` (from `createPluginApi`) has `name` `'VideoApiError'` instead of `'Error'`.
+- Errors that aren't `Error` instances are shown with their text in the admin and in API messages, instead of `undefined` or `[object Object]`.
+- The fake providers (`payload-video-streaming/testing`) are stricter with malformed requests: a JSON body that isn't an object is read as `{}`, fields of the wrong type are ignored, and status lookups no longer accept prototype keys such as `toString`. Requests from the plugin and the providers' documented shapes behave as before.
 
 ## 0.6.0 (2026-12-05)
 

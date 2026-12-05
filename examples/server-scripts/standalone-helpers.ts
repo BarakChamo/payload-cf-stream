@@ -13,26 +13,30 @@ import {
 	verifyWebhookSignature,
 	WEBHOOK_SIGNATURE_HEADER,
 } from 'payload-video-streaming/cloudflare'
+import type { StreamVideo } from 'payload-video-streaming/cloudflare'
+
+const isStreamVideo = (value: unknown): value is StreamVideo =>
+	typeof value === 'object' && value !== null && 'uid' in value
 
 /**
  * @description A standard `Request → Response` webhook handler (Next.js route, Hono, Workers, Bun,
  * Deno…).
  */
 export const handleStreamWebhook = async (request: Request): Promise<Response> => {
-	const rawBody = await request.text() // Verify the exact bytes Cloudflare signed
+	// Verify the exact bytes Cloudflare signed
+	const rawBody = await request.text()
 	const result = verifyWebhookSignature({
 		header: request.headers.get(WEBHOOK_SIGNATURE_HEADER),
 		rawBody,
-		secret: process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET!,
+		secret: process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET ?? '',
 		toleranceSeconds: 300,
 	})
 	if (!result.ok) {
 		return new Response(`Invalid signature (${result.reason})`, { status: 401 })
 	}
-	const video = JSON.parse(rawBody) as {
-		readyToStream?: boolean
-		status?: { state?: string }
-		uid: string
+	const video: unknown = JSON.parse(rawBody)
+	if (!isStreamVideo(video)) {
+		return new Response('Not a Stream video notification', { status: 400 })
 	}
 	console.log(`Video ${video.uid} is now ${video.status?.state}`)
 	return new Response(null, { status: 204 })
@@ -46,12 +50,12 @@ export const privatePlaybackUrls = (videoUID: string) => {
 			{ action: 'block', type: 'any' },
 		],
 		expiresIn: 600,
-		keyId: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID!,
-		pem: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_PEM!,
+		keyId: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID ?? '',
+		pem: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_PEM ?? '',
 		videoUID,
 	})
 	// The token replaces the video id in every URL.
-	return buildPlaybackUrls(process.env.CLOUDFLARE_STREAM_CUSTOMER_CODE!, token, {
+	return buildPlaybackUrls(process.env.CLOUDFLARE_STREAM_CUSTOMER_CODE ?? '', token, {
 		iframe: { autoplay: true, muted: true },
 	})
 }

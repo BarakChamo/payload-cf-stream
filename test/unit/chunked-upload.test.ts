@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { ChunkedUpload } from '../../src/components/chunkedUpload.js'
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 import { requestUrl } from './_fetch.js'
-import { must, stub } from './_helpers.js'
 
 interface Call {
 	headers: Record<string, string>
@@ -18,9 +19,9 @@ const server = (respond: (call: Call, index: number) => Response) => {
 			throw Object.assign(new Error('aborted'), { name: 'AbortError' })
 		}
 		const call = {
-			headers: stub<Record<string, string>>(init.headers),
+			headers: typed<Record<string, string>>(init.headers),
 			method: init.method ?? 'GET',
-			size: stub<Blob>(init.body).size,
+			size: typed<Blob>(init.body).size,
 			url: requestUrl(url),
 		}
 		calls.push(call)
@@ -42,7 +43,7 @@ const acknowledgesFirst = (range: string) => (_: Call, i: number) =>
 /** @description Pauses the held upload while its first chunk is in flight. */
 const pausesOnFirst = (holder: { upload?: ChunkedUpload }) => (_: Call, i: number) => {
 	if (i === 0) {
-		must(holder.upload, 'upload').pause()
+		defined(holder.upload, 'upload').pause()
 	}
 	return new Response(null, { status: 308 })
 }
@@ -69,7 +70,7 @@ describe('ChunkedUpload (put-chunked)', () => {
 			['PUT', 'bytes 6-8/10', 3],
 			['PUT', 'bytes 9-9/10', 1],
 		])
-		expect(must(calls[0]).headers['x-a']).toBe('1')
+		expect(defined(calls[0]).headers['x-a']).toBe('1')
 		expect(progress).toStrictEqual([3, 6, 9, 10])
 	})
 

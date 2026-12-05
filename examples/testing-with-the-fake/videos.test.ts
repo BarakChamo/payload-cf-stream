@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 
 /**
  * @description Testing your own app code against the built-in Cloudflare Stream emulator: no account, network
@@ -15,13 +16,32 @@ import { getVideo, videoField, videoPlugin } from 'payload-video-streaming'
 import { cloudflareStream } from 'payload-video-streaming/cloudflare'
 import { startFakeCloudflareStream } from 'payload-video-streaming/testing'
 import type { FakeCloudflareStream } from 'payload-video-streaming/testing'
-import { afterAll, beforeAll, expect, it, test } from 'vitest'
+import { afterAll, assert, beforeAll, expect, test } from 'vitest'
+
+/**
+ * @description The Local API calls this test makes, for any collection slug: the test builds its own
+ * config, whose `lessons` collection your app's generated types don't know about.
+ */
+interface LocalApi {
+	create: (args: {
+		collection: string
+		data: Record<string, unknown>
+		overrideAccess: boolean
+	}) => Promise<{ id: number | string }>
+	findByID: (args: {
+		collection: string
+		depth: number
+		id: number | string
+		overrideAccess: boolean
+	}) => Promise<Record<string, unknown>>
+}
 
 let fake: FakeCloudflareStream
 let payload: Payload
-const dir = mkdtempSync(path.join(tmpdir(), 'video-example-'))
+let dir: string
 
 beforeAll(async () => {
+	dir = await mkdtemp(path.join(tmpdir(), 'video-example-'))
 	fake = await startFakeCloudflareStream({ processingDelayMs: 50 })
 	const config = await buildConfig({
 		collections: [
@@ -41,9 +61,9 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await payload?.destroy()
-	await fake?.stop()
-	rmSync(dir, { force: true, recursive: true })
+	await payload.destroy()
+	await fake.stop()
+	await rm(dir, { force: true, recursive: true })
 })
 
 test('a lesson exposes playback URLs once its video is ready', async () => {
@@ -55,33 +75,33 @@ test('a lesson exposes playback URLs once its video is ready', async () => {
 	})
 
 	// The fake "encodes" uploads after `processingDelayMs`. (Use `fake.setState(uid, 'ready' | 'error')`
-	// To force a state for videos that were never uploaded, e.g. from `createUpload`.)
-	while (!fake.videos.get(video.assetId!)?.readyToStream) {
-		await new Promise((r) => setTimeout(r, 10))
+	// to force a state for videos that were never uploaded, e.g. from `createUpload`.)
+	assert(typeof video.assetId === 'string', 'uploadFile returns the provider asset id')
+	const assetId = video.assetId
+	while (fake.videos.get(assetId)?.readyToStream !== true) {
+		await setTimeout(10)
 	}
 	// Refresh documents (a webhook or the scheduled sync job would do this in your app).
 	await videos.syncPending()
 
 	// Payload 4 applies access control to Local API calls unless overrideAccess is passed (or a user).
-	const lesson = (await payload.create({
-		collection: 'lessons' as never,
-		data: { title: 'Intro', video: video.id } as never,
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see LocalApi above
+	const local = payload as unknown as LocalApi
+	const lesson = await local.create({
+		collection: 'lessons',
+		data: { title: 'Intro', video: video.id },
 		overrideAccess: true,
-	})) as unknown as { id: number | string }
-	const read = (await payload.findByID({
+	})
+	const read = await local.findByID({
 		id: lesson.id,
-		collection: 'lessons' as never,
+		collection: 'lessons',
 		depth: 1,
 		overrideAccess: true,
-	})) as unknown as {
-		video: { playback: { readyToStream: boolean; urls: { hls: string } }; status: string }
-	}
-	expect(read.video.status).toBe('ready')
-	expect(read.video.playback.readyToStream).toBe(true)
-	expect(read.video.playback.urls.hls).toContain(video.assetId)
+	})
+	expect(read).toMatchObject({ video: { playback: { readyToStream: true }, status: 'ready' } })
+	expect(read).toHaveProperty('video.playback.urls.hls', expect.stringContaining(assetId))
 
 	// The fake records every API call, handy for asserting side effects.
-	expect(fake.requests.some((r) => r.method === 'GET' && r.path.endsWith(video.assetId!))).toBe(
-		true,
-	)
+	const fetched = fake.requests.filter((r) => r.method === 'GET').map((r) => r.path)
+	expect(fetched.some((p) => p.endsWith(assetId))).toBe(true)
 })

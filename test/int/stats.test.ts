@@ -1,13 +1,32 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import type { ProviderCapabilities } from '../../src/core/provider.js'
+import type { VideoStats } from '../../src/core/stats.js'
+import { getVideo } from '../../src/index.js'
 /**
  * @description Viewing stats through the core: endpoints, access, caching and capability checks
  * (stub provider).
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-
-import { getVideo } from '../../src/index.js'
+import { defined } from '../helpers/defined.js'
 import { setupTestPayload, SLUG } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
 import { StubProvider } from '../helpers/stubProvider.js'
+import { untyped } from '../helpers/typed.js'
+import { cleanup, json, jsonOf, statusOf } from './_helpers.js'
+import type { UploadResponse } from './_helpers.js'
+
+type StatsResponse = VideoStats & { cached: boolean; clamped: boolean; provider: string }
+
+/** @description Document data for a fake asset: its id, plus its playback id when it has one. */
+const assetData = ({ assetId, playbackId }: { assetId: string; playbackId?: string }) => ({
+	assetId,
+	...(playbackId === undefined ? {} : { playbackId }),
+	status: 'ready',
+})
+
+/** @description What the stats endpoint answers for a provider: 200 with stats, 501 without. */
+const statsStatus = (caps: ProviderCapabilities): number =>
+	caps.stats === undefined || caps.stats === false ? 501 : 200
 
 let ctx: TestContext
 let stub: StubProvider
@@ -18,7 +37,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 const stubVideo = async () => {
@@ -26,8 +45,8 @@ const stubVideo = async () => {
 		as: 'editor',
 		body: { provider: 'stub', size: 10, title: 'stats' },
 	})
-	const body = (await res.json()) as { id: number | string; upload: { ref: { uploadId?: string } } }
-	const assetId = stub.completeUpload(body.upload.ref.uploadId!)
+	const body = await json<UploadResponse>(res)
+	const assetId = stub.completeUpload(defined(body.upload.ref.uploadId, 'the upload id'))
 	stub.setStatus(assetId, 'ready')
 	await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })
 	return { assetId, id: body.id }
@@ -38,7 +57,7 @@ describe('viewing stats', () => {
 		const { assetId, id } = await stubVideo()
 		const res = await ctx.api('GET', `/${SLUG}/${id}/stats?range=7d`, { as: 'editor' })
 		expect(res.status).toBe(200)
-		const body = (await res.json()) as Record<string, any>
+		const body = await json<StatsResponse>(res)
 		expect(body).toMatchObject({
 			cached: false,
 			clamped: false,
@@ -55,9 +74,9 @@ describe('viewing stats', () => {
 		const { assetId, id } = await stubVideo()
 		const count = () => stub.calls.filter((c) => c === `stats:${assetId}`).length
 		await ctx.api('GET', `/${SLUG}/${id}/stats?range=30d`, { as: 'editor' })
-		const second = (await (
-			await ctx.api('GET', `/${SLUG}/${id}/stats?range=30d`, { as: 'editor' })
-		).json()) as { cached: boolean }
+		const second = await jsonOf<StatsResponse>(
+			ctx.api('GET', `/${SLUG}/${id}/stats?range=30d`, { as: 'editor' }),
+		)
 		expect(second.cached).toBe(true)
 		expect(count()).toBe(1)
 		await ctx.api('GET', `/${SLUG}/${id}/stats?range=7d`, { as: 'editor' })
@@ -68,9 +87,9 @@ describe('viewing stats', () => {
 
 	it('clamps ranges to the provider’s history', async () => {
 		const { id } = await stubVideo()
-		const body = (await (
-			await ctx.api('GET', `/${SLUG}/${id}/stats?range=90d`, { as: 'editor' })
-		).json()) as { clamped: boolean; series: unknown[] }
+		const body = await jsonOf<StatsResponse>(
+			ctx.api('GET', `/${SLUG}/${id}/stats?range=90d`, { as: 'editor' }),
+		)
 		expect(body.clamped).toBe(true)
 		expect(body.series.length).toBeLessThanOrEqual(31)
 	})
@@ -78,14 +97,16 @@ describe('viewing stats', () => {
 	it('needs update access by default, and validates the query', async () => {
 		const { id } = await stubVideo()
 		// Reads are public in these tests; updating is not.
-		expect((await ctx.api('GET', `/${SLUG}/${id}/stats`)).status).toBe(403)
-		expect((await ctx.api('GET', `/${SLUG}/${id}/stats`, { as: 'viewer' })).status).toBe(403)
-		expect((await ctx.api('GET', `/${SLUG}/${id}/stats?range=1y`, { as: 'editor' })).status).toBe(
-			400,
+		await expect(statusOf(ctx.api('GET', `/${SLUG}/${id}/stats`))).resolves.toBe(403)
+		await expect(statusOf(ctx.api('GET', `/${SLUG}/${id}/stats`, { as: 'viewer' }))).resolves.toBe(
+			403,
 		)
-		expect(
-			(await ctx.api('GET', `/${SLUG}/${id}/stats?granularity=hour`, { as: 'editor' })).status,
-		).toBe(400)
+		await expect(
+			statusOf(ctx.api('GET', `/${SLUG}/${id}/stats?range=1y`, { as: 'editor' })),
+		).resolves.toBe(400)
+		await expect(
+			statusOf(ctx.api('GET', `/${SLUG}/${id}/stats?granularity=hour`, { as: 'editor' })),
+		).resolves.toBe(400)
 	})
 
 	it('answers 501 for providers without stats', async () => {
@@ -93,21 +114,21 @@ describe('viewing stats', () => {
 			as: 'editor',
 			body: { size: 10, title: 'no stats' },
 		})
-		const { id } = (await res.json()) as { id: number | string }
+		const { id } = await json<UploadResponse>(res)
 		// The test provider's video has no asset until its upload completes; give it one directly (one the
-		// Fake knows, so providers with stats answer for it).
-		const { assetId, playbackId } = ctx.fake.addAsset({ status: 'ready' })
-		const data = { assetId, ...(playbackId ? { playbackId } : {}), status: 'ready' }
+		// fake knows, so providers with stats answer for it).
+		const asset = ctx.fake.addAsset({ status: 'ready' })
 		await ctx.payload.update({
 			id,
 			collection: SLUG,
 			context: { videoSkipSync: true },
-			data: data as never,
+			data: untyped(assetData(asset)),
 			overrideAccess: true,
 		})
 		const caps = getVideo(ctx.payload).providers.get(ctx.providerId).capabilities
-		const status = (await ctx.api('GET', `/${SLUG}/${id}/stats`, { as: 'editor' })).status
-		expect(status).toBe(caps.stats ? 200 : 501)
+		await expect(statusOf(ctx.api('GET', `/${SLUG}/${id}/stats`, { as: 'editor' }))).resolves.toBe(
+			statsStatus(caps),
+		)
 	})
 
 	it('returns library stats for unrestricted editors, by provider', async () => {
@@ -116,9 +137,9 @@ describe('viewing stats', () => {
 		})
 		expect(res.status).toBe(200)
 		await expect(res.json()).resolves.toMatchObject({ provider: 'stub', totals: { views: 7 } })
-		expect(
-			(await ctx.api('GET', `/${SLUG}/stats/library?provider=stub`, { as: 'viewer' })).status,
-		).toBe(403)
+		await expect(
+			statusOf(ctx.api('GET', `/${SLUG}/stats/library?provider=stub`, { as: 'viewer' })),
+		).resolves.toBe(403)
 	})
 
 	it('is available from server code', async () => {

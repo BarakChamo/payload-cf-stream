@@ -4,6 +4,11 @@
  */
 import type { VideoPlayback } from '../types.js'
 import { VIDEO_BLOCK_ASPECT_RATIOS } from './constants.js'
+import type { VideoPlayerOptions } from './playerOptions.js'
+import { IFRAME_PARAMS, isSet, on, text } from './playerOptions.js'
+
+export type { VideoPlayerOptions } from './playerOptions.js'
+export { IFRAME_PARAMS } from './playerOptions.js'
 
 /**
  * @description Everything a video player needs, as plain strings. Pass `hls` (or `dash`) to any
@@ -66,28 +71,14 @@ export interface VideoSource {
 	width?: number
 }
 
-/** @description Player settings, e.g. from a video block. Every player maps these to its own props. */
-export interface VideoPlayerOptions {
-	/** @description CSS aspect ratio such as `16 / 9`; `auto` uses the video's own dimensions. */
-	aspectRatio?: string
-	autoplay?: boolean
-	controls?: boolean
-	/** @description BCP 47 language tag of the caption track to show by default. */
-	defaultTextTrack?: string
-	loop?: boolean
-	/** @description Start muted. Autoplay always plays muted, because browsers block unmuted autoplay. */
-	muted?: boolean
-	/** @description Override the poster image URL. */
-	poster?: string
-	preload?: 'auto' | 'metadata' | 'none'
-	/** @description Start position in seconds. */
-	startTime?: number
+interface CaptionLike {
+	generated?: boolean | null
+	label?: null | string
+	language?: null | string
 }
 
 interface VideoLike {
-	captions?:
-		| null
-		| { generated?: boolean | null; label?: null | string; language?: null | string }[]
+	captions?: null | CaptionLike[]
 	duration?: null | number
 	height?: null | number
 	id?: number | string
@@ -138,30 +129,37 @@ export const getVideoSource = (video: unknown): null | VideoSource => {
 	return {
 		assetId: playback.assetId,
 		captions: (doc.captions ?? [])
-			.filter((c): c is { generated?: boolean | null; label?: null | string; language: string } =>
-				Boolean(c?.language),
+			.filter(
+				(
+					c: CaptionLike | null | undefined,
+				): c is { generated?: boolean | null; label?: null | string; language: string } =>
+					text(c?.language) !== undefined,
 			)
-			.map((c) => ({
-				...(typeof c.generated === 'boolean' ? { generated: c.generated } : {}),
-				label: c.label || c.language,
-				language: c.language,
-			})),
-		...(urls.dash ? { dash: urls.dash } : {}),
+			.map((c) => {
+				const label = text(c.label) ?? c.language
+				return typeof c.generated === 'boolean'
+					? { generated: c.generated, label, language: c.language }
+					: { label, language: c.language }
+			}),
+		...(text(urls.dash) === undefined ? {} : { dash: urls.dash }),
 		...(typeof doc.duration === 'number' && doc.duration > 0 ? { duration: doc.duration } : {}),
-		...(playback.expiresAt ? { expiresAt: playback.expiresAt } : {}),
+		...(text(playback.expiresAt) === undefined ? {} : { expiresAt: playback.expiresAt }),
 		hls: urls.hls,
 		...(typeof doc.height === 'number' ? { height: doc.height } : {}),
 		...(doc.id === undefined ? {} : { id: doc.id }),
 		iframe: urls.iframe,
-		...(playback.muxDataEnvKey ? { muxDataEnvKey: playback.muxDataEnvKey } : {}),
+		...(text(playback.muxDataEnvKey) === undefined
+			? {}
+			: { muxDataEnvKey: playback.muxDataEnvKey }),
 		poster: urls.poster ?? urls.thumbnail,
 		provider: playback.provider,
-		ready: Boolean(playback.readyToStream),
-		signed: Boolean(playback.signed),
-		...(urls.storyboard ? { storyboard: urls.storyboard } : {}),
+		// The provider's JSON may leave these out (or null) on older documents.
+		ready: on(playback.readyToStream),
+		signed: on(playback.signed),
+		...(text(urls.storyboard) === undefined ? {} : { storyboard: urls.storyboard }),
 		thumbnail: urls.thumbnail,
-		...(doc.title ? { title: doc.title } : {}),
-		...(urls.watch ? { watch: urls.watch } : {}),
+		...(typeof doc.title === 'string' && doc.title !== '' ? { title: doc.title } : {}),
+		...(text(urls.watch) === undefined ? {} : { watch: urls.watch }),
 		...(typeof doc.width === 'number' ? { width: doc.width } : {}),
 	}
 }
@@ -171,49 +169,9 @@ export const isVideoSourceExpired = (
 	source: VideoSource,
 	marginSeconds = 60,
 	now = Date.now(),
-): boolean =>
-	Boolean(source.expiresAt) && Date.parse(source.expiresAt!) - marginSeconds * 1000 <= now
-
-type IframeParams = (options: VideoPlayerOptions) => Record<string, string | undefined>
-
-/**
- * @description How each provider's iframe player takes the player options, keyed by
- * `source.provider`. Pure data, so a new provider is one more row. Unknown providers get the iframe
- * URL unchanged.
- */
-export const IFRAME_PARAMS: Record<string, IframeParams> = {
-	cloudflare: (options) => ({
-		autoplay: options.autoplay ? 'true' : undefined,
-		// Browsers block unmuted autoplay, so autoplay always plays muted.
-		muted: options.muted || options.autoplay ? 'true' : undefined,
-		loop: options.loop ? 'true' : undefined,
-		controls: options.controls === false ? 'false' : undefined,
-		startTime: options.startTime ? `${options.startTime}s` : undefined,
-		preload: options.preload,
-		defaultTextTrack: options.defaultTextTrack,
-		poster: options.poster,
-	}),
-	// Bunny's player autoplays by default, so autoplay is always explicit. It has no `controls` or
-	// `poster` parameter.
-	bunny: (options) => ({
-		autoplay: options.autoplay ? 'true' : 'false',
-		muted: options.muted || options.autoplay ? 'true' : undefined,
-		loop: options.loop ? 'true' : undefined,
-		t: options.startTime ? `${options.startTime}s` : undefined,
-		preload:
-			options.preload === undefined ? undefined : options.preload === 'none' ? 'false' : 'true',
-		captions: options.defaultTextTrack,
-	}),
-	// https://player.mux.com/reference.md – booleans are on when present; no default-caption parameter.
-	mux: (options) => ({
-		autoplay: options.autoplay ? 'true' : undefined,
-		muted: options.muted || options.autoplay ? 'true' : undefined,
-		loop: options.loop ? 'true' : undefined,
-		controls: options.controls === false ? 'false' : undefined,
-		'start-time': options.startTime ? String(options.startTime) : undefined,
-		preload: options.preload,
-		poster: options.poster,
-	}),
+): boolean => {
+	const expiresAt = text(source.expiresAt)
+	return expiresAt !== undefined && Date.parse(expiresAt) - marginSeconds * 1000 <= now
 }
 
 /**
@@ -242,10 +200,11 @@ export const videoAspectRatio = (
 	source: null | VideoSource,
 	options: VideoPlayerOptions = {},
 ): string => {
-	if (options.aspectRatio && options.aspectRatio !== 'auto') {
-		return options.aspectRatio
+	const aspectRatio = text(options.aspectRatio)
+	if (aspectRatio !== undefined && aspectRatio !== 'auto') {
+		return aspectRatio
 	}
-	if (source?.width && source.height) {
+	if (isSet(source?.width) && isSet(source.height)) {
 		return `${source.width} / ${source.height}`
 	}
 	return '16 / 9'

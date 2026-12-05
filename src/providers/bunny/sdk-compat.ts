@@ -23,16 +23,17 @@ import type {
 
 type Schemas = components['schemas']
 type Equals<A, B> =
+	// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the canonical exact type-equality check; each T is a probe used once by design
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type Assert<T extends true> = T
 type Extends<A, B> = [A] extends [B] ? true : false
 
 // Every API status is mapped, and vice versa.
-type _Status = Assert<Equals<Schemas['VideoModelStatus'] & number, BunnyVideoStatus & number>>
+type _Status = Assert<Equals<Schemas['VideoModelStatus'], BunnyVideoStatus>>
 // Our issue-code table covers every code.
 type _IssueCodes = Assert<
 	Equals<
-		`${Schemas['IssueCodes'] & number}`,
+		`${Schemas['IssueCodes']}`,
 		Exclude<keyof typeof BUNNY_ISSUE_CODES, keyof (readonly unknown[])>
 	>
 >

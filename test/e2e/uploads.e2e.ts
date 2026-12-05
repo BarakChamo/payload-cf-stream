@@ -1,10 +1,11 @@
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { expect, test } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
 
+import { defined } from '../helpers/defined.js'
 import { login as loginAdmin } from './auth.js'
+import { fetchJson, readJson, statusOf } from './http.js'
 
 /**
  * @description Upload flows beyond a single admin upload: several files at once from the list view,
@@ -26,17 +27,18 @@ interface Doc {
 	title?: string
 }
 
-const findVideos = async (page: Page, title: string): Promise<Doc[]> =>
-	(
-		(await (
-			await page.request.get(
-				`/api/videos?where[title][equals]=${encodeURIComponent(title)}&depth=0`,
-			)
-		).json()) as { docs: Doc[] }
-	).docs
+const findVideos = async (page: Page, title: string): Promise<Doc[]> => {
+	const { docs } = await fetchJson<{ docs: Doc[] }>(
+		page.request.get(`/api/videos?where[title][equals]=${encodeURIComponent(title)}&depth=0`),
+	)
+	return docs
+}
 
 /** @description A page in its own browser context, so its session doesn't mix with the admin's. */
-const freshPage = async (browser: Browser) => (await browser.newContext()).newPage()
+const freshPage = async (browser: Browser) => {
+	const context = await browser.newContext()
+	return context.newPage()
+}
 
 test.describe('Upload flows', () => {
 	test.afterAll(async ({ browser }) => {
@@ -52,7 +54,7 @@ test.describe('Upload flows', () => {
 		await page.goto('/admin/collections/videos')
 		// The dev config overrides this string through `i18n.translations`; the rest stay the plugin's.
 		await expect(page.getByTestId('video-list-intro')).toHaveText(
-			/^Uploads go straight from your browser to .+\.$/,
+			/^Uploads go straight from your browser to .+\.$/u,
 		)
 		await expect(page.getByTestId('video-open-upload')).toHaveText('Upload video')
 		await page.getByTestId('video-open-upload').click()
@@ -77,8 +79,8 @@ test.describe('Upload flows', () => {
 			expect(await findVideos(page, title)).toHaveLength(1)
 		}
 		await items.filter({ hasText: 'sample-2s.mp4' }).getByRole('link').click()
-		await expect(page).toHaveURL(/\/collections\/videos\/[^/]+$/)
-		await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: READY_TIMEOUT })
+		await expect(page).toHaveURL(/\/collections\/videos\/[^/]+$/u)
+		await expect(page.getByTestId('video-status')).toHaveText(/Ready/u, { timeout: READY_TIMEOUT })
 	})
 
 	test('shows webhook setup on the videos list', async ({ page }) => {
@@ -93,7 +95,7 @@ test.describe('Upload flows', () => {
 		await expect(line).toContainText('webhook: off')
 		await line.locator('summary').click()
 		await expect(line.getByTestId('video-webhook-url')).toHaveText(
-			/\/api\/videos\/webhook\/(cloudflare|mux|bunny)$/,
+			/\/api\/videos\/webhook\/(?:cloudflare|mux|bunny)$/u,
 		)
 		await expect(line.locator('ol li').first()).toBeVisible()
 	})
@@ -115,11 +117,9 @@ test.describe('Upload flows', () => {
 		await expect(page.getByTestId('video-relationship-field')).toContainText('sample-2s')
 
 		await page.getByRole('button', { name: 'Save' }).click()
-		await expect(page).toHaveURL(/\/collections\/posts\/(?!create$)[^/]+$/, { timeout: 30_000 })
-		const postId = page.url().split('/').pop()!
-		const post = (await (await page.request.get(`/api/posts/${postId}?depth=1`)).json()) as {
-			video?: Doc
-		}
+		await expect(page).toHaveURL(/\/collections\/posts\/(?!create$)[^/]+$/u, { timeout: 30_000 })
+		const postId = defined(page.url().split('/').pop(), 'post id')
+		const post = await fetchJson<{ video?: Doc }>(page.request.get(`/api/posts/${postId}?depth=1`))
 		expect(post.video).toMatchObject({ title: 'sample-2s' })
 	})
 
@@ -153,27 +153,30 @@ test.describe('Upload flows', () => {
 		await expect(mine).toContainText('Waiting for review')
 
 		// Video documents are private in the dev app (admins, and each member's own). Visitors watch
-		// Videos embedded in public pages, once an admin approves them.
+		// videos embedded in public pages, once an admin approves them.
 		const admin = await freshPage(browser)
 		await loginAdmin(admin)
 		const [video] = await findVideos(admin, 'Member clip')
 		expect(video).toMatchObject({ moderation: 'pending', status: 'ready' })
+		const videoId = defined(video, 'member video').id
 		const created = await admin.request.post('/api/pages', {
-			data: { heroVideo: video!.id, title: 'Member clip page' },
+			data: { heroVideo: videoId, title: 'Member clip page' },
 		})
 		expect(created.status()).toBe(201)
-		const pageId = ((await created.json()) as { doc: { id: number | string } }).doc.id
+		const {
+			doc: { id: pageId },
+		} = await readJson<{ doc: { id: number | string } }>(created)
 
 		await admin.request.post('/api/members', {
 			data: { email: 'other-member@example.com', name: 'Other', password: 'other' },
 		})
 		const other = await freshPage(browser)
 		expect(
-			(
-				await other.request.post('/api/members/login', {
+			await statusOf(
+				other.request.post('/api/members/login', {
 					data: { email: 'other-member@example.com', password: 'other' },
-				})
-			).status(),
+				}),
+			),
 		).toBe(200)
 		const visitor = await freshPage(browser)
 
@@ -183,28 +186,28 @@ test.describe('Upload flows', () => {
 		await expect(visitor.locator('iframe')).toHaveCount(0)
 
 		// Members can't approve their own videos; admins can.
-		await member.request.patch(`/api/videos/${video!.id}`, { data: { moderation: 'approved' } })
-		expect(await (await admin.request.get(`/api/videos/${video!.id}`)).json()).toMatchObject({
+		await member.request.patch(`/api/videos/${videoId}`, { data: { moderation: 'approved' } })
+		expect(await fetchJson<Doc>(admin.request.get(`/api/videos/${videoId}`))).toMatchObject({
 			moderation: 'pending',
 		})
 		expect(
-			(
-				await admin.request.patch(`/api/videos/${video!.id}`, { data: { moderation: 'approved' } })
-			).status(),
+			await statusOf(
+				admin.request.patch(`/api/videos/${videoId}`, { data: { moderation: 'approved' } }),
+			),
 		).toBe(200)
 
 		// Approved: logged-out visitors watch it on the page, but still can't read the video document.
 		await visitor.goto(`/examples/video/${pageId}`)
 		await expect(visitor.locator('iframe')).toHaveCount(1, { timeout: 30_000 })
-		expect((await visitor.request.get(`/api/videos/${video!.id}`)).status()).toBe(403)
+		expect(await statusOf(visitor.request.get(`/api/videos/${videoId}`))).toBe(403)
 		// Other members can't read, edit or delete it either.
-		expect((await other.request.get(`/api/videos/${video!.id}`)).status()).toBe(404)
+		expect(await statusOf(other.request.get(`/api/videos/${videoId}`))).toBe(404)
 		expect(
-			(
-				await other.request.patch(`/api/videos/${video!.id}`, { data: { title: 'Taken over' } })
-			).status(),
+			await statusOf(
+				other.request.patch(`/api/videos/${videoId}`, { data: { title: 'Taken over' } }),
+			),
 		).not.toBe(200)
-		expect((await other.request.delete(`/api/videos/${video!.id}`)).status()).not.toBe(200)
+		expect(await statusOf(other.request.delete(`/api/videos/${videoId}`))).not.toBe(200)
 		await admin.request.delete(`/api/pages/${pageId}`)
 
 		await member.reload()

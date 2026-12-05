@@ -1,3 +1,15 @@
+import { execFileSync, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest'
+
+import { StreamClient } from '../../src/providers/cloudflare/client.js'
+import type { StreamWebhook } from '../../src/providers/cloudflare/types.js'
+import { defined } from '../helpers/defined.js'
+import { setupCloudflarePayload, SLUG } from '../helpers/payload.js'
+import { servePayload, waitForStatus } from '../helpers/serve.js'
+import type { ServedPayload } from '../helpers/serve.js'
 /**
  * @description Real webhook delivery: Cloudflare → public tunnel → Payload → plugin webhook
  * endpoint.
@@ -8,56 +20,26 @@
  * URL you already have (quick tunnels are rate limited), set VIDEO_LIVE_WEBHOOK_PUBLIC_URL and
  * VIDEO_LIVE_WEBHOOK_PORT instead, as for the Mux and Bunny delivery tests.
  */
-import { execFileSync, spawn } from 'node:child_process'
-import type { ChildProcess } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
+import { typed } from '../helpers/typed.js'
+import { credentials, realProviderOptions } from './cloudflare.shared.js'
+import { CREATOR, hasEnv, isSet, json, readFixture } from './live.shared.js'
+import type { Fixture } from './live.shared.js'
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-
-import { StreamClient } from '../../src/providers/cloudflare/client.js'
-import type { StreamWebhook } from '../../src/providers/cloudflare/types.js'
-import { setupCloudflarePayload, SLUG } from '../helpers/payload.js'
-import { servePayload, waitForStatus } from '../helpers/serve.js'
-import type { ServedPayload } from '../helpers/serve.js'
-
-const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
-const apiToken = process.env.CLOUDFLARE_STREAM_API_TOKEN
 const hasCloudflared = (() => {
 	try {
+		// oxlint-disable-next-line node/no-sync -- describe.skipIf needs the answer while vitest collects the file, before any hook could await it
 		execFileSync('cloudflared', ['--version'], { stdio: 'ignore' })
 		return true
 	} catch {
 		return false
 	}
 })()
-const PUBLIC_URL = process.env.VIDEO_LIVE_WEBHOOK_PUBLIC_URL?.replace(/\/+$/, '')
+const PUBLIC_URL = process.env.VIDEO_LIVE_WEBHOOK_PUBLIC_URL?.replace(/\/+$/u, '')
 const PORT = Number(process.env.VIDEO_LIVE_WEBHOOK_PORT)
-const existingUrl = Boolean(PUBLIC_URL && Number.isInteger(PORT) && PORT > 0)
-const enabled = Boolean(
-	accountId &&
-	apiToken &&
-	(existingUrl || (process.env.VIDEO_LIVE_WEBHOOK_TUNNEL === 'true' && hasCloudflared)),
-)
-const CREATOR = 'payload-video-streaming-test'
-const SMALL = readFileSync(path.resolve(import.meta.dirname, '../fixtures/sample-2s.mp4'))
-
-/** @description Quick-tunnel provisioning is rate limited (429) – retry with backoff. */
-const startTunnel = async (
-	port: number,
-	attempts = 5,
-): Promise<{ proc: ChildProcess; url: string }> => {
-	for (let i = 1; ; i++) {
-		try {
-			return await startTunnelOnce(port)
-		} catch (error) {
-			if (i >= attempts) {
-				throw error
-			}
-			await new Promise((r) => setTimeout(r, 15_000 * i))
-		}
-	}
-}
+const existingUrl = isSet(PUBLIC_URL) && Number.isInteger(PORT) && PORT > 0
+const enabled =
+	hasEnv('CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_STREAM_API_TOKEN') &&
+	(existingUrl || (process.env.VIDEO_LIVE_WEBHOOK_TUNNEL === 'true' && hasCloudflared))
 
 const startTunnelOnce = async (port: number): Promise<{ proc: ChildProcess; url: string }> =>
 	new Promise((resolve, reject) => {
@@ -73,7 +55,7 @@ const startTunnelOnce = async (port: number): Promise<{ proc: ChildProcess; url:
 			reject(new Error('cloudflared did not report a tunnel URL within 60s'))
 		}, 60_000)
 		const onData = (chunk: Buffer) => {
-			const match = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(chunk.toString())
+			const match = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/u.exec(chunk.toString())
 			if (match) {
 				clearTimeout(timer)
 				resolve({ proc, url: match[0] })
@@ -87,26 +69,41 @@ const startTunnelOnce = async (port: number): Promise<{ proc: ChildProcess; url:
 		})
 	})
 
+/** @description Quick-tunnel provisioning is rate limited (429) – retry with backoff. */
+const startTunnel = async (
+	port: number,
+	attempts = 5,
+): Promise<{ proc: ChildProcess; url: string }> => {
+	for (let i = 1; ; i += 1) {
+		try {
+			return await startTunnelOnce(port)
+		} catch (error) {
+			if (i >= attempts) {
+				throw error
+			}
+			await sleep(15_000 * i)
+		}
+	}
+}
+
 describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payload)', () => {
-	let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
+	let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>> | undefined
 	let served: ServedPayload | undefined
 	let publicUrl: string
 	let tunnel: { proc: ChildProcess; url: string } | undefined
 	let client: StreamClient
 	let previous: null | StreamWebhook = null
-	let registered = false
+	let registered: boolean | undefined
 	const created = new Set<string>()
+	let small: Fixture
 
 	beforeAll(async () => {
-		client = new StreamClient({ accountId: accountId!, apiToken: apiToken! })
+		small = await readFixture('sample-2s.mp4')
+		client = new StreamClient(credentials())
 		ctx = await setupCloudflarePayload({
 			pluginOptions: { upload: { creator: () => CREATOR } },
 			providerOptions: {
-				accountId: accountId!,
-				apiBaseUrl: undefined,
-				apiToken: apiToken!,
-				deliveryBaseUrl: undefined,
-				upload: { maxDurationSeconds: 60 },
+				...realProviderOptions(),
 				// Real secret is set once Cloudflare issues it (below).
 				webhook: { secret: 'placeholder' },
 			},
@@ -114,7 +111,7 @@ describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payl
 
 		served = await servePayload(ctx.payload.config, existingUrl ? PORT : 0)
 		if (existingUrl) {
-			publicUrl = PUBLIC_URL!
+			publicUrl = defined(PUBLIC_URL, 'VIDEO_LIVE_WEBHOOK_PUBLIC_URL')
 		} else {
 			tunnel = await startTunnel(served.port)
 			publicUrl = tunnel.url
@@ -126,17 +123,14 @@ describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payl
 		previous = await client.getWebhook()
 		const hook = await client.setWebhook(`${publicUrl}/api/${SLUG}/webhook/cloudflare`)
 		registered = true
-		expect(hook.secret).toBeTruthy()
-		ctx.provider.options.webhook.secret = hook.secret!
+		assert.isTrue(isSet(hook.secret), 'Cloudflare issues a webhook secret')
+		ctx.provider.options.webhook.secret = defined(hook.secret, 'webhook secret')
 	})
 
 	afterAll(async () => {
-		if (registered) {
-			if (previous?.notificationUrl) {
-				await client.setWebhook(previous.notificationUrl).catch(() => {})
-			} else {
-				await client.deleteWebhook().catch(() => {})
-			}
+		if (registered === true) {
+			const restore = previous?.notificationUrl
+			await (isSet(restore) ? client.setWebhook(restore) : client.deleteWebhook()).catch(() => {})
 		}
 		for (const uid of created) {
 			await client.deleteVideo(uid).catch(() => {})
@@ -147,49 +141,52 @@ describe.skipIf(!enabled)('live webhook delivery (Cloudflare → tunnel → Payl
 	})
 
 	it('a signed Cloudflare webhook marks the document ready without any sync call', async () => {
-		const res = await ctx.api('POST', `/${SLUG}/upload`, {
+		const { api, payload } = defined(ctx, 'Payload test context')
+		const res = await api('POST', `/${SLUG}/upload`, {
 			as: 'editor',
 			body: {
 				filename: 'webhook.mp4',
-				size: SMALL.length,
+				size: small.length,
 				title: 'payload-video-streaming live: webhook',
 			},
 		})
 		expect(res.status).toBe(201)
-		const result = (await res.json()) as {
+		const result = await json<{
 			assetId: string
 			id: number | string
 			upload: { url: string }
-		}
+		}>(res)
 		const upload = { id: result.id, uid: result.assetId }
 		created.add(upload.uid)
 
 		const form = new FormData()
-		form.append('file', new Blob([SMALL], { type: 'video/mp4' }), 'webhook.mp4')
-		expect((await fetch(result.upload.url, { body: form, method: 'POST' })).status).toBe(200)
+		form.append('file', new Blob([small], { type: 'video/mp4' }), 'webhook.mp4')
+		const sent = await fetch(result.upload.url, { body: form, method: 'POST' })
+		expect(sent.status).toBe(200)
 
 		// Only the webhook can move the document to ready: nothing here calls /sync or the Stream API.
 		const deadline = Date.now() + 300_000
 		let doc: Record<string, unknown> | undefined
 		while (Date.now() < deadline) {
-			doc = (await ctx.payload.findByID({
-				collection: SLUG,
-				id: upload.id,
-				overrideAccess: true,
-			})) as unknown as Record<string, unknown>
-			if (doc.readyToStream) {
+			doc = typed<Record<string, unknown>>(
+				await payload.findByID({ collection: SLUG, id: upload.id, overrideAccess: true }),
+			)
+			if (doc.readyToStream === true) {
 				break
 			}
-			await new Promise((r) => setTimeout(r, 3000))
+			await sleep(3000)
 		}
 
-		const deliveries = served!.deliveries.filter((d) => d.path.endsWith('/webhook/cloudflare'))
+		const deliveries = defined(served, 'served Payload').deliveries.filter((d) =>
+			d.path.endsWith('/webhook/cloudflare'),
+		)
 		expect(deliveries.some((d) => d.body.includes(upload.uid) && d.status === 200)).toBe(true)
 		expect(deliveries.every((d) => d.status === 200)).toBe(true)
 		expect(doc).toMatchObject({ assetId: upload.uid, readyToStream: true, status: 'ready' })
-		expect(doc!.duration).toBeGreaterThan(1)
+		expect(doc?.duration).toBeGreaterThan(1)
 
-		expect((await ctx.api('DELETE', `/${SLUG}/${upload.id}`, { as: 'admin' })).status).toBe(200)
+		const deleted = await api('DELETE', `/${SLUG}/${upload.id}`, { as: 'admin' })
+		expect(deleted.status).toBe(200)
 		created.delete(upload.uid)
 	})
 })

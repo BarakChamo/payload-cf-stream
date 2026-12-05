@@ -1,3 +1,4 @@
+import { isAbsoluteUrl, isOptionsObject, nonEmpty, trimBaseUrl } from '../optionHelpers.js'
 import { MUX_CHUNK_MULTIPLE } from './client.js'
 import type { MuxSigningKeyInput } from './signing.js'
 import type { MuxAnimatedOptions, MuxDeliveryBaseUrls, MuxThumbnailOptions } from './urls.js'
@@ -139,22 +140,14 @@ const fail = (message: string): never => {
 export const normalizeMuxChunkSize = (size: number = MUX_DEFAULT_CHUNK_SIZE): number =>
 	Math.max(MUX_CHUNK_MULTIPLE, Math.floor(size / MUX_CHUNK_MULTIPLE) * MUX_CHUNK_MULTIPLE)
 
-const checkUrl = (key: string, value: string | undefined) => {
-	if (value) {
-		try {
-			new URL(value)
-		} catch {
-			fail(`\`${key}\` must be an absolute URL`)
-		}
+const checkUrl = (key: string, value: string | undefined): void => {
+	if (value !== undefined && value !== '' && !isAbsoluteUrl(value)) {
+		fail(`\`${key}\` must be an absolute URL`)
 	}
 }
 
-/**
- * @description Validates Mux options and fills defaults. Throws descriptive errors for
- * misconfiguration.
- */
-export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOptions => {
-	if (!options || typeof options !== 'object') {
+const validateCredentials = (options: MuxVideoOptions): void => {
+	if (!isOptionsObject(options)) {
 		fail('options are required')
 	}
 	if (!options.tokenId) {
@@ -165,12 +158,15 @@ export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOpt
 	if (!options.tokenSecret) {
 		fail('`tokenSecret` is required (MUX_TOKEN_SECRET).')
 	}
-	if (options.signedPlayback && !options.signingKey) {
+}
+
+const validateSigning = (options: MuxVideoOptions): void => {
+	if (options.signedPlayback === true && options.signingKey === undefined) {
 		fail(
 			'`signedPlayback` needs a `signingKey` (MUX_SIGNING_KEY_ID + MUX_SIGNING_KEY_PRIVATE): Mux has no API that mints tokens, so signed videos would not play.',
 		)
 	}
-	if (options.signingKey) {
+	if (options.signingKey !== undefined) {
 		if (!options.signingKey.keyId) {
 			fail('`signingKey.keyId` is required (MUX_SIGNING_KEY_ID)')
 		}
@@ -178,10 +174,11 @@ export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOpt
 			fail('`signingKey.privateKey` is required (MUX_SIGNING_KEY_PRIVATE)')
 		}
 	}
-	checkUrl('apiBaseUrl', options.apiBaseUrl)
-	for (const [key, value] of Object.entries(options.delivery ?? {})) {
-		checkUrl(`delivery.${key}`, value)
-	}
+}
+
+const resolveUploadNumbers = (
+	options: MuxVideoOptions,
+): { chunkSize: number | undefined; timeoutSeconds: number } => {
 	const timeoutSeconds = options.upload?.timeoutSeconds ?? 3600
 	// Mux accepts 60 s to 7 days.
 	if (!(Number.isInteger(timeoutSeconds) && timeoutSeconds >= 60 && timeoutSeconds <= 604_800)) {
@@ -191,21 +188,37 @@ export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOpt
 	if (chunkSize !== undefined && !(chunkSize > 0)) {
 		fail('`upload.chunkSize` must be a positive number of bytes')
 	}
-	const trim = (url: string | undefined) => url?.trim().replace(/\/+$/, '') || undefined
+	return { chunkSize, timeoutSeconds }
+}
+
+const resolveDelivery = (options: MuxVideoOptions): MuxDeliveryBaseUrls => ({
+	image: trimBaseUrl(options.delivery?.image) ?? MUX_DELIVERY_BASE_URLS.image,
+	player: trimBaseUrl(options.delivery?.player) ?? MUX_DELIVERY_BASE_URLS.player,
+	stream: trimBaseUrl(options.delivery?.stream) ?? MUX_DELIVERY_BASE_URLS.stream,
+})
+
+/**
+ * @description Validates Mux options and fills defaults. Throws descriptive errors for
+ * misconfiguration.
+ */
+export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOptions => {
+	validateCredentials(options)
+	validateSigning(options)
+	checkUrl('apiBaseUrl', options.apiBaseUrl)
+	for (const [key, value] of Object.entries(options.delivery ?? {})) {
+		checkUrl(`delivery.${key}`, value)
+	}
+	const { chunkSize, timeoutSeconds } = resolveUploadNumbers(options)
 	return {
-		apiBaseUrl: trim(options.apiBaseUrl),
-		data: { envKey: options.data?.envKey?.trim() || undefined },
-		delivery: {
-			image: trim(options.delivery?.image) ?? MUX_DELIVERY_BASE_URLS.image,
-			player: trim(options.delivery?.player) ?? MUX_DELIVERY_BASE_URLS.player,
-			stream: trim(options.delivery?.stream) ?? MUX_DELIVERY_BASE_URLS.stream,
-		},
+		apiBaseUrl: trimBaseUrl(options.apiBaseUrl),
+		data: { envKey: nonEmpty(options.data?.envKey?.trim()) },
+		delivery: resolveDelivery(options),
 		fetch: options.fetch,
 		id: options.id ?? 'mux',
 		label: options.label ?? 'Mux',
 		playback: {
 			animated: options.playback?.animated,
-			playbackRestrictionId: options.playback?.playbackRestrictionId || undefined,
+			playbackRestrictionId: nonEmpty(options.playback?.playbackRestrictionId),
 			thumbnail: options.playback?.thumbnail,
 		},
 		signedPlayback: options.signedPlayback,
@@ -214,7 +227,7 @@ export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOpt
 		tokenSecret: options.tokenSecret,
 		upload: {
 			chunkSize: normalizeMuxChunkSize(chunkSize),
-			corsOrigin: options.upload?.corsOrigin || undefined,
+			corsOrigin: nonEmpty(options.upload?.corsOrigin),
 			maxResolutionTier: options.upload?.maxResolutionTier,
 			serverUploadTimeoutMs: options.upload?.serverUploadTimeoutMs ?? 60_000,
 			test: Boolean(options.upload?.test),
@@ -222,7 +235,7 @@ export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOpt
 			videoQuality: options.upload?.videoQuality,
 		},
 		webhook: {
-			secret: options.webhook?.secret || undefined,
+			secret: nonEmpty(options.webhook?.secret),
 			toleranceSeconds: options.webhook?.toleranceSeconds ?? 300,
 		},
 	}

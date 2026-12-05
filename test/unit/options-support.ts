@@ -1,19 +1,20 @@
-/**
- * @description Shared setup for the options suites (options-*.test.ts): a base option set with one
- * stub provider, and typed readers for the config `videoPlugin` returns.
- */
 import type { CollectionConfig, Config, Field, PayloadRequest, Plugin, TaskConfig } from 'payload'
 
 import { videoPlugin } from '../../src/plugin.js'
 import type { VideoPluginOptions } from '../../src/types.js'
+/**
+ * @description Shared setup for the options suites (options-*.test.ts): a base option set with one
+ * stub provider, and typed readers for the config `videoPlugin` returns.
+ */
+import { defined } from '../helpers/defined.js'
 import { StubProvider } from '../helpers/stubProvider.js'
-import { must, stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 
 /** @description The smallest valid option set: one stub provider. */
 export const base = { providers: [new StubProvider()] }
 
 /** @description Applies a plugin, which is expected to transform the config synchronously. */
-export const applyPlugin = (plugin: Plugin, config: Config): Config => {
+const applyPlugin = (plugin: Plugin, config: Config): Config => {
 	const result = plugin(config)
 	if (result instanceof Promise) {
 		throw new TypeError('expected the plugin to return the config synchronously')
@@ -26,7 +27,7 @@ export const applyPlugin = (plugin: Plugin, config: Config): Config => {
  * hand it a partial config).
  */
 export const pluginConfig = (options: VideoPluginOptions, config: unknown = {}): Config =>
-	applyPlugin(videoPlugin(options), stub<Config>(config))
+	applyPlugin(videoPlugin(options), typed<Config>(config))
 
 /** @description The collection with `slug`, if the config has one. */
 export const findCollection = (config: Config, slug: string): CollectionConfig | undefined =>
@@ -34,7 +35,7 @@ export const findCollection = (config: Config, slug: string): CollectionConfig |
 
 /** @description The collection with `slug`, failing the test when it is missing. */
 export const collection = (config: Config, slug: string): CollectionConfig =>
-	must(findCollection(config, slug), `collection "${slug}"`)
+	defined(findCollection(config, slug), `collection "${slug}"`)
 
 /** @description The paths of a collection's endpoints (none when it has none or turns them off). */
 export const endpointPaths = (c: CollectionConfig | undefined): string[] => {
@@ -48,7 +49,7 @@ export const fieldNames = (fields: Field[]): string[] =>
 
 /** @description The field named `name`, failing the test when it is missing. */
 export const fieldNamed = (fields: Field[], name: string): Field =>
-	must(
+	defined(
 		fields.find((f) => 'name' in f && f.name === name),
 		`field "${name}"`,
 	)
@@ -58,11 +59,11 @@ export const tasksOf = (c: Config): string[] => (c.jobs?.tasks ?? []).map((t) =>
 
 /** @description The registered job task with `slug`. */
 export const taskOf = (c: Config, slug: string): TaskConfig =>
-	must(
-		must(c.jobs, 'config.jobs').tasks?.find((t) => t.slug === slug),
+	defined(
+		defined(c.jobs, 'config.jobs').tasks?.find((t) => t.slug === slug),
 		`task "${slug}"`,
 	)
 
 /** @description Access/hook arguments carrying only `req.user`. */
 export const reqWithUser = (user: null | object): { req: PayloadRequest } =>
-	stub<{ req: PayloadRequest }>({ req: { user } })
+	typed<{ req: PayloadRequest }>({ req: { user } })

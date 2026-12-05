@@ -33,16 +33,15 @@ const describe = (t: VideoT, s: WebhookStatus): { text: string; tone: Tone } => 
 	if (!s.configured) {
 		return { text: t('payload-video-streaming:webhookOff'), tone: 'muted' }
 	}
-	const rejectedLast =
-		s.lastRejection && (!s.lastDelivery || s.lastRejection.at > s.lastDelivery.at)
-	if (rejectedLast) {
+	const rejection = s.lastRejection
+	if (rejection && (!s.lastDelivery || rejection.at > s.lastDelivery.at)) {
 		const hint =
-			s.lastRejection!.status === 401 && s.setup
+			rejection.status === 401 && s.setup
 				? ` ${t('payload-video-streaming:webhookCheckSecret', { location: s.setup.secretLocation, secret: s.setup.secret })}`
 				: ''
 		const refused = t('payload-video-streaming:webhookRefused', {
-			ago: ago(t, s.lastRejection!.at),
-			reason: s.lastRejection!.reason,
+			ago: ago(t, rejection.at),
+			reason: rejection.reason,
 		})
 		return { text: `${refused}${hint}`, tone: 'error' }
 	}
@@ -59,7 +58,7 @@ const describe = (t: VideoT, s: WebhookStatus): { text: string; tone: Tone } => 
  * @description Webhook setup and health for each provider, above the videos list. Hidden from users
  * who can't manage every video.
  */
-export const WebhookStatusPanel: React.FC<{ api: PluginApi }> = ({ api }) => {
+export function WebhookStatusPanel({ api }: { api: PluginApi }): React.JSX.Element | null {
 	const t = useT()
 	const [statuses, setStatuses] = useState<null | WebhookStatus[]>(null)
 
@@ -67,14 +66,20 @@ export const WebhookStatusPanel: React.FC<{ api: PluginApi }> = ({ api }) => {
 		let cancelled = false
 		api
 			.webhookStatus()
-			.then(({ providers }) => !cancelled && setStatuses(providers.filter((p) => p.supported)))
-			.catch(() => {}) // No access, or an older server: show nothing
+			.then(({ providers }) => {
+				if (!cancelled) {
+					setStatuses(providers.filter((p) => p.supported))
+				}
+			})
+			.catch(() => {
+				// No access, or an older server: show nothing.
+			})
 		return () => {
 			cancelled = true
 		}
 	}, [api])
 
-	if (!statuses?.length) {
+	if (statuses === null || statuses.length === 0) {
 		return null
 	}
 

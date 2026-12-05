@@ -30,7 +30,7 @@ const ownVideos: Access = ({ req }) => {
 	if (user?.role === 'admin') {
 		return true
 	}
-	return isStaff(user) ? { creator: { equals: String(user!.id) } } : false
+	return user !== null && isStaff(user) ? { creator: { equals: String(user.id) } } : false
 }
 
 export default buildConfig({
@@ -50,7 +50,9 @@ export default buildConfig({
 			],
 		},
 	],
-	db: sqliteAdapter({ client: { url: process.env.DATABASE_URL || 'file:./private-videos.db' } }),
+	db: sqliteAdapter({
+		client: { url: (process.env.DATABASE_URL ?? '') || 'file:./private-videos.db' },
+	}),
 	plugins: [
 		videoPlugin({
 			access: {
@@ -67,8 +69,8 @@ export default buildConfig({
 						create: ({ req }) => isStaff(req.user),
 						delete: ownVideos,
 						// Members can read video documents (to get signed playback), staff see their own.
-						read: ({ req }) =>
-							isStaff(req.user) ? ownVideos({ req } as never) : Boolean(req.user),
+						read: async (args) =>
+							isStaff(args.req.user) ? ownVideos(args) : Boolean(args.req.user),
 						update: ownVideos,
 					},
 				}),
@@ -76,14 +78,14 @@ export default buildConfig({
 			playback: { expiresIn: 2 * 60 * 60 },
 			providers: [
 				cloudflareStream({
-					accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,
-					apiToken: process.env.CLOUDFLARE_STREAM_API_TOKEN!,
+					accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? '',
+					apiToken: process.env.CLOUDFLARE_STREAM_API_TOKEN ?? '',
 					// Optional: restrict where tokens work (max 5 rules), e.g. block a country.
 					playback: {
 						accessRules: [{ action: 'block', country: ['XX'], type: 'ip.geoip.country' }],
 					},
 					signingKey: {
-						keyId: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID!,
+						keyId: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID ?? '',
 						pem: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_PEM,
 					},
 					// Every video this provider stores is signed (one setting per provider).
@@ -93,5 +95,5 @@ export default buildConfig({
 			],
 		}),
 	],
-	secret: process.env.PAYLOAD_SECRET || '',
+	secret: process.env.PAYLOAD_SECRET ?? '',
 })

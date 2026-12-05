@@ -5,6 +5,8 @@
  * @see https://www.mux.com/docs/guides/player-mux-com
  */
 
+import { isSetNumber, nonEmpty } from '../guards.js'
+
 export interface MuxDeliveryBaseUrls {
 	/** @description Default `https://image.mux.com`. */
 	image: string
@@ -89,6 +91,12 @@ export interface MuxPlaybackUrlOptions {
 	tokens?: MuxPlaybackTokens
 }
 
+/** @description Image options, or only the token for signed playback (which carries them). */
+const imageParams = (params: object | undefined, token: string | undefined): object => {
+	const value = nonEmpty(token)
+	return value === undefined ? (params ?? {}) : { token: value }
+}
+
 /** @description Builds HLS, poster, animated, iframe and (optionally) MP4 URLs for a playback id. */
 export const buildMuxPlaybackUrls = (
 	playbackId: string,
@@ -105,10 +113,6 @@ export const buildMuxPlaybackUrls = (
 	const bases = { ...MUX_DELIVERY_BASE_URLS, ...options.bases }
 	const pid = enc(playbackId)
 	const tokens = options.tokens
-	const imageParams = (
-		params: object | undefined,
-		token: string | undefined,
-	): object => (token ? { token } : (params ?? {}))
 	const playerParams = tokens
 		? {
 				'playback-token': tokens.video,
@@ -116,13 +120,14 @@ export const buildMuxPlaybackUrls = (
 				'thumbnail-token': tokens.thumbnail,
 			}
 		: {}
-	const player = { ...playerParams, ...(options.poster ? { poster: options.poster } : {}) }
+	const poster = nonEmpty(options.poster)
+	const player = { ...playerParams, ...(poster === undefined ? {} : { poster }) }
 	return {
 		animated: withQuery(
 			`${bases.image}/${pid}/animated.${options.animatedFormat ?? 'gif'}`,
 			imageParams(options.animated, tokens?.gif),
 		),
-		...(options.mp4
+		...(options.mp4 === true
 			? {
 					downloadMp4: withQuery(`${bases.stream}/${pid}/${options.mp4File ?? 'highest.mp4'}`, {
 						token: tokens?.video,
@@ -164,11 +169,12 @@ export const muxFrameUrl = (
 	if (url.searchParams.has('token')) {
 		return thumbnailUrl
 	}
-	url.searchParams.set('time', String(Math.max(0, Math.round(seconds * 100) / 100)))
-	if (size.height) {
+	const time = Math.max(0, Math.round(seconds * 100) / 100)
+	url.searchParams.set('time', String(time))
+	if (isSetNumber(size.height)) {
 		url.searchParams.set('height', String(size.height))
 	}
-	if (size.width) {
+	if (isSetNumber(size.width)) {
 		url.searchParams.set('width', String(size.width))
 	}
 	return url.toString()

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { videoField } from '../../src/fields.js'
 import { resolveOptions } from '../../src/options.js'
-import { must, stub } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 import {
 	base,
 	collection,
@@ -31,8 +32,8 @@ describe('member upload options', () => {
 			{ adminUserSlug: 'admins' },
 		)
 		expect(o.ownership).toMatchObject({ field: 'owner', relationTo: 'admins' })
-		const ownership = must(o.ownership)
-		const moderation = must(o.moderation)
+		const ownership = defined(o.ownership)
+		const moderation = defined(o.moderation)
 		const admin = reqWithUser({ collection: 'admins', id: 1 })
 		const member = reqWithUser({ collection: 'members', id: 1 })
 		const anonymous = reqWithUser(null)
@@ -41,7 +42,7 @@ describe('member upload options', () => {
 		await expect(Promise.resolve(moderation.canModerate(admin))).resolves.toBe(true)
 		await expect(Promise.resolve(moderation.canModerate(member))).resolves.toBe(false)
 		await expect(Promise.resolve(moderation.canModerate(anonymous))).resolves.toBe(false)
-		const req = stub<Parameters<typeof moderation.defaultStatus>[0]['req']>({})
+		const req = typed<Parameters<typeof moderation.defaultStatus>[0]['req']>({})
 		await expect(
 			Promise.resolve(moderation.defaultStatus({ canModerate: true, req })),
 		).resolves.toBe('approved')
@@ -57,7 +58,7 @@ describe('member upload options', () => {
 			ownership: { field: 'uploader', relationTo: 'members' },
 		})
 		expect(o.ownership).toMatchObject({ field: 'uploader', relationTo: 'members' })
-		expect(must(o.moderation).field).toBe('review')
+		expect(defined(o.moderation).field).toBe('review')
 	})
 
 	it('normalises allowed types and validates the upload rules', () => {
@@ -72,13 +73,13 @@ describe('member upload options', () => {
 		expect(() => resolveOptions({ ...base, upload: { allowedTypes: [''] } })).toThrow(
 			/allowedTypes/u,
 		)
-		expect(() => resolveOptions({ ...base, upload: { allowedTypes: stub('video/*') } })).toThrow(
+		expect(() => resolveOptions({ ...base, upload: { allowedTypes: typed('video/*') } })).toThrow(
 			/allowedTypes/u,
 		)
-		expect(() => resolveOptions({ ...base, upload: { validate: stub('yes') } })).toThrow(
+		expect(() => resolveOptions({ ...base, upload: { validate: typed('yes') } })).toThrow(
 			/validate/u,
 		)
-		expect(() => resolveOptions({ ...base, hooks: { onReady: stub('no') } })).toThrow(
+		expect(() => resolveOptions({ ...base, hooks: { onReady: typed('no') } })).toThrow(
 			/hooks.onReady/u,
 		)
 		expect(() => resolveOptions({ ...base, ownership: { field: 'owner.id' } })).toThrow(
@@ -114,7 +115,7 @@ describe('videoField', () => {
 	}
 
 	it('adds the upload input by default', () => {
-		const field = stub<FieldShape>(
+		const field = typed<FieldShape>(
 			videoField({
 				name: 'hero',
 				admin: { description: 'Hero' },
@@ -134,13 +135,13 @@ describe('videoField', () => {
 	})
 
 	it('leaves the default picker with upload: false, and respects a custom Field', () => {
-		expect(stub<FieldShape>(videoField({ name: 'hero', upload: false })).admin).toBeUndefined()
-		const custom = stub<FieldShape>(
+		expect(typed<FieldShape>(videoField({ name: 'hero', upload: false })).admin).toBeUndefined()
+		const custom = typed<FieldShape>(
 			videoField({
 				name: 'hero',
 				admin: { components: { Field: 'my#Field' } },
 			}),
 		)
-		expect(must(must(custom.admin).components).Field).toBe('my#Field')
+		expect(defined(defined(custom.admin).components).Field).toBe('my#Field')
 	})
 })

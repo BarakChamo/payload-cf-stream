@@ -10,7 +10,7 @@ import {
 	parseMuxSignatureHeader,
 	verifyMuxWebhookSignature,
 } from '../../../src/providers/mux/webhook.js'
-import { stub } from '../_helpers.js'
+import { typed } from '../../helpers/typed.js'
 
 const SECRET = 'whsec'
 const BODY = JSON.stringify({
@@ -196,6 +196,6 @@ describe('muxEventRef', () => {
 		expect(muxEventRef(event('video.live_stream.active', { id: 'l1' }))).toBeNull()
 		expect(muxEventRef(event('video.asset.ready', {}))).toBeNull()
 		expect(muxEventRef(event('video.upload.created', {}))).toBeNull()
-		expect(muxEventRef(stub<MuxWebhookEvent>({ type: 'video.asset.ready' }))).toBeNull()
+		expect(muxEventRef(typed<MuxWebhookEvent>({ type: 'video.asset.ready' }))).toBeNull()
 	})
 })

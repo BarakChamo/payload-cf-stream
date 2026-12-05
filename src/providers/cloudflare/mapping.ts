@@ -8,6 +8,7 @@ import type {
 	WatermarkSpec,
 } from '../../core/provider.js'
 import type { VideoStatus } from '../../core/status.js'
+import { isSetNumber, leadingFloat, toProviderData } from '../guards.js'
 import type {
 	StreamAudioTrack,
 	StreamCaption,
@@ -31,20 +32,27 @@ export const CLOUDFLARE_STATUS_MAP: Record<StreamVideoState, VideoStatus> = {
 	ready: 'ready',
 }
 
+const isStreamVideoState = (state: string): state is StreamVideoState =>
+	Object.hasOwn(CLOUDFLARE_STATUS_MAP, state)
+
 /**
  * @description Maps a Cloudflare state (or any legacy stored value) to a neutral status. Unknown
  * values → `queued`.
  */
 export const cloudflareStatus = (state: null | string | undefined): VideoStatus =>
-	(state && CLOUDFLARE_STATUS_MAP[state as StreamVideoState]) || 'queued'
+	state !== null && state !== undefined && isStreamVideoState(state)
+		? CLOUDFLARE_STATUS_MAP[state]
+		: 'queued'
+
+const toNumber = (value: unknown): number => {
+	if (typeof value === 'string') {
+		return leadingFloat(value)
+	}
+	return typeof value === 'number' ? value : Number.NaN
+}
 
 const toNumberOrNull = (value: unknown, { positive = false } = {}): null | number => {
-	const n =
-		typeof value === 'string'
-			? Number.parseFloat(value)
-			: typeof value === 'number'
-				? value
-				: Number.NaN
+	const n = toNumber(value)
 	if (!Number.isFinite(n)) {
 		return null
 	}
@@ -60,7 +68,7 @@ const toNumberOrNull = (value: unknown, { positive = false } = {}): null | numbe
  */
 export const pctToSeconds = (pct: unknown, duration: null | number | undefined): null | number => {
 	const fraction = toNumberOrNull(pct)
-	if (fraction === null || !duration || duration <= 0) {
+	if (fraction === null || !isSetNumber(duration) || duration <= 0) {
 		return null
 	}
 	return Math.round(fraction * duration * 1000) / 1000
@@ -74,7 +82,7 @@ export const secondsToPct = (
 	seconds: number,
 	duration: null | number | undefined,
 ): null | number => {
-	if (!duration || duration <= 0 || !(seconds >= 0)) {
+	if (!isSetNumber(duration) || duration <= 0 || !(seconds >= 0)) {
 		return null
 	}
 	return Math.min(1, Math.max(0, seconds / duration))
@@ -96,7 +104,7 @@ export const videoToAsset = (video: StreamVideo): NeutralAsset => {
 		error: { code: error.code ?? null, message: error.text ?? null },
 		height: toNumberOrNull(video.input?.height, { positive: true }),
 		progress: state === 'ready' ? 100 : pct,
-		providerData: video as unknown as Record<string, unknown>,
+		providerData: toProviderData(video),
 		readyAt: video.readyToStreamAt ?? null,
 		readyToStream: Boolean(video.readyToStream),
 		signedPlayback: Boolean(video.requireSignedURLs),
@@ -131,11 +139,14 @@ export const downloadsToNeutral = (downloads: StreamDownloads): Downloads => {
 	return out
 }
 
+const audioTrackStatus = (status: StreamAudioTrack['status']): AudioTrack['status'] =>
+	status === 'ready' || status === 'error' ? status : 'processing'
+
 export const audioTrackToNeutral = (track: StreamAudioTrack): AudioTrack => ({
 	default: Boolean(track.default),
 	id: track.uid,
 	label: track.label,
-	status: track.status === 'ready' ? 'ready' : track.status === 'error' ? 'error' : 'processing',
+	status: audioTrackStatus(track.status),
 })
 
 export const captionToNeutral = (caption: StreamCaption): CaptionTrack => ({
@@ -163,6 +174,9 @@ export const watermarkSettings = (spec: WatermarkSpec): StreamWatermarkSettings 
 	name: spec.name.slice(0, 255),
 	opacity: fraction(spec.opacity),
 	padding: fraction(spec.margin),
-	position: WATERMARK_POSITIONS[spec.position] ?? 'upperRight',
+	// Stored specs may hold a position this version doesn't know.
+	position: Object.hasOwn(WATERMARK_POSITIONS, spec.position)
+		? WATERMARK_POSITIONS[spec.position]
+		: 'upperRight',
 	scale: fraction(spec.scale),
 })

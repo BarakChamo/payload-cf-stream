@@ -8,6 +8,8 @@
  *
  * Pure functions with no React import, so they work with any player and framework.
  */
+import { isTruthy } from '../utils/guards.js'
+import { isSet, text } from './playerOptions.js'
 import type { VideoSource } from './source.js'
 
 /** @description The part of `mux-embed`'s default export these helpers use. */
@@ -57,14 +59,14 @@ export const muxDataMetadata = (
 ): Record<string, unknown> => {
 	const envKey = options.envKey ?? source.muxDataEnvKey
 	return {
-		...(envKey ? { env_key: envKey } : {}),
+		...(text(envKey) === undefined ? {} : { env_key: envKey }),
 		player_init_time: options.playerInitTime ?? now,
 		player_name: options.playerName ?? 'payload-video-streaming',
 		video_id: String(source.id ?? source.assetId),
-		...(source.title ? { video_title: source.title } : {}),
-		...(source.duration ? { video_duration: Math.round(source.duration * 1000) } : {}),
+		...(text(source.title) === undefined ? {} : { video_title: source.title }),
+		...(isSet(source.duration) ? { video_duration: Math.round(source.duration * 1000) } : {}),
 		video_stream_type: 'on-demand',
-		...(options.viewerUserId ? { viewer_user_id: options.viewerUserId } : {}),
+		...(text(options.viewerUserId) === undefined ? {} : { viewer_user_id: options.viewerUserId }),
 		...options.data,
 	}
 }
@@ -83,13 +85,23 @@ export const monitorMuxData = (
 	mux.monitor(video, {
 		data,
 		debug: Boolean(options.debug),
-		...(options.hls ? { hlsjs: options.hls, ...(options.Hls ? { Hls: options.Hls } : {}) } : {}),
+		...(isTruthy(options.hls)
+			? { hlsjs: options.hls, ...(isTruthy(options.Hls) ? { Hls: options.Hls } : {}) }
+			: {}),
 	})
 	return () => {
 		if (mux.destroyMonitor) {
 			mux.destroyMonitor(video)
 		} else {
-			;(video as HTMLMediaElement & { mux?: { destroy?: () => void } }).mux?.destroy?.()
+			// Without destroyMonitor (older mux-embed), the element carries its monitor.
+			const monitor: unknown = 'mux' in video ? video.mux : undefined
+			const destroy: unknown =
+				typeof monitor === 'object' && monitor !== null && 'destroy' in monitor
+					? monitor.destroy
+					: undefined
+			if (typeof destroy === 'function') {
+				destroy.call(monitor)
+			}
 		}
 	}
 }

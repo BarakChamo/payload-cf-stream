@@ -47,7 +47,7 @@ const STATUS: Record<QueuedUpload['status'], VideoTranslationKey> = {
 }
 
 /** @description Several files at once: a queue with per-file progress, pause, cancel and retry. */
-export const BulkUploader: React.FC<BulkUploaderProps> = ({
+export function BulkUploader({
 	api,
 	concurrency,
 	docHref,
@@ -55,7 +55,7 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({
 	onClose,
 	provider,
 	watermark,
-}) => {
+}: BulkUploaderProps): React.JSX.Element {
 	const queue = useUploadQueue(api, { concurrency, provider, watermark })
 	const t = useT()
 	const inputRef = useRef<HTMLInputElement>(null)
@@ -63,7 +63,7 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({
 	const started = useRef(false)
 
 	useEffect(() => {
-		if (!started.current && initialFiles?.length) {
+		if (!started.current && initialFiles !== undefined && initialFiles.length > 0) {
 			started.current = true
 			queue.add(initialFiles)
 		}
@@ -98,6 +98,7 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({
 						inputRef.current?.click()
 					}
 				}}
+				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a drop zone that contains the file input, which a <button> cannot
 				role="button"
 				tabIndex={0}
 			>
@@ -152,7 +153,9 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({
 										value={pct}
 									/>
 								)}
-								{item.error && <Notice tone="danger">{item.error}</Notice>}
+								{item.error !== undefined && item.error !== '' && (
+									<Notice tone="danger">{item.error}</Notice>
+								)}
 							</div>
 							<div className="pvs-actions pvs-actions--end">
 								{item.status === 'uploading' &&
@@ -204,7 +207,11 @@ export const BulkUploader: React.FC<BulkUploaderProps> = ({
 					{running ? ` · ${t('payload-video-streaming:bulkInProgress', { count: running })}` : ''}
 				</span>
 				<div className="pvs-actions">
-					<PvsButton onClick={queue.clearFinished}>
+					<PvsButton
+						onClick={() => {
+							queue.clearFinished()
+						}}
+					>
 						{t('payload-video-streaming:bulkClearFinished')}
 					</PvsButton>
 					{onClose && (

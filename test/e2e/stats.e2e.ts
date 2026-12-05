@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
+import { fetchJson, readJson } from './http.js'
 import { E2E_PROVIDER } from './providers.js'
 
 const LIST = '/admin/collections/videos'
@@ -18,15 +19,15 @@ const readyVideo = async (page: Page, title: string): Promise<Doc> => {
 		data: { title, url: 'https://example.com/clips/stats.mp4' },
 	})
 	expect(res.status()).toBe(201)
-	const { doc } = (await res.json()) as { doc: Doc }
+	const { doc } = await readJson<{ doc: Doc }>(res)
 	await expect
 		.poll(
-			async () =>
-				(
-					(await (await page.request.post(`/api/videos/${doc.id}/sync`)).json()) as {
-						doc?: { status?: string }
-					}
-				).doc?.status,
+			async () => {
+				const synced = await fetchJson<{ doc?: { status?: string } }>(
+					page.request.post(`/api/videos/${doc.id}/sync`),
+				)
+				return synced.doc?.status
+			},
 			{
 				intervals: [500],
 				timeout: 30_000,
@@ -95,14 +96,14 @@ test.describe('Viewing stats panel', () => {
 		}
 		await expect(page.getByTestId('video-stats-daily').locator('tbody tr').first()).toBeVisible()
 		await expect(page.getByTestId('video-stats-countries')).toContainText(
-			E2E_PROVIDER === 'cloudflare' ? 'Germany' : /United States|Germany/,
+			E2E_PROVIDER === 'cloudflare' ? 'Germany' : /United States|Germany/u,
 		)
 		if (E2E_PROVIDER !== 'cloudflare') {
 			await expect(page.getByTestId('video-stats-retention').locator('tbody tr')).toHaveCount(11)
 		}
 		await panel.getByText('What these numbers mean').click()
 		await expect(page.getByTestId('video-stats-definitions')).toContainText(
-			E2E_PROVIDER === 'cloudflare' ? /delivered by Cloudflare/ : /Bunny's player|Mux Data/,
+			E2E_PROVIDER === 'cloudflare' ? /delivered by Cloudflare/u : /Bunny's player|Mux Data/u,
 		)
 
 		// The second load of the same range comes from the cache; refresh asks the provider again.
@@ -149,7 +150,7 @@ test.describe('Viewing stats panel', () => {
 			requested ||= r.url().includes(`/api/videos/${doc.id}/stats`)
 		})
 		await page.goto(`${LIST}/${doc.id}`)
-		await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: 30_000 })
+		await expect(page.getByTestId('video-status')).toHaveText(/Ready/u, { timeout: 30_000 })
 		// Bring the field into view; once the request is refused, the panel goes away.
 		await expect
 			.poll(

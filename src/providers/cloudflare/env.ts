@@ -1,18 +1,18 @@
 import { envFlag } from '../../utils/envFlag.js'
+import type { Env } from '../envHelpers.js'
+import { envNumber, envString, stripUndefined } from '../envHelpers.js'
 import type { CloudflareStreamOptions } from './options.js'
 
-type Env = Record<string, string | undefined>
+export { envNumber } from '../envHelpers.js'
 
-export const envNumber = (value: string | undefined): number | undefined => {
-	if (value === undefined || value === '') {
-		return undefined
-	}
-	const n = Number(value)
-	return Number.isFinite(n) ? n : undefined
+const signingKeyFromEnv = (env: Env): CloudflareStreamOptions['signingKey'] => {
+	const keyId = envString(env.CLOUDFLARE_STREAM_SIGNING_KEY_ID)
+	const pem = envString(env.CLOUDFLARE_STREAM_SIGNING_KEY_PEM)
+	const jwk = envString(env.CLOUDFLARE_STREAM_SIGNING_KEY_JWK)
+	return keyId !== undefined && (pem !== undefined || jwk !== undefined)
+		? stripUndefined({ jwk, keyId, pem })
+		: undefined
 }
-
-const stripUndefined = <T extends object>(o: T): T =>
-	Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
 
 /**
  * @description Cloudflare Stream options from environment variables, or `null` when
@@ -37,12 +37,10 @@ const stripUndefined = <T extends object>(o: T): T =>
 export const cloudflareOptionsFromEnv = (
 	env: Env = process.env,
 ): CloudflareStreamOptions | null => {
-	if (!env.CLOUDFLARE_ACCOUNT_ID) {
+	const accountId = envString(env.CLOUDFLARE_ACCOUNT_ID)
+	if (accountId === undefined) {
 		return null
 	}
-	const keyId = env.CLOUDFLARE_STREAM_SIGNING_KEY_ID
-	const pem = env.CLOUDFLARE_STREAM_SIGNING_KEY_PEM
-	const jwk = env.CLOUDFLARE_STREAM_SIGNING_KEY_JWK
 	const origins = env.CLOUDFLARE_STREAM_ALLOWED_ORIGINS?.split(',')
 		.map((o) => o.trim())
 		.filter(Boolean)
@@ -50,23 +48,20 @@ export const cloudflareOptionsFromEnv = (
 		allowedOrigins: origins,
 		directUploadMaxBytes: envNumber(env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES),
 		maxDurationSeconds: envNumber(env.CLOUDFLARE_STREAM_MAX_DURATION_SECONDS),
-		watermarkUID: env.CLOUDFLARE_STREAM_WATERMARK_UID || undefined,
+		watermarkUID: envString(env.CLOUDFLARE_STREAM_WATERMARK_UID),
 	})
+	const webhookSecret = envString(env.CLOUDFLARE_STREAM_WEBHOOK_SECRET)
 	return stripUndefined({
-		accountId: env.CLOUDFLARE_ACCOUNT_ID,
-		analyticsToken: env.CLOUDFLARE_STREAM_ANALYTICS_TOKEN || undefined,
-		apiBaseUrl: env.CLOUDFLARE_STREAM_API_BASE_URL || undefined,
-		apiToken: env.CLOUDFLARE_STREAM_API_TOKEN || env.CLOUDFLARE_API_TOKEN || '',
-		customerCode: env.CLOUDFLARE_STREAM_CUSTOMER_CODE || undefined,
-		deliveryBaseUrl: env.CLOUDFLARE_STREAM_DELIVERY_BASE_URL || undefined,
+		accountId,
+		analyticsToken: envString(env.CLOUDFLARE_STREAM_ANALYTICS_TOKEN),
+		apiBaseUrl: envString(env.CLOUDFLARE_STREAM_API_BASE_URL),
+		apiToken:
+			envString(env.CLOUDFLARE_STREAM_API_TOKEN) ?? envString(env.CLOUDFLARE_API_TOKEN) ?? '',
+		customerCode: envString(env.CLOUDFLARE_STREAM_CUSTOMER_CODE),
+		deliveryBaseUrl: envString(env.CLOUDFLARE_STREAM_DELIVERY_BASE_URL),
 		signedPlayback: envFlag(env.CLOUDFLARE_STREAM_SIGNED_PLAYBACK),
-		signingKey:
-			keyId && (pem || jwk)
-				? stripUndefined({ jwk: jwk || undefined, keyId, pem: pem || undefined })
-				: undefined,
+		signingKey: signingKeyFromEnv(env),
 		upload: Object.keys(upload).length > 0 ? upload : undefined,
-		webhook: env.CLOUDFLARE_STREAM_WEBHOOK_SECRET
-			? { secret: env.CLOUDFLARE_STREAM_WEBHOOK_SECRET }
-			: undefined,
+		webhook: webhookSecret === undefined ? undefined : { secret: webhookSecret },
 	})
 }

@@ -1,14 +1,15 @@
-/**
- * @description MuxVideoProvider uploads and assets against the fake: uploads, updates, downloads,
- * captions, webhooks.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { MUX_DEFAULT_CHUNK_SIZE } from '../../../src/providers/mux/options.js'
 import type { MuxVideoProvider } from '../../../src/providers/mux/provider.js'
 import { muxVideo } from '../../../src/providers/mux/provider.js'
 import { FakeMux } from '../../../src/testing/mux.js'
-import { must, stub } from '../_helpers.js'
+/**
+ * @description MuxVideoProvider uploads and assets against the fake: uploads, updates, downloads,
+ * captions, webhooks.
+ */
+import { defined } from '../../helpers/defined.js'
+import { typed } from '../../helpers/typed.js'
 import { caught, instanceOf } from './_helpers.js'
 
 describe('MuxVideoProvider against the fake', () => {
@@ -32,11 +33,11 @@ describe('MuxVideoProvider against the fake', () => {
 	/** @description Creates a direct upload and returns its id. */
 	const newUploadId = async () => {
 		const upload = await mux.createDirectUpload({ ...settings, size: 10 })
-		return must(upload.ref.uploadId, 'upload id')
+		return defined(upload.ref.uploadId, 'upload id')
 	}
 	const fakeUpload = (uploadId: null | string | undefined) =>
-		must(fake.uploads.get(must(uploadId, 'upload id')), 'fake upload')
-	const fakeAsset = (assetId: string) => must(fake.assets.get(assetId), 'fake asset')
+		defined(fake.uploads.get(defined(uploadId, 'upload id')), 'fake upload')
+	const fakeAsset = (assetId: string) => defined(fake.assets.get(assetId), 'fake asset')
 	const generateCaption = async (assetId: string, language: string) => {
 		if (!mux.captions.generate) {
 			throw new Error('expected Mux to generate captions')
@@ -106,7 +107,7 @@ describe('MuxVideoProvider against the fake', () => {
 		const { assetId, playbackId } = fake.addAsset()
 		const signed = await mux.updateAsset({ assetId }, { signedPlayback: true })
 		expect(signed).toMatchObject({ signedPlayback: true })
-		const signedPlaybackId = must(signed, 'updated asset').playbackId
+		const signedPlaybackId = defined(signed, 'updated asset').playbackId
 		expect(signedPlaybackId).not.toBe(playbackId)
 		expect(fakeAsset(assetId).playback_ids).toStrictEqual([
 			{ id: signedPlaybackId, policy: 'signed' },
@@ -117,7 +118,7 @@ describe('MuxVideoProvider against the fake', () => {
 
 		const back = await mux.updateAsset({ assetId }, { signedPlayback: false })
 		expect(back).toMatchObject({ signedPlayback: false })
-		expect(must(fakeAsset(assetId).playback_ids).map((p) => p.policy)).toStrictEqual(['public'])
+		expect(defined(fakeAsset(assetId).playback_ids).map((p) => p.policy)).toStrictEqual(['public'])
 		// Nothing to change: no request beyond the read.
 		await expect(mux.updateAsset({ assetId }, { signedPlayback: false })).resolves.toBeNull()
 	})
@@ -201,11 +202,13 @@ describe('MuxVideoProvider against the fake', () => {
 			assetId,
 			downloads: { mp4: 'ready' },
 			playbackId,
-			providerData: stub<Record<string, unknown>>(fake.assets.get(assetId)),
+			providerData: typed<Record<string, unknown>>(fake.assets.get(assetId)),
 			signedPlayback: false,
 		}
 		const { urls } = await mux.playback(stored, { allowNetwork: false, expiresIn: 60, sign: true })
-		expect(must(urls, 'urls').downloadMp4).toBe(`${fake.url}/stream/${playbackId}/capped-1080p.mp4`)
+		expect(defined(urls, 'urls').downloadMp4).toBe(
+			`${fake.url}/stream/${playbackId}/capped-1080p.mp4`,
+		)
 
 		// Once switched to `none`, downloads are managed as static renditions again.
 		fake.setMp4Support(assetId, 'none')
@@ -225,9 +228,9 @@ describe('MuxVideoProvider against the fake', () => {
 		const hooked = muxVideo({ ...fake.providerOptions, ...fake.webhookOptions('s3cret') })
 		const { assetId } = fake.addAsset()
 		const { body, headers } = fake.buildWebhook(assetId, 's3cret')
-		const webhook = must(hooked.webhook, 'webhook')
+		const webhook = defined(hooked.webhook, 'webhook')
 		const result = await webhook.handle({ headers: new Headers(headers), rawBody: body })
-		const sent = stub<{ id: string }>(JSON.parse(body))
+		const sent = typed<{ id: string }>(JSON.parse(body))
 		expect(result).toStrictEqual({
 			events: [{ eventId: sent.id, ref: { assetId } }],
 			ok: true,
@@ -245,7 +248,7 @@ describe('MuxVideoProvider against the fake', () => {
 				rawBody: ignored.body,
 			}),
 		).resolves.toStrictEqual({ events: [], ok: true })
-		const bad = fake.signedEvent(stub({ nope: true }), 's3cret')
+		const bad = fake.signedEvent(typed({ nope: true }), 's3cret')
 		await expect(
 			webhook.handle({ headers: new Headers(bad.headers), rawBody: bad.body }),
 		).resolves.toMatchObject({ ok: false, status: 400 })

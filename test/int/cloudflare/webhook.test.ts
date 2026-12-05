@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 /** @description Cloudflare webhook specifics and what edits look like at the Stream API. */
 import { getVideo } from '../../../src/index.js'
 import { createWebhookSignatureHeader } from '../../../src/providers/cloudflare/webhook.js'
-import { createVideoDoc, getDoc, setupCloudflarePayload, SLUG } from '../../helpers/payload.js'
+import { defined } from '../../helpers/defined.js'
+import { createVideoDoc, setupCloudflarePayload, SLUG } from '../../helpers/payload.js'
+import { cleanup, json, readDoc } from '../_helpers.js'
 
 const SECRET = 'whsec-test'
 let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
@@ -13,7 +15,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 const postWebhook = async (body: string, signature?: string) =>
@@ -21,9 +23,23 @@ const postWebhook = async (body: string, signature?: string) =>
 		body,
 		headers: {
 			'content-type': 'application/json',
-			...(signature ? { 'webhook-signature': signature } : {}),
+			...(signature === undefined ? {} : { 'webhook-signature': signature }),
 		},
 	})
+
+/** @description Posts a webhook and parses its acknowledgement. */
+const postWebhookJson = async (body: string, signature?: string) =>
+	json<{ matched: boolean; ok: boolean }>(await postWebhook(body, signature))
+
+/** @description Posts a webhook and returns the response status. */
+const postWebhookStatus = async (body: string, signature?: string) => {
+	const res = await postWebhook(body, signature)
+	return res.status
+}
+
+/** @description The fake's record of a Cloudflare video. */
+const cfVideo = (assetId: string) =>
+	defined(ctx.fake.videos.get(assetId), `Cloudflare video ${assetId}`)
 
 describe('Cloudflare webhooks', () => {
 	it('maps error payloads using either documented field spelling', async () => {
@@ -37,8 +53,10 @@ describe('Cloudflare webhooks', () => {
 			},
 			uid: assetId,
 		})
-		expect((await postWebhook(body, createWebhookSignatureHeader(SECRET, body))).status).toBe(200)
-		await expect(getDoc(ctx, doc.id)).resolves.toMatchObject({
+		await expect(postWebhookStatus(body, createWebhookSignatureHeader(SECRET, body))).resolves.toBe(
+			200,
+		)
+		await expect(readDoc(ctx, doc.id)).resolves.toMatchObject({
 			error: { code: 'ERR_DURATION_EXCEED_CONSTRAINT', message: 'Too long' },
 			status: 'error',
 		})
@@ -48,11 +66,11 @@ describe('Cloudflare webhooks', () => {
 		const { assetId, doc } = await createVideoDoc(ctx, { status: 'waiting' })
 		ctx.fake.setState(assetId, 'ready')
 		const { body, signature } = ctx.fake.buildWebhook(assetId, SECRET)
-		await expect((await postWebhook(body, signature)).json()).resolves.toEqual({
+		await expect(postWebhookJson(body, signature)).resolves.toStrictEqual({
 			matched: true,
 			ok: true,
 		})
-		await expect(getDoc(ctx, doc.id)).resolves.toMatchObject({
+		await expect(readDoc(ctx, doc.id)).resolves.toMatchObject({
 			duration: 5,
 			height: 720,
 			readyToStream: true,
@@ -65,14 +83,14 @@ describe('Cloudflare webhooks', () => {
 		const { assetId } = await createVideoDoc(ctx)
 		const { body } = ctx.fake.buildWebhook(assetId, SECRET)
 		const stale = createWebhookSignatureHeader(SECRET, body, Math.floor(Date.now() / 1000) - 3600)
-		expect((await postWebhook(body, stale)).status).toBe(401)
+		await expect(postWebhookStatus(body, stale)).resolves.toBe(401)
 	})
 
 	it('acknowledges unknown uids and rejects signed bodies that are not video payloads', async () => {
 		const unknown = JSON.stringify({ status: { state: 'ready' }, uid: 'not-tracked' })
 		await expect(
-			(await postWebhook(unknown, createWebhookSignatureHeader(SECRET, unknown))).json(),
-		).resolves.toEqual({ matched: false, ok: true })
+			postWebhookJson(unknown, createWebhookSignatureHeader(SECRET, unknown)),
+		).resolves.toStrictEqual({ matched: false, ok: true })
 		for (const body of ['not json', JSON.stringify({ nope: true })]) {
 			const res = await postWebhook(body, createWebhookSignatureHeader(SECRET, body))
 			expect(res.status).toBe(400)
@@ -94,18 +112,19 @@ describe('Cloudflare: pushing edits', () => {
 			},
 		})
 		expect(res.status).toBe(200)
-		const cf = ctx.fake.videos.get(assetId)!
+		const cf = cfVideo(assetId)
 		expect(cf.requireSignedURLs).toBe(false)
-		expect((await getDoc(ctx, doc.id)).signedPlayback).toBe(false)
-		expect(cf.allowedOrigins).toEqual(['example.com', '*.example.com'])
+		const saved = await readDoc(ctx, doc.id)
+		expect(saved.signedPlayback).toBe(false)
+		expect(cf.allowedOrigins).toStrictEqual(['example.com', '*.example.com'])
 		expect(cf.thumbnailTimestampPct).toBe(0.25)
-		expect(cf.meta).toEqual({ campaign: 'launch', name: 'Renamed' })
+		expect(cf.meta).toStrictEqual({ campaign: 'launch', name: 'Renamed' })
 	})
 
 	it('reads the duration from Cloudflare when the document has none', async () => {
 		const { assetId, doc } = await createVideoDoc(ctx)
 		await ctx.api('PATCH', `/${SLUG}/${doc.id}`, { as: 'editor', body: { thumbnailTime: 2.5 } })
-		expect(ctx.fake.videos.get(assetId)!.thumbnailTimestampPct).toBe(0.5)
+		expect(cfVideo(assetId).thumbnailTimestampPct).toBe(0.5)
 	})
 
 	it('applies a poster time chosen before the duration was known once the video is ready', async () => {
@@ -116,28 +135,33 @@ describe('Cloudflare: pushing edits', () => {
 		})
 		ctx.fake.setState(assetId, 'inprogress')
 		await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })
-		expect((await getDoc(ctx, doc.id)).thumbnailTime).toBe(1)
+		const processing = await readDoc(ctx, doc.id)
+		expect(processing.thumbnailTime).toBe(1)
 		ctx.fake.setState(assetId, 'ready')
 		await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })
-		expect(ctx.fake.videos.get(assetId)!.thumbnailTimestampPct).toBe(0.2)
-		expect((await getDoc(ctx, doc.id)).thumbnailTime).toBe(1)
+		expect(cfVideo(assetId).thumbnailTimestampPct).toBe(0.2)
+		const ready = await readDoc(ctx, doc.id)
+		expect(ready.thumbnailTime).toBe(1)
 	})
 
 	it('does not push back updates that came from Cloudflare', async () => {
 		const { assetId, doc } = await createVideoDoc(ctx)
-		ctx.fake.videos.get(assetId)!.allowedOrigins = ['cdn.example.com']
+		cfVideo(assetId).allowedOrigins = ['cdn.example.com']
 		const before = ctx.fake.requests.length
 		await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
-		expect(ctx.fake.requests.slice(before).filter((r) => r.method !== 'GET')).toEqual([])
-		expect((await getDoc(ctx, doc.id)).allowedOrigins).toEqual(['cdn.example.com'])
+		expect(ctx.fake.requests.slice(before).filter((r) => r.method !== 'GET')).toStrictEqual([])
+		const synced = await readDoc(ctx, doc.id)
+		expect(synced.allowedOrigins).toStrictEqual(['cdn.example.com'])
 	})
 
 	it("brings a video's signing back in line with the provider setting when it syncs", async () => {
 		const { assetId, doc } = await createVideoDoc(ctx)
-		ctx.fake.videos.get(assetId)!.requireSignedURLs = true // Changed outside the plugin
+		// Changed outside the plugin.
+		cfVideo(assetId).requireSignedURLs = true
 		await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
-		expect(ctx.fake.videos.get(assetId)!.requireSignedURLs).toBe(false)
-		expect((await getDoc(ctx, doc.id)).signedPlayback).toBe(false)
+		expect(cfVideo(assetId).requireSignedURLs).toBe(false)
+		const synced = await readDoc(ctx, doc.id)
+		expect(synced.signedPlayback).toBe(false)
 	})
 
 	it('applySigning() updates every video once the provider setting changes', async () => {
@@ -149,9 +173,10 @@ describe('Cloudflare: pushing edits', () => {
 			const result = await getVideo(ctx.payload).applySigning()
 			expect(result.failed).toBe(0)
 			expect(result.updated).toBeGreaterThanOrEqual(2)
-			expect(ctx.fake.videos.get(a)!.requireSignedURLs).toBe(true)
-			expect(ctx.fake.videos.get(b)!.requireSignedURLs).toBe(true)
-			expect((await getVideo(ctx.payload).applySigning()).updated).toBe(0)
+			expect(cfVideo(a).requireSignedURLs).toBe(true)
+			expect(cfVideo(b).requireSignedURLs).toBe(true)
+			const again = await getVideo(ctx.payload).applySigning()
+			expect(again.updated).toBe(0)
 		} finally {
 			options.signedPlayback = undefined
 			await getVideo(ctx.payload).applySigning()
@@ -166,6 +191,7 @@ describe('Cloudflare: pushing edits', () => {
 			body: { title: 'Never saved' },
 		})
 		expect(res.status).toBeGreaterThanOrEqual(400)
-		expect((await getDoc(ctx, doc.id)).title).not.toBe('Never saved')
+		const unchanged = await readDoc(ctx, doc.id)
+		expect(unchanged.title).not.toBe('Never saved')
 	})
 })

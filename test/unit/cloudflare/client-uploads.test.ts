@@ -5,7 +5,7 @@ import {
 	UPLOAD_MAX_DURATION_SECONDS,
 } from '../../../src/providers/cloudflare/client.js'
 import { decodeTusMetadata } from '../../../src/providers/cloudflare/tus.js'
-import { must } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
 import type { Call } from './clientHarness.js'
 import {
 	BASE,
@@ -171,7 +171,7 @@ describe('StreamClient', () => {
 		const video = await client.uploadFile(blob, { chunkSize: chunk, filename: 'big.mp4' })
 		expect(video.uid).toBe('big')
 		expect(patchSizes).toStrictEqual([chunk, chunk, size - 2 * chunk])
-		expect(must(calls.at(-1)).url).toBe(`${BASE}/big`)
+		expect(defined(calls.at(-1)).url).toBe(`${BASE}/big`)
 		// Only a name: no update call.
 		expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
 	})

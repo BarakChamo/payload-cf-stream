@@ -10,20 +10,14 @@ import { VideoBlock } from 'payload-video-streaming/react'
 
 import { HlsJsPlayer } from '../../players/HlsJsPlayer.js'
 import { HeroBlock } from './HeroBlock.js'
-import type { HeroBlockData } from './HeroBlock.js'
-
-type LayoutBlock = ({ blockType: string; id?: string } & Record<string, unknown>) | HeroBlockData
 
 export default async function CustomBlockPage({ params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params
 	const payload = await getPayload({ config })
 	// Depth 1 populates the videos inside the blocks; overrideAccess: false applies the visitor's access.
-	const page = (await payload
-		.findByID({ id, collection: 'pages' as never, depth: 1, overrideAccess: false })
-		.catch(() => null)) as null | {
-		layout?: LayoutBlock[]
-		title: string
-	}
+	const page = await payload
+		.findByID({ id, collection: 'pages', depth: 1, overrideAccess: false })
+		.catch(() => null)
 	if (!page) {
 		return notFound()
 	}
@@ -34,14 +28,15 @@ export default async function CustomBlockPage({ params }: { params: Promise<{ id
 			{page.layout?.map((block, i) => {
 				switch (block.blockType) {
 					case 'hero': {
-						return <HeroBlock block={block as HeroBlockData} key={block.id ?? i} />
+						return <HeroBlock block={block} key={block.id ?? i} />
 					}
 					case 'video': {
 						return <VideoBlock block={block} key={block.id ?? i} player={HlsJsPlayer} />
 					}
 					default: {
+						// …your other blocks
 						return null
-					} // …your other blocks
+					}
 				}
 			})}
 		</main>

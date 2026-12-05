@@ -17,10 +17,8 @@ import { buildConfig } from 'payload'
 import { videoField, videoPlugin } from 'payload-video-streaming'
 import { muxVideo } from 'payload-video-streaming/mux'
 
-const signingKey =
-	process.env.MUX_SIGNING_KEY_ID && process.env.MUX_SIGNING_KEY_PRIVATE
-		? { keyId: process.env.MUX_SIGNING_KEY_ID, privateKey: process.env.MUX_SIGNING_KEY_PRIVATE }
-		: undefined
+const { MUX_SIGNING_KEY_ID: keyId = '', MUX_SIGNING_KEY_PRIVATE: privateKey = '' } = process.env
+const signingKey = keyId !== '' && privateKey !== '' ? { keyId, privateKey } : undefined
 
 export default buildConfig({
 	admin: { user: 'users' },
@@ -36,15 +34,15 @@ export default buildConfig({
 			],
 		},
 	],
-	db: sqliteAdapter({ client: { url: process.env.DATABASE_URL || 'file:./mux.db' } }),
+	db: sqliteAdapter({ client: { url: (process.env.DATABASE_URL ?? '') || 'file:./mux.db' } }),
 	plugins: [
 		videoPlugin({
 			collection: { adminGroup: 'Media' },
 			providers: [
 				muxVideo({
 					signingKey,
-					tokenId: process.env.MUX_TOKEN_ID!,
-					tokenSecret: process.env.MUX_TOKEN_SECRET!,
+					tokenId: process.env.MUX_TOKEN_ID ?? '',
+					tokenSecret: process.env.MUX_TOKEN_SECRET ?? '',
 					upload: { videoQuality: 'basic' },
 					webhook: { secret: process.env.MUX_WEBHOOK_SECRET },
 				}),
@@ -53,6 +51,6 @@ export default buildConfig({
 			syncPendingTask: { cron: '* * * * *' },
 		}),
 	],
-	secret: process.env.PAYLOAD_SECRET || '',
-	serverURL: process.env.SERVER_URL || 'http://localhost:3000',
+	secret: process.env.PAYLOAD_SECRET ?? '',
+	serverURL: (process.env.SERVER_URL ?? '') || 'http://localhost:3000',
 })

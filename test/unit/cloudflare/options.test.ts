@@ -14,7 +14,7 @@ import {
 	CLOUDFLARE_CAPABILITIES,
 	cloudflareStream,
 } from '../../../src/providers/cloudflare/provider.js'
-import { must } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
 
 const base = { accountId: 'acc', apiToken: 'tok' }
 
@@ -121,7 +121,7 @@ describe('cloudflareOptionsFromEnv', () => {
 			},
 			webhook: { secret: 'sec' },
 		})
-		expect(() => resolveCloudflareOptions(must(o))).not.toThrow()
+		expect(() => resolveCloudflareOptions(defined(o))).not.toThrow()
 	})
 
 	it('falls back to CLOUDFLARE_API_TOKEN and returns null without an account id', () => {

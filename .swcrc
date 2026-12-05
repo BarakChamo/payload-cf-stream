@@ -16,9 +16,17 @@
 				"development": false,
 				"useBuiltins": true
 			}
+		},
+		"minify": {
+			"compress": false,
+			"mangle": false,
+			"format": {
+				"comments": "some"
+			}
 		}
 	},
 	"module": {
 		"type": "es6"
-	}
+	},
+	"minify": true
 }

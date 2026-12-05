@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { getVideo } from '../../src/index.js'
+import type { VideoDoc } from '../../src/types.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
-import { CAPABILITIES, getDoc, setupTestPayload, waitFor } from '../helpers/payload.js'
+import { CAPABILITIES, setupTestPayload, waitFor } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
+import { cleanup, orNull, readDoc } from './_helpers.js'
 
 let ctx: TestContext
 
@@ -12,10 +14,13 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 const localReq = async () => createLocalRequest(ctx.payload)
+
+/** @description The document once it is ready to stream, else null (for `waitFor`). */
+const readyOrNull = (doc: VideoDoc): null | VideoDoc => (doc.readyToStream === true ? doc : null)
 
 describe('server API (getVideo)', () => {
 	it.skipIf(!CAPABILITIES.serverUpload)(
@@ -35,22 +40,23 @@ describe('server API (getVideo)', () => {
 				signedPlayback: CAPABILITIES.signedPlayback === 'video',
 				title: 'Server upload',
 			})
-			expect((await ctx.provider.getAsset({ assetId: doc.assetId }))!.title).toBe('Server upload')
-			const synced = await waitFor(async () => {
-				const d = await api.sync(doc.id, await localReq())
-				return d.readyToStream ? d : null
-			})
-			expect(synced!.status).toBe('ready')
+			const asset = await ctx.provider.getAsset({ assetId: doc.assetId })
+			expect(asset).toMatchObject({ title: 'Server upload' })
+			const synced = await waitFor(async () =>
+				readyOrNull(await api.sync(doc.id, await localReq())),
+			)
+			expect(synced).toMatchObject({ status: 'ready' })
 		},
 	)
 
 	it.skipIf(!CAPABILITIES.importFromUrl)('imports from URL and builds playback', async () => {
 		const api = getVideo(ctx.payload)
-		const doc = await api.importFromUrl({ url: 'https://example.com/a.mp4' }) // Req is optional
+		// Req is optional
+		const doc = await api.importFromUrl({ url: 'https://example.com/a.mp4' })
 		expect(doc.title).toBe('a')
 		const playback = await api.getPlayback(doc)
 		expect(playback).toMatchObject({ assetId: doc.assetId, provider: ctx.providerId })
-		expect(playback.urls?.hls).toBeTruthy()
+		expect(playback.urls?.hls).toMatch(/./u)
 	})
 
 	it('creates upload URLs for custom (non-admin) frontends', async () => {
@@ -58,14 +64,14 @@ describe('server API (getVideo)', () => {
 		const result = await api.createUpload({ filename: 'x.webm', req: await localReq(), size: 42 })
 		expect(result.provider).toBe(ctx.providerId)
 		expect(CAPABILITIES.uploadProtocols).toContain(result.upload.protocol)
-		const doc = await getDoc(ctx, result.id)
-		expect(doc.assetId ?? null).toBe(result.assetId ?? null)
+		const doc = await readDoc(ctx, result.id)
+		expect(orNull(doc.assetId)).toBe(orNull(result.assetId))
 	})
 
 	it('exposes the configured providers', () => {
 		const api = getVideo(ctx.payload)
 		expect(api.provider().id).toBe(ctx.providerId)
-		expect(api.providers.all.map((p) => p.id)).toEqual([ctx.providerId])
-		expect(() => api.provider('nope')).toThrow(/not configured/)
+		expect(api.providers.all.map((p) => p.id)).toStrictEqual([ctx.providerId])
+		expect(() => api.provider('nope')).toThrow(/not configured/u)
 	})
 })

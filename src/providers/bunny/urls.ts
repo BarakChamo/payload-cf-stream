@@ -25,13 +25,13 @@ export interface BunnyIframeOptions {
 }
 
 const assertGuid = (guid: string): string => {
-	if (!guid || /[/?#\s]/.test(guid)) {
+	if (!guid || /[/?#\s]/u.test(guid)) {
 		throw new Error(`Invalid Bunny Stream video id: "${guid}"`)
 	}
 	return encodeURIComponent(guid)
 }
 
-const base = (cdnBaseUrl: string) => cdnBaseUrl.replace(/\/+$/, '')
+const base = (cdnBaseUrl: string) => cdnBaseUrl.replace(/\/+$/u, '')
 
 /** @description `{cdn}/{guid}/{file}` */
 export const cdnFileUrl = (cdnBaseUrl: string, guid: string, file: string): string =>
@@ -57,7 +57,7 @@ export const captionsUrl = (cdnBaseUrl: string, guid: string, language: string):
 
 /** @description Player query parameters. `autoplay` is always explicit. */
 export const iframeParams = (options: BunnyIframeOptions = {}): Record<string, string> => {
-	const params: Record<string, string> = { autoplay: options.autoplay ? 'true' : 'false' }
+	const params: Record<string, string> = { autoplay: options.autoplay === true ? 'true' : 'false' }
 	const set = (key: string, value: boolean | number | string | undefined) => {
 		if (value !== undefined && value !== '') {
 			params[key] = String(value)

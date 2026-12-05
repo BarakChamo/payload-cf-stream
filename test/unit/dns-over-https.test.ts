@@ -5,8 +5,9 @@ import type { AddressInfo } from 'node:net'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { defined } from '../helpers/defined.js'
 import { installDnsOverHttps } from '../helpers/dns-over-https.js'
-import { must, stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 
 /**
  * @description Calls dns.lookup the way node:net does (callback style), so the replacement is
@@ -39,7 +40,7 @@ describe('installDnsOverHttps', () => {
 
 	beforeAll(async () => {
 		server = createServer((req, res) => {
-			const name = must(new URL(must(req.url), 'http://x').searchParams.get('name'), 'name')
+			const name = defined(new URL(defined(req.url), 'http://x').searchParams.get('name'), 'name')
 			asked.push(name)
 			res.setHeader('content-type', 'application/dns-json')
 			res.end(
@@ -59,7 +60,7 @@ describe('installDnsOverHttps', () => {
 		await new Promise<void>((resolve) => {
 			server.listen(0, '127.0.0.1', resolve)
 		})
-		endpoint = `http://127.0.0.1:${stub<AddressInfo>(server.address()).port}/resolve`
+		endpoint = `http://127.0.0.1:${typed<AddressInfo>(server.address()).port}/resolve`
 	})
 
 	afterAll(
@@ -98,7 +99,7 @@ describe('installDnsOverHttps', () => {
 		// A stand-in system resolver: some networks (e.g. proxies with fake-IP DNS) answer every name.
 		const real = dns.lookup
 		const systemAsked: string[] = []
-		dns.lookup = stub<typeof dns.lookup>(
+		dns.lookup = typed<typeof dns.lookup>(
 			(hostname: string, _options: unknown, cb: (err: Error | null) => void) => {
 				systemAsked.push(hostname)
 				cb(Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: 'ENOTFOUND' }))

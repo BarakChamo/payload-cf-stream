@@ -10,7 +10,8 @@ import {
 	parseSigningKey,
 	signStreamToken,
 } from '../../../src/providers/cloudflare/signing.js'
-import { must, stub } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
+import { typed } from '../../helpers/typed.js'
 
 const generateKeyPairAsync = promisify(generateKeyPair)
 
@@ -31,7 +32,7 @@ const verifyJwt = (token: string) => {
 		'RSA-SHA256',
 		Buffer.from(`${h}.${p}`),
 		publicKey,
-		Buffer.from(must(s), 'base64url'),
+		Buffer.from(defined(s), 'base64url'),
 	)
 }
 
@@ -131,7 +132,7 @@ describe('signStreamToken', () => {
 			type: 'pkcs8',
 		})
 		expect(() => parseSigningKey({ keyId: 'ec', pem: ec.toString() })).toThrow(/RSA/u)
-		expect(() => parseSigningKey(stub({ keyId: 'none' }))).toThrow(/pem.*jwk/u)
+		expect(() => parseSigningKey(typed({ keyId: 'none' }))).toThrow(/pem.*jwk/u)
 	})
 })
 

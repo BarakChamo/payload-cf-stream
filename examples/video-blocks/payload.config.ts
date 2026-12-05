@@ -41,7 +41,7 @@ export default buildConfig({
 					editor: lexicalEditor({
 						features: ({ defaultFeatures }) => [
 							...defaultFeatures,
-							BlocksFeature({ blocks: ['video'] as never }),
+							BlocksFeature({ blocks: ['video'] }),
 						],
 					}),
 				},
@@ -61,7 +61,9 @@ export default buildConfig({
 			],
 		},
 	],
-	db: sqliteAdapter({ client: { url: process.env.DATABASE_URL || 'file:./video-blocks.db' } }),
+	db: sqliteAdapter({
+		client: { url: (process.env.DATABASE_URL ?? '') || 'file:./video-blocks.db' },
+	}),
 	plugins: [
 		videoPlugin(
 			videoOptionsFromEnv({
@@ -70,5 +72,5 @@ export default buildConfig({
 			}),
 		),
 	],
-	secret: process.env.PAYLOAD_SECRET || '',
+	secret: process.env.PAYLOAD_SECRET ?? '',
 })

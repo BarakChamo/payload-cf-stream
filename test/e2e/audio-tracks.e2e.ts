@@ -1,10 +1,10 @@
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
+import { readJson } from './http.js'
 import { E2E_PROVIDER } from './providers.js'
 
 const DUB = path.resolve(import.meta.dirname, '../fixtures/sample-dub.m4a')
@@ -26,9 +26,9 @@ const openReadyVideo = async (page: Page, title: string): Promise<Doc> => {
 		data: { title, url: 'https://example.com/clips/audio.mp4' },
 	})
 	expect(res.status()).toBe(201)
-	const { doc } = (await res.json()) as { doc: Doc }
+	const { doc } = await readJson<{ doc: Doc }>(res)
 	await page.goto(`${LIST}/${doc.id}`)
-	await expect(page.getByTestId('video-status')).toHaveText(/Ready/, { timeout: 30_000 })
+	await expect(page.getByTestId('video-status')).toHaveText(/Ready/u, { timeout: 30_000 })
 	return doc
 }
 
@@ -82,14 +82,14 @@ test.describe('Audio tracks panel', () => {
 		await panel.getByTestId('video-audio-add').click()
 		await expect(row('Español')).toBeVisible()
 		// Processing, then ready once the (fake) provider has "downloaded" it: the panel polls.
-		await expect(row('Español')).toContainText(/ready/i, { timeout: 30_000 })
+		await expect(row('Español')).toContainText(/ready/iu, { timeout: 30_000 })
 		await expect(panel.getByTestId('video-audio-label')).toHaveValue('')
 
 		// From a file uploaded to the media collection (`audioTracks.sourceCollection`).
 		await panel.getByTestId('video-audio-label').fill('Français')
 		await panel.getByTestId('video-audio-language').fill('fr')
 		await panel.getByTestId('video-audio-file').setInputFiles(DUB)
-		await expect(row('Français')).toContainText(/ready/i, { timeout: 30_000 })
+		await expect(row('Français')).toContainText(/ready/iu, { timeout: 30_000 })
 
 		// Rename.
 		// Rename: the name field takes the track's name, and Save replaces the add buttons.

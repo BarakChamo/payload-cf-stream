@@ -6,6 +6,7 @@
  */
 import { createHmac } from 'node:crypto'
 
+import { isRecord } from '../guards.js'
 import { hexEquals } from './signing.js'
 import type { BunnyWebhookPayload } from './types.js'
 
@@ -38,13 +39,16 @@ export type BunnyWebhookVerification =
 
 type HeaderSource = Headers | Record<string, string | undefined>
 
+/** @description Anything with a `get` method is read as `Headers` (e.g. another realm's). */
+const isHeaders = (headers: HeaderSource): headers is Headers =>
+	typeof Reflect.get(headers, 'get') === 'function'
+
 const header = (headers: HeaderSource, name: string): null | string => {
-	if (typeof (headers as Headers).get === 'function') {
-		return (headers as Headers).get(name)
+	if (isHeaders(headers)) {
+		return headers.get(name)
 	}
-	const record = headers as Record<string, string | undefined>
-	const key = Object.keys(record).find((k) => k.toLowerCase() === name)
-	return key ? (record[key] ?? null) : null
+	const key = Object.keys(headers).find((k) => k.toLowerCase() === name)
+	return key === undefined || key === '' ? null : (headers[key] ?? null)
 }
 
 /**
@@ -64,13 +68,13 @@ export const verifyBunnyWebhook = ({
 	secret: string
 }): BunnyWebhookVerification => {
 	const signature = header(headers, BUNNY_SIGNATURE_HEADER)
-	if (!signature) {
+	if (signature === null || signature === '') {
 		return { ok: false, reason: 'missing_header' }
 	}
 	// Bunny's docs: always check both before computing the signature.
 	const version = header(headers, BUNNY_SIGNATURE_VERSION_HEADER)
 	const algorithm = header(headers, BUNNY_SIGNATURE_ALGORITHM_HEADER)
-	if (!version || !algorithm) {
+	if (version === null || version === '' || algorithm === null || algorithm === '') {
 		return { ok: false, reason: 'missing_header' }
 	}
 	if (version.toLowerCase() !== 'v1') {
@@ -89,10 +93,10 @@ export const verifyBunnyWebhook = ({
  * null.
  */
 export const parseBunnyDate = (value: null | string | undefined): null | number => {
-	if (!value) {
+	if (value === null || value === undefined || value === '') {
 		return null
 	}
-	const withZone = /(?:Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : `${value}Z`
+	const withZone = /(?:Z|[+-]\d\d:?\d\d)$/iu.test(value) ? value : `${value}Z`
 	const ms = Date.parse(withZone)
 	return Number.isFinite(ms) ? ms : null
 }
@@ -104,9 +108,5 @@ export const bunnyDateToIso = (value: null | string | undefined): null | string 
 }
 
 /** @description Checks the shape of a parsed webhook body. */
-export const isBunnyWebhookPayload = (value: unknown): value is BunnyWebhookPayload => {
-	const v = value as null | Partial<BunnyWebhookPayload>
-	return Boolean(
-		v && typeof v === 'object' && typeof v.VideoGuid === 'string' && typeof v.Status === 'number',
-	)
-}
+export const isBunnyWebhookPayload = (value: unknown): value is BunnyWebhookPayload =>
+	isRecord(value) && typeof value.VideoGuid === 'string' && typeof value.Status === 'number'

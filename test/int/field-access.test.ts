@@ -6,11 +6,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { CAPABILITIES, createVideoDoc, setupTestPayload, SLUG } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
+import { cleanup, json } from './_helpers.js'
+import type { DocResponse } from './_helpers.js'
+
+const roleOf = (user: unknown): unknown =>
+	typeof user === 'object' && user !== null && 'role' in user ? user.role : undefined
 
 const role =
 	(...roles: string[]) =>
 	({ req }: { req: { user?: unknown } }) =>
-		roles.includes(String((req.user as null | { role?: string })?.role))
+		roles.includes(String(roleOf(req.user)))
 
 let ctx: TestContext
 
@@ -42,7 +47,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 describe('endpoint responses and field access', () => {
@@ -54,7 +59,7 @@ describe('endpoint responses and field access', () => {
 				body: { url: 'https://example.com/a.mp4' },
 			})
 			expect(res.status).toBe(201)
-			const { doc } = (await res.json()) as { doc: Record<string, unknown> }
+			const { doc } = await json<DocResponse>(res)
 			expect(doc.id).toBeDefined()
 			expect(doc).not.toHaveProperty('internalNote')
 		},
@@ -62,14 +67,14 @@ describe('endpoint responses and field access', () => {
 
 	it('sync leaves out fields the caller cannot read, and admins still see them', async () => {
 		const { doc } = await createVideoDoc(ctx)
-		const asEditor = (await (
-			await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' })
-		).json()) as { doc: Record<string, unknown> }
+		const asEditor = await json<DocResponse>(
+			await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'editor' }),
+		)
 		expect(asEditor.doc.id).toBe(doc.id)
 		expect(asEditor.doc).not.toHaveProperty('internalNote')
-		const asAdmin = (await (
-			await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' })
-		).json()) as { doc: Record<string, unknown> }
+		const asAdmin = await json<DocResponse>(
+			await ctx.api('POST', `/${SLUG}/${doc.id}/sync`, { as: 'admin' }),
+		)
 		expect(asAdmin.doc.internalNote).toBe('admins only')
 	})
 })

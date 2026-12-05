@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { fillSeries, resolveStatsQuery, statsBuckets } from '../../src/core/stats.js'
-import { stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 
 const CAP = {
 	granularities: ['day', 'hour'] as const,
@@ -48,7 +48,7 @@ describe('resolveStatsQuery', () => {
 		expect(() =>
 			resolveStatsQuery({ granularity: 'hour' }, { ...CAP, granularities: ['day'] }, NOW),
 		).toThrow(/by day/u)
-		expect(() => resolveStatsQuery({ range: stub('1y') }, CAP, NOW)).toThrow(/Unknown range/u)
+		expect(() => resolveStatsQuery({ range: typed('1y') }, CAP, NOW)).toThrow(/Unknown range/u)
 		expect(() => resolveStatsQuery({ from: '2026-12-04', to: '2026-12-01' }, CAP, NOW)).toThrow(
 			/before/u,
 		)

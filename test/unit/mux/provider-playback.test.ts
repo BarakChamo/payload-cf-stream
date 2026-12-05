@@ -1,19 +1,20 @@
-/**
- * @description MuxVideoProvider playback against the fake: public and signed URLs, posters, Mux
- * Data.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { MuxVideoProvider } from '../../../src/providers/mux/provider.js'
 import { muxVideo } from '../../../src/providers/mux/provider.js'
 import { decodeMuxToken } from '../../../src/providers/mux/signing.js'
 import { FakeMux } from '../../../src/testing/mux.js'
-import { must, stub } from '../_helpers.js'
+/**
+ * @description MuxVideoProvider playback against the fake: public and signed URLs, posters, Mux
+ * Data.
+ */
+import { defined } from '../../helpers/defined.js'
+import { typed } from '../../helpers/typed.js'
 import { urlsOf } from './_helpers.js'
 
 /** @description The claims of the Mux token in `url`'s `param`. */
 const tokenPayload = (url: string, param = 'token') =>
-	decodeMuxToken(must(new URL(url).searchParams.get(param), param)).payload
+	decodeMuxToken(defined(new URL(url).searchParams.get(param), param)).payload
 
 /** @description The audience of the Mux token in `url`'s `param`. */
 const aud = (url: string, param = 'token') => tokenPayload(url, param).aud
@@ -35,7 +36,7 @@ describe('MuxVideoProvider against the fake', () => {
 		await fake.stop()
 	})
 
-	const fakeAsset = (assetId: string) => must(fake.assets.get(assetId), 'fake asset')
+	const fakeAsset = (assetId: string) => defined(fake.assets.get(assetId), 'fake asset')
 
 	it('builds public URLs without tokens', async () => {
 		const { assetId, playbackId } = fake.addAsset()
@@ -66,9 +67,9 @@ describe('MuxVideoProvider against the fake', () => {
 			{ allowNetwork: false, expiresIn: 120, sign: true },
 		)
 		expect(result.signed).toBe(true)
-		expect(Date.parse(must(result.expiresAt, 'expiresAt'))).toBeGreaterThan(Date.now() + 110_000)
-		const urls = must(result.urls, 'urls')
-		const animated = must(urls.animated, 'animated')
+		expect(Date.parse(defined(result.expiresAt, 'expiresAt'))).toBeGreaterThan(Date.now() + 110_000)
+		const urls = defined(result.urls, 'urls')
+		const animated = defined(urls.animated, 'animated')
 		expect(aud(urls.hls)).toBe('v')
 		expect(aud(urls.thumbnail)).toBe('t')
 		expect(aud(animated)).toBe('g')
@@ -77,7 +78,7 @@ describe('MuxVideoProvider against the fake', () => {
 		expect(aud(urls.iframe, 'storyboard-token')).toBe('s')
 		expect(result.token).toBe(new URL(urls.hls).searchParams.get('token'))
 		const anyNumber: unknown = expect.any(Number)
-		expect(decodeMuxToken(must(result.token, 'token')).payload).toMatchObject({
+		expect(decodeMuxToken(defined(result.token, 'token')).payload).toMatchObject({
 			exp: anyNumber,
 			sub: playbackId,
 		})
@@ -170,7 +171,7 @@ describe('MuxVideoProvider against the fake', () => {
 
 	it('finds the playback id from stored provider data, or the API when allowed', async () => {
 		const { assetId, playbackId } = fake.addAsset()
-		const providerData = stub<Record<string, unknown>>({ ...fakeAsset(assetId) })
+		const providerData = typed<Record<string, unknown>>({ ...fakeAsset(assetId) })
 		const fromData = await mux.playback(
 			{ assetId, providerData, signedPlayback: false },
 			{ allowNetwork: false, expiresIn: 60, sign: true },

@@ -4,13 +4,14 @@ import React, { useState } from 'react'
 
 import type { ClientProviderInfo } from '../core/provider.js'
 import { BulkUploader } from './BulkUploader.js'
+import { errorMessage } from './errorMessage.js'
 import { Notice, PvsButton } from './ui.js'
 import { Uploader } from './Uploader.js'
 import { usePluginApi } from './usePluginApi.js'
 import { useT } from './useT.js'
 import { WebhookStatusPanel } from './WebhookStatusPanel.js'
 
-export interface ListUploaderProps {
+interface ListUploaderProps {
 	collectionSlug: string
 	defaultProvider?: string
 	providers?: ClientProviderInfo[]
@@ -18,15 +19,12 @@ export interface ListUploaderProps {
 }
 
 /** @description Shown above the videos list: quick upload and import-from-URL. */
-export const ListUploader: React.FC<
-	{ clientProps?: ListUploaderProps } & Partial<ListUploaderProps>
-> = (props) => {
-	const {
-		collectionSlug,
-		defaultProvider,
-		providers = [],
-		watermarks,
-	} = { ...props.clientProps, ...props } as ListUploaderProps
+export function ListUploader(
+	props: { clientProps?: ListUploaderProps } & Partial<ListUploaderProps>,
+): React.JSX.Element {
+	const merged = { ...props.clientProps, ...props }
+	const { defaultProvider, providers = [], watermarks } = merged
+	const collectionSlug = merged.collectionSlug ?? ''
 	const provider = providers.find((p) => p.id === defaultProvider) ?? providers[0]
 	const canImport = providers.some((p) => p.capabilities.importFromUrl)
 	const { adminRoute, api } = usePluginApi(collectionSlug)
@@ -43,7 +41,7 @@ export const ListUploader: React.FC<
 	const [error, setError] = useState<null | string>(null)
 
 	const open = (id: number | string) => {
-		window.location.assign(`${adminRoute}/collections/${collectionSlug}/${id}`)
+		globalThis.location.assign(`${adminRoute}/collections/${collectionSlug}/${id}`)
 	}
 
 	const providerName =
@@ -104,7 +102,7 @@ export const ListUploader: React.FC<
 					docHref={(id) => `${adminRoute}/collections/${collectionSlug}/${id}`}
 					initialFiles={bulk.files}
 					onClose={() => {
-						window.location.reload()
+						globalThis.location.reload()
 					}}
 					provider={bulk.provider}
 					watermark={bulk.watermark}
@@ -121,15 +119,15 @@ export const ListUploader: React.FC<
 							.importFromUrl(
 								url,
 								title || undefined,
-								provider?.capabilities.importFromUrl
+								provider?.capabilities.importFromUrl === true
 									? provider.id
 									: providers.find((p) => p.capabilities.importFromUrl)?.id,
 							)
 							.then(({ doc }) => {
 								open(doc.id)
 							})
-							.catch((error_: Error) => {
-								setError(error_.message)
+							.catch((error_: unknown) => {
+								setError(errorMessage(error_))
 							})
 							.finally(() => {
 								setBusy(false)
@@ -166,7 +164,7 @@ export const ListUploader: React.FC<
 					</PvsButton>
 				</form>
 			)}
-			{error && <Notice tone="danger">{error}</Notice>}
+			{error !== null && error !== '' && <Notice tone="danger">{error}</Notice>}
 		</div>
 	)
 }

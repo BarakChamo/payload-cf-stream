@@ -14,7 +14,8 @@ import config from '@payload-config'
 import { headers } from 'next/headers.js'
 import { getPayload } from 'payload'
 
-import { MemberLogin, MemberUploadForm } from './MemberUpload.js'
+import { MemberLogin } from './MemberLogin.js'
+import { MemberUploadForm } from './MemberUploadForm.js'
 
 const REVIEW: Record<string, string> = {
 	approved: 'Published',
@@ -37,25 +38,19 @@ export default async function MemberUploadPage() {
 		)
 	}
 
-	const { docs } = await payload.find({
-		collection: 'videos' as never,
+	const { docs: videos } = await payload.find({
+		collection: 'videos',
 		depth: 0,
 		overrideAccess: false,
 		sort: '-createdAt',
 		user: member,
 		where: { owner: { equals: member.id } },
 	})
-	const videos = docs as unknown as {
-		id: number | string
-		moderation?: string
-		status?: string
-		title?: string
-	}[]
 
 	return (
 		<article>
 			<h1>Upload a video</h1>
-			<p>Signed in as {String(member.email)}.</p>
+			<p>Signed in as {member.email}.</p>
 			<MemberUploadForm />
 			<h2>Your videos</h2>
 			{videos.length === 0 ? (

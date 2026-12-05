@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { MuxClient, MuxError } from '../../../src/providers/mux/client.js'
-import { must } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
 import { caught, instanceOf } from './_helpers.js'
 import { BASIC, data, fail, jsonBody, setup, urlOf } from './clientFakes.js'
 
@@ -21,7 +21,7 @@ describe('MuxClient', () => {
 		})
 		expect(upload).toStrictEqual({ id: 'up1', status: 'waiting', url: 'https://storage/up1' })
 		expect(calls[0]).toMatchObject({ method: 'POST', url: 'https://api.mux.com/video/v1/uploads' })
-		expect(must(calls[0]).headers).toMatchObject({
+		expect(defined(calls[0]).headers).toMatchObject({
 			Authorization: BASIC,
 			'Content-Type': 'application/json',
 		})
@@ -40,7 +40,9 @@ describe('MuxClient', () => {
 			tokenSecret: 's',
 		})
 		await client.getAsset('a b')
-		expect(urlOf(must(fetchMock.mock.calls[0])[0])).toBe('http://127.0.0.1:9/video/v1/assets/a%20b')
+		expect(urlOf(defined(fetchMock.mock.calls[0])[0])).toBe(
+			'http://127.0.0.1:9/video/v1/assets/a%20b',
+		)
 	})
 
 	it('maps every endpoint the provider uses', async () => {
@@ -118,7 +120,7 @@ describe('MuxClient', () => {
 			data: [{ id: 'a' }],
 			next_cursor: 'c2',
 		})
-		expect(must(calls[0]).url).toBe('https://api.mux.com/video/v1/assets?cursor=c1&limit=100')
+		expect(defined(calls[0]).url).toBe('https://api.mux.com/video/v1/assets?cursor=c1&limit=100')
 	})
 
 	it('backs off on 429 (honouring Retry-After) and retries any method', async () => {

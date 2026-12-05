@@ -1,13 +1,34 @@
-/**
- * @description Cloudflare upload protocols: basic POST and tus, the settings Cloudflare receives,
- * and API errors.
- */
-import * as tus from 'tus-js-client'
+import { Upload } from 'tus-js-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { getVideo } from '../../../src/index.js'
 import { createLocalRequest } from '../../../src/utils/localReq.js'
+/**
+ * @description Cloudflare upload protocols: basic POST and tus, the settings Cloudflare receives,
+ * and API errors.
+ */
+import { defined } from '../../helpers/defined.js'
 import { setupCloudflarePayload, SLUG, waitFor } from '../../helpers/payload.js'
+import { cleanup, json, readDoc } from '../_helpers.js'
+import type { DocResponse } from '../_helpers.js'
+
+/** @description `POST /upload` with Cloudflare (or its error body). */
+interface CloudflareUploadBody {
+	assetId: string
+	id: number | string
+	provider: string
+	providerErrors?: { code: number; message: string }[]
+	upload: {
+		chunkSize?: number
+		fileName?: string
+		protocol: string
+		ref: { assetId?: string }
+		uploadUrl?: string
+		url?: string
+	}
+}
+
+const ISO_SECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u
 
 let ctx: Awaited<ReturnType<typeof setupCloudflarePayload>>
 
@@ -24,12 +45,40 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 const uploadJson = async (body: object) => {
 	const res = await ctx.api('POST', `/${SLUG}/upload`, { as: 'editor', body })
-	return { body: (await res.json()) as Record<string, any>, res }
+	return { body: await json<CloudflareUploadBody>(res), res }
+}
+
+/** @description The fake's record of a video. */
+const video = (assetId: null | string | undefined) =>
+	defined(ctx.fake.videos.get(defined(assetId, 'assetId')), `video ${assetId}`)
+
+/** @description Whether a fake request path concerns the asset (or creates a direct upload). */
+const concerns = (path: string, assetId: string) =>
+	path.includes(assetId) || path.endsWith('/direct_upload')
+
+/** @description Syncs the document until it is ready to stream, returning it. */
+const syncUntilReady = async (id: number | string) => {
+	const doc = await waitFor(async () => {
+		const res = await ctx.api('POST', `/${SLUG}/${id}/sync`, { as: 'editor' })
+		const body = await json<DocResponse>(res)
+		return body.doc.readyToStream === true ? body.doc : null
+	})
+	return defined(doc, 'ready document')
+}
+
+/** @description Whether a fake request is a tus PATCH (a chunk) for the asset. */
+const isTusPatch = (r: { method: string; path: string }, assetId: string) =>
+	r.method === 'PATCH' && r.path === `/tus/${assetId}`
+
+/** @description Rejects the fake's API token from now on (or accepts `token` again). */
+const setFakeApiToken = (token: string) => {
+	// `apiToken` is readonly in the fake's type; the test swaps it to provoke an auth failure.
+	Reflect.set(ctx.fake, 'apiToken', token)
 }
 
 describe('Cloudflare direct uploads', () => {
@@ -37,8 +86,8 @@ describe('Cloudflare direct uploads', () => {
 		const { body, res } = await uploadJson({ filename: 'Holiday clip.mp4', size: 1000 })
 		expect(res.status).toBe(201)
 		// The file is sent named after the title: Cloudflare renames the video after the uploaded file.
-		const doc = await ctx.payload.findByID({ id: body.id, collection: SLUG, overrideAccess: true })
-		expect(body.upload).toEqual({
+		const doc = await readDoc(ctx, body.id)
+		expect(body.upload).toStrictEqual({
 			fileName: doc.title,
 			protocol: 'post',
 			ref: { assetId: body.assetId },
@@ -46,10 +95,10 @@ describe('Cloudflare direct uploads', () => {
 		})
 		expect(doc).toMatchObject({ assetId: body.assetId, provider: 'cloudflare', status: 'waiting' })
 
-		const video = ctx.fake.videos.get(body.assetId)!
-		expect(video.maxDurationSeconds).toBe(600)
-		expect(video.meta).toEqual({ name: 'Holiday clip' })
-		expect(video.uploadExpiry).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+		const created = video(body.assetId)
+		expect(created.maxDurationSeconds).toBe(600)
+		expect(created.meta).toStrictEqual({ name: 'Holiday clip' })
+		expect(created.uploadExpiry).toMatch(ISO_SECONDS)
 	})
 
 	it('uses tus for files above directUploadMaxBytes, signed when the provider is', async () => {
@@ -63,9 +112,9 @@ describe('Cloudflare direct uploads', () => {
 				protocol: 'tus',
 				uploadUrl: `${ctx.fake.url}/tus/${body.assetId}`,
 			})
-			const video = ctx.fake.videos.get(body.assetId)!
-			expect(video.requireSignedURLs).toBe(true)
-			expect(video.meta).toEqual({ name: 'big' })
+			const created = video(body.assetId)
+			expect(created.requireSignedURLs).toBe(true)
+			expect(created.meta).toStrictEqual({ name: 'big' })
 		} finally {
 			options.signedPlayback = undefined
 		}
@@ -80,16 +129,16 @@ describe('Cloudflare direct uploads', () => {
 			size: 6 * 1024 * 1024,
 		})
 		expect(result.upload.protocol).toBe('tus')
-		const video = ctx.fake.videos.get(result.assetId!)!
-		expect(video.status?.state).toBe('pendingupload')
-		expect(video.meta).toEqual({ campaign: 'spring', name: 'meta', 'x-ref': 42 })
+		const created = video(result.assetId)
+		expect(created.status?.state).toBe('pendingupload')
+		expect(created.meta).toStrictEqual({ campaign: 'spring', name: 'meta', 'x-ref': 42 })
 		const writes = ctx.fake.requests
 			.slice(before)
 			.filter((r) => r.method === 'POST')
 			.map((r) => r.path)
-		expect(writes).toEqual([
-			expect.stringMatching(/\/stream\?direct_user=true$/),
-			expect.stringMatching(new RegExp(`/stream/${result.assetId}$`)),
+		expect(writes).toStrictEqual([
+			expect.stringMatching(/\/stream\?direct_user=true$/u),
+			expect.stringMatching(new RegExp(`/stream/${result.assetId}$`, 'u')),
 		])
 	})
 
@@ -98,7 +147,7 @@ describe('Cloudflare direct uploads', () => {
 		const { body } = await uploadJson({ filename: 'plain.mov', size: 6 * 1024 * 1024 })
 		expect(
 			ctx.fake.requests.slice(before).filter((r) => r.path.endsWith(`/stream/${body.assetId}`)),
-		).toEqual([])
+		).toStrictEqual([])
 	})
 
 	it('server uploads send every setting when the upload is created, with no update afterwards', async () => {
@@ -116,22 +165,21 @@ describe('Cloudflare direct uploads', () => {
 				filename: 'server.mp4',
 				req: await createLocalRequest(ctx.payload),
 			})
-			const video = ctx.fake.videos.get(doc.assetId!)!
-			expect(video).toMatchObject({
+			const assetId = defined(doc.assetId, 'assetId')
+			const created = video(assetId)
+			expect(created).toMatchObject({
 				maxDurationSeconds: 600,
 				meta: { campaign: 'spring', name: 'Server clip' },
 				requireSignedURLs: true,
-				size: expect.any(Number),
 				watermark: { uid: 'wm-profile' },
 			})
-			expect(video.uploadExpiry).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+			expect(created.size).toBeTypeOf('number')
+			expect(created.uploadExpiry).toMatch(ISO_SECONDS)
 			expect(doc.signedPlayback).toBe(true)
-			const calls = ctx.fake.requests
-				.slice(before)
-				.filter((r) => r.path.includes(doc.assetId!) || r.path.endsWith('/direct_upload'))
-			expect(calls.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual([
-				expect.stringMatching(/\/stream\/direct_upload$/),
-				`/upload/${doc.assetId}`,
+			const calls = ctx.fake.requests.slice(before).filter((r) => concerns(r.path, assetId))
+			expect(calls.filter((r) => r.method === 'POST').map((r) => r.path)).toStrictEqual([
+				expect.stringMatching(/\/stream\/direct_upload$/u),
+				`/upload/${assetId}`,
 			])
 		} finally {
 			options.signedPlayback = undefined
@@ -143,14 +191,13 @@ describe('Cloudflare direct uploads', () => {
 		const { body } = await uploadJson({ filename: 'small.mp4', size: 3 })
 		const form = new FormData()
 		form.append('file', new Blob([new Uint8Array([1, 2, 3])], { type: 'video/mp4' }), 'small.mp4')
-		const uploadRes = await fetch(body.upload.url, { body: form, method: 'POST' })
+		const uploadRes = await fetch(defined(body.upload.url, 'upload.url'), {
+			body: form,
+			method: 'POST',
+		})
 		expect(uploadRes.status).toBe(200)
 
-		const doc = await waitFor(async () => {
-			const res = await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'editor' })
-			const json = (await res.json()) as { doc: Record<string, any> }
-			return json.doc.readyToStream ? json.doc : null
-		})
+		const doc = await syncUntilReady(body.id)
 		expect(doc).toMatchObject({
 			duration: 5,
 			height: 720,
@@ -159,10 +206,10 @@ describe('Cloudflare direct uploads', () => {
 			status: 'ready',
 			width: 1280,
 		})
-		expect(doc!.uploadedAt).toBeTruthy()
-		expect(doc!.readyAt).toBeTruthy()
-		expect(doc!.lastSyncedAt).toBeTruthy()
-		expect(doc!.providerData).toMatchObject({ uid: body.assetId })
+		expect(doc.uploadedAt).toMatch(/\S/u)
+		expect(doc.readyAt).toMatch(/\S/u)
+		expect(doc.lastSyncedAt).toMatch(/\S/u)
+		expect(doc.providerData).toMatchObject({ uid: body.assetId })
 	})
 
 	it('end-to-end: resumable tus upload with tus-js-client in chunks', async () => {
@@ -171,7 +218,7 @@ describe('Cloudflare direct uploads', () => {
 		expect(body.upload.protocol).toBe('tus')
 		const data = Buffer.alloc(size, 7)
 		await new Promise<void>((resolve, reject) => {
-			const upload = new tus.Upload(data, {
+			const upload = new Upload(data, {
 				chunkSize: body.upload.chunkSize,
 				onError: reject,
 				onSuccess: () => {
@@ -183,25 +230,26 @@ describe('Cloudflare direct uploads', () => {
 			})
 			upload.start()
 		})
-		const patches = ctx.fake.requests.filter(
-			(r) => r.method === 'PATCH' && r.path === `/tus/${body.assetId}`,
-		)
+		const patches = ctx.fake.requests.filter((r) => isTusPatch(r, body.assetId))
 		expect(patches).toHaveLength(2)
 		await waitFor(() => ctx.fake.videos.get(body.assetId)?.readyToStream)
 		const res = await ctx.api('POST', `/${SLUG}/${body.id}/sync`, { as: 'admin' })
-		expect((await res.json()).doc).toMatchObject({ readyToStream: true, size })
+		const { doc } = await json<DocResponse>(res)
+		expect(doc).toMatchObject({ readyToStream: true, size })
 	})
 
 	it('surfaces Cloudflare errors as 502 with details', async () => {
 		const original = ctx.fake.apiToken
-		;(ctx.fake as unknown as { apiToken: string }).apiToken = 'rotated'
+		setFakeApiToken('rotated')
 		try {
 			const { body, res } = await uploadJson({ size: 10 })
 			expect(res.status).toBe(502)
 			expect(body.provider).toBe('cloudflare')
-			expect(body.providerErrors).toEqual([{ code: 10_002, message: 'Authorization Failure' }])
+			expect(body.providerErrors).toStrictEqual([
+				{ code: 10_002, message: 'Authorization Failure' },
+			])
 		} finally {
-			;(ctx.fake as unknown as { apiToken: string }).apiToken = original
+			setFakeApiToken(original)
 		}
 	})
 })
@@ -212,11 +260,11 @@ describe('Cloudflare import by URL', () => {
 			as: 'editor',
 			body: { url: 'https://example.com/media/My%20Trailer.mp4' },
 		})
-		const { doc } = (await res.json()) as { doc: Record<string, any> }
+		const { doc } = await json<DocResponse>(res)
 		expect(doc).toMatchObject({
 			providerData: { status: { state: 'downloading' } },
 			status: 'queued',
 		})
-		expect(ctx.fake.videos.get(doc.assetId)!.meta).toEqual({ name: 'My Trailer' })
+		expect(video(doc.assetId).meta).toStrictEqual({ name: 'My Trailer' })
 	})
 })

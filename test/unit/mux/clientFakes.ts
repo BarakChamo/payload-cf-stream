@@ -1,9 +1,9 @@
-/** @description A scripted `fetch` for the MuxClient suites: each call takes the next response. */
 import { vi } from 'vitest'
 
 import type { MuxClientOptions } from '../../../src/providers/mux/client.js'
 import { MuxClient } from '../../../src/providers/mux/client.js'
-import { stub } from '../_helpers.js'
+/** @description A scripted `fetch` for the MuxClient suites: each call takes the next response. */
+import { typed } from '../../helpers/typed.js'
 
 export interface Call {
 	body?: BodyInit | null
@@ -50,7 +50,7 @@ export const setupWith = (options: Partial<MuxClientOptions>, ...responses: Scri
 	const fetchMock = vi.fn<typeof fetch>(async (input, init = {}) => {
 		const call: Call = {
 			body: init.body,
-			headers: stub<Record<string, string>>(init.headers ?? {}),
+			headers: typed<Record<string, string>>(init.headers ?? {}),
 			method: init.method ?? 'GET',
 			url: urlOf(input),
 		}

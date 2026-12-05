@@ -1,22 +1,18 @@
 import type {
 	AudioTrack,
 	CaptionTrack,
-	Downloads,
-	DownloadState,
-	DownloadType,
 	NeutralAsset,
 	WatermarkPosition,
 	WatermarkSpec,
 } from '../../core/provider.js'
 import type { VideoStatus } from '../../core/status.js'
+import { nonEmpty, toProviderData } from '../guards.js'
 import type {
 	MuxAsset,
 	MuxAssetStatus,
 	MuxInput,
-	MuxMp4Support,
 	MuxOverlaySettings,
 	MuxPlaybackId,
-	MuxStaticRendition,
 	MuxTrack,
 	MuxUpload,
 	MuxUploadStatus,
@@ -41,8 +37,13 @@ export const MUX_UPLOAD_STATUS_MAP: Record<MuxUploadStatus, VideoStatus> = {
 	waiting: 'waiting',
 }
 
+const isAssetStatus = (status: string): status is MuxAssetStatus =>
+	Object.hasOwn(MUX_ASSET_STATUS_MAP, status)
+
 export const muxAssetStatus = (status: null | string | undefined): VideoStatus =>
-	(status && MUX_ASSET_STATUS_MAP[status as MuxAssetStatus]) || 'processing'
+	status !== null && status !== undefined && isAssetStatus(status)
+		? MUX_ASSET_STATUS_MAP[status]
+		: 'processing'
 
 /**
  * @description The error to record for an upload that will never become an asset, or null while it
@@ -57,8 +58,8 @@ export const muxUploadError = (
 		}
 		case 'errored': {
 			return {
-				code: upload.error?.type || 'upload_errored',
-				message: upload.error?.message || 'The upload failed',
+				code: nonEmpty(upload.error?.type) ?? 'upload_errored',
+				message: nonEmpty(upload.error?.message) ?? 'The upload failed',
 			}
 		}
 		case 'timed_out': {
@@ -67,7 +68,12 @@ export const muxUploadError = (
 				message: 'The upload URL expired before a file was received',
 			}
 		}
+		case 'asset_created':
+		case 'waiting': {
+			return null
+		}
 		default: {
+			// A status this version doesn't know (provider JSON).
 			return null
 		}
 	}
@@ -93,42 +99,58 @@ export const currentPlaybackId = (asset: Pick<MuxAsset, 'playback_ids'>): null |
 
 /** @description `created_at` is unix seconds as a string. */
 const unixToIso = (value: unknown): null | string => {
-	const n =
-		typeof value === 'string' ? Number(value) : typeof value === 'number' ? value : Number.NaN
+	let n = Number.NaN
+	if (typeof value === 'string') {
+		n = Number(value)
+	} else if (typeof value === 'number') {
+		n = value
+	}
 	return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : null
+}
+
+/**
+ * @description Mux reports a percentage while transcoding non-standard input and while optimizing;
+ * 0 while ingesting.
+ */
+const muxProgress = (status: VideoStatus, progress: MuxAsset['progress']): null | number => {
+	if (status === 'ready') {
+		return 100
+	}
+	const state = progress?.state
+	const value = progress?.progress
+	return (state === 'transcoding' || state === 'optimizing') &&
+		typeof value === 'number' &&
+		value >= 0
+		? value
+		: null
+}
+
+const muxAssetError = (status: VideoStatus, asset: MuxAsset): NeutralAsset['error'] => {
+	if (status !== 'error') {
+		return { code: null, message: null }
+	}
+	const messages = asset.errors?.messages?.filter(Boolean) ?? []
+	return {
+		code: asset.errors?.type ?? 'errored',
+		message: messages.length > 0 ? messages.join('; ') : 'Mux could not process the video',
+	}
 }
 
 /** @description Maps a Mux asset to the neutral asset shape. */
 export const muxAssetToNeutral = (asset: MuxAsset): NeutralAsset => {
 	const status = muxAssetStatus(asset.status)
 	const video = asset.tracks?.find((t) => t.type === 'video')
-	const progressState = asset.progress?.state
-	// Mux reports a percentage while transcoding non-standard input and while optimizing; 0 while ingesting.
-	const progress =
-		status === 'ready'
-			? 100
-			: (progressState === 'transcoding' || progressState === 'optimizing') &&
-				  typeof asset.progress?.progress === 'number' &&
-				  asset.progress.progress >= 0
-				? asset.progress.progress
-				: null
-	const messages = asset.errors?.messages?.filter(Boolean) ?? []
+	const progress = muxProgress(status, asset.progress)
 	return {
 		assetId: asset.id,
 		createdAt: unixToIso(asset.created_at),
 		creator: asset.meta?.creator_id ?? null,
 		duration: positive(asset.duration),
-		error:
-			status === 'error'
-				? {
-						code: asset.errors?.type ?? 'errored',
-						message: messages.length > 0 ? messages.join('; ') : 'Mux could not process the video',
-					}
-				: { code: null, message: null },
+		error: muxAssetError(status, asset),
 		height: positive(video?.max_height),
 		playbackId: currentPlaybackId(asset),
 		progress,
-		providerData: asset as unknown as Record<string, unknown>,
+		providerData: toProviderData(asset),
 		readyToStream: status === 'ready',
 		signedPlayback: isSignedAsset(asset),
 		status,
@@ -139,6 +161,13 @@ export const muxAssetToNeutral = (asset: MuxAsset): NeutralAsset => {
 	}
 }
 
+export const muxTrackStatus = (status: MuxTrack['status']): 'error' | 'processing' | 'ready' => {
+	if (status === 'ready') {
+		return 'ready'
+	}
+	return status === 'errored' ? 'error' : 'processing'
+}
+
 /**
  * @description Alternate audio tracks → neutral audio tracks. The primary track (the video's own
  * audio) is left out.
@@ -146,26 +175,30 @@ export const muxAssetToNeutral = (asset: MuxAsset): NeutralAsset => {
 export const muxTracksToAudio = (tracks: MuxTrack[] | undefined): AudioTrack[] =>
 	(tracks ?? [])
 		.filter(
-			(t) => t.type === 'audio' && !t.primary && t.status !== 'deleted' && t.status !== 'skipped',
+			(t) =>
+				t.type === 'audio' &&
+				t.primary !== true &&
+				t.status !== 'deleted' &&
+				t.status !== 'skipped',
 		)
 		.map((t) => ({
 			default: false,
 			id: t.id,
 			label: t.name ?? t.language_code ?? t.id,
 			language: t.language_code ?? null,
-			status: t.status === 'ready' ? 'ready' : t.status === 'errored' ? 'error' : 'processing',
+			status: muxTrackStatus(t.status),
 		}))
 
 /** @description Text tracks → neutral caption tracks. Deleted and skipped tracks are left out. */
 export const muxTracksToCaptions = (tracks: MuxTrack[] | undefined): CaptionTrack[] =>
 	(tracks ?? [])
 		.filter(
-			(t) =>
+			(t): t is MuxTrack & { language_code: string } =>
 				t.type === 'text' &&
 				t.text_type !== 'chapters' &&
 				t.status !== 'deleted' &&
 				t.status !== 'skipped' &&
-				t.language_code,
+				nonEmpty(t.language_code) !== undefined,
 		)
 		.map((t) => ({
 			generated:
@@ -173,132 +206,16 @@ export const muxTracksToCaptions = (tracks: MuxTrack[] | undefined): CaptionTrac
 				t.text_source === 'generated_live' ||
 				t.text_source === 'generated_live_final',
 			label: t.name ?? null,
-			language: t.language_code!,
-			status: t.status === 'ready' ? 'ready' : t.status === 'errored' ? 'error' : 'processing',
+			language: t.language_code,
+			status: muxTrackStatus(t.status),
 		}))
 
-/** @description The static rendition resolution behind each neutral download type. */
-export const MUX_DOWNLOAD_RESOLUTIONS = {
-	audio: 'audio-only',
-	default: 'highest',
-} as const satisfies Record<DownloadType, string>
-
-/** @description The file name Mux serves a static rendition under, e.g. `highest.mp4`. */
-export const MUX_DOWNLOAD_FILES = {
-	audio: 'audio.m4a',
-	default: 'highest.mp4',
-} as const satisfies Record<DownloadType, string>
-
-/**
- * @description True when the asset makes its MP4s with Mux's deprecated `mp4_support` (e.g. adopted
- * from an older integration). Mux doesn't allow mixing it with the static renditions API this
- * plugin uses.
- */
-export const usesLegacyMp4Support = (asset: Pick<MuxAsset, 'mp4_support'>): boolean =>
-	Boolean(asset.mp4_support) && asset.mp4_support !== 'none'
-
-/** @description The files `mp4_support` produces for each download type, best first. */
-export const MUX_LEGACY_DOWNLOAD_FILES = {
-	audio: ['audio.m4a'],
-	default: ['capped-1080p.mp4', 'high.mp4', 'medium.mp4', 'low.mp4'],
-} as const satisfies Record<DownloadType, readonly NonNullable<MuxStaticRendition['name']>[]>
-
-/**
- * @description The download types an `mp4_support` setting asks for (Mux lists the files only once
- * they're ready).
- */
-const LEGACY_DOWNLOAD_TYPES: Record<Exclude<MuxMp4Support, 'none'>, readonly DownloadType[]> = {
-	'audio-only': ['audio'],
-	'audio-only,capped-1080p': ['default', 'audio'],
-	'capped-1080p': ['default'],
-	standard: ['default'],
-}
-
-/**
- * @description Finds the static rendition (on `mp4_support` assets, the best legacy file) for a
- * download type.
- */
-export const findStaticRendition = (
-	asset: Pick<MuxAsset, 'mp4_support' | 'static_renditions'>,
-	type: DownloadType,
-): MuxStaticRendition | undefined => {
-	const files = asset.static_renditions?.files ?? []
-	if (usesLegacyMp4Support(asset)) {
-		for (const name of MUX_LEGACY_DOWNLOAD_FILES[type]) {
-			const file = files.find((f) => f.name === name)
-			if (file) {
-				return file
-			}
-		}
-		return undefined
-	}
-	return files.find(
-		(f) => f.resolution === MUX_DOWNLOAD_RESOLUTIONS[type] || f.name === MUX_DOWNLOAD_FILES[type],
-	)
-}
-
-const renditionState = (file: MuxStaticRendition, url: null | string): DownloadState => ({
-	percent: file.status === 'ready' ? 100 : null,
-	status:
-		file.status === 'ready'
-			? 'ready'
-			: file.status === 'errored' || file.status === 'skipped'
-				? 'error'
-				: 'processing',
-	url: file.status === 'ready' ? url : null,
-})
-
-/**
- * @description `mp4_support` files share one aggregate `static_renditions.status` and have no
- * status of their own. Until they're ready the files aren't listed: the types the setting asks for
- * show as processing.
- */
-const legacyDownloads = (asset: MuxAsset, urlFor: (file: string) => null | string): Downloads => {
-	const out: Downloads = {}
-	const status = asset.static_renditions?.status
-	if (status === 'disabled') {
-		return out
-	}
-	const requested = LEGACY_DOWNLOAD_TYPES[asset.mp4_support as Exclude<MuxMp4Support, 'none'>] ?? []
-	for (const type of ['default', 'audio'] as const) {
-		const file = findStaticRendition(asset, type)
-		if (status === 'ready') {
-			// The listed files are what exists (e.g. no audio.m4a for a video without sound).
-			if (file?.name) {
-				out[type] = { percent: 100, status: 'ready', url: urlFor(file.name) }
-			}
-		} else if (file || requested.includes(type)) {
-			out[type] = {
-				percent: null,
-				status: status === 'errored' ? 'error' : 'processing',
-				url: null,
-			}
-		}
-	}
-	return out
-}
-
-/**
- * @description Static renditions → neutral downloads. `urlFor` builds the file URL (null for signed
- * assets, whose URLs need a token: use the playback endpoint's `downloadMp4`). Assets on the
- * deprecated `mp4_support` are read from its aggregate status.
- */
-export const muxDownloadsToNeutral = (
-	asset: MuxAsset,
-	urlFor: (file: string) => null | string = () => null,
-): Downloads => {
-	if (usesLegacyMp4Support(asset)) {
-		return legacyDownloads(asset, urlFor)
-	}
-	const out: Downloads = {}
-	for (const type of ['default', 'audio'] as const) {
-		const file = findStaticRendition(asset, type)
-		if (file) {
-			out[type] = renditionState(file, urlFor(file.name ?? MUX_DOWNLOAD_FILES[type]))
-		}
-	}
-	return out
-}
+export {
+	findStaticRendition,
+	MUX_DOWNLOAD_RESOLUTIONS,
+	muxDownloadsToNeutral,
+	usesLegacyMp4Support,
+} from './downloads.js'
 
 const OVERLAY_ALIGN: Record<
 	WatermarkPosition,
@@ -318,7 +235,10 @@ const percent = (value: number) => `${Math.round(Math.min(Math.max(value, 0), 10
  * `overlay_settings`).
  */
 export const muxOverlayInput = (spec: WatermarkSpec): MuxInput => {
-	const align = OVERLAY_ALIGN[spec.position] ?? OVERLAY_ALIGN['top-right']
+	// Stored specs may hold a position this version doesn't know.
+	const align = Object.hasOwn(OVERLAY_ALIGN, spec.position)
+		? OVERLAY_ALIGN[spec.position]
+		: OVERLAY_ALIGN['top-right']
 	const margin = percent(spec.position === 'center' ? 0 : spec.margin)
 	return {
 		overlay_settings: {

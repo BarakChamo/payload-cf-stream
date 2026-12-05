@@ -1,5 +1,6 @@
 import type { ProviderStats, StatsCapability, StatsQuery, VideoStats } from '../../core/stats.js'
 import { fillSeries } from '../../core/stats.js'
+import { isRecord, nonEmpty } from '../guards.js'
 import type { MuxClient, MuxDataQuery } from './client.js'
 import { MuxError } from './client.js'
 import type {
@@ -27,7 +28,7 @@ export const MUX_STATS_CAPABILITY = {
 const SDK_NOTE =
 	'Only players running a Mux Data SDK are counted (Mux Player has it built in; with hls.js or others, add mux-embed).'
 
-export const MUX_STATS_DEFINITIONS: VideoStats['definitions'] = {
+const MUX_STATS_DEFINITIONS: VideoStats['definitions'] = {
 	uniqueViewers: `Distinct viewers (Mux Data viewer ids, one per browser or device unless the player sets a viewer id) with a view starting in the range. ${SDK_NOTE}`,
 	views: `Views started in the range (Mux Data "Views"): a view begins when a viewer starts playback. ${SDK_NOTE}`,
 	watchTime: `Playing time (Mux Data "Playing Time"): time the video was actually playing, not counting startup, rebuffering, seeking or pauses. ${SDK_NOTE}`,
@@ -77,8 +78,10 @@ export const muxCountries = (
 ): NonNullable<VideoStats['countries']> => {
 	const byCountry = new Map<string, { views: number; watchMs: number }>()
 	for (const row of rows ?? []) {
-		const country = String(row.field ?? '').toUpperCase()
-		if (/^[A-Z]{2}$/.test(country)) {
+		// Provider JSON: anything but a string can't be a country code.
+		const field: unknown = row.field
+		const country = typeof field === 'string' ? field.toUpperCase() : ''
+		if (/^[A-Z]{2}$/u.test(country)) {
 			const entry = byCountry.get(country) ?? { views: 0, watchMs: 0 }
 			entry.views += num(row.views ?? row.value)
 			entry.watchMs += num(row.total_playing_time)
@@ -87,7 +90,7 @@ export const muxCountries = (
 	}
 	return [...byCountry]
 		.filter(([, v]) => v.views > 0 || v.watchMs > 0)
-		.sort(([a, x], [b, y]) => y.views - x.views || y.watchMs - x.watchMs || a.localeCompare(b))
+		.toSorted(([a, x], [b, y]) => y.views - x.views || y.watchMs - x.watchMs || a.localeCompare(b))
 		.map(([country, v]) => ({ country, views: v.views, watchTimeSeconds: seconds(v.watchMs) }))
 }
 
@@ -99,13 +102,21 @@ export const muxCountries = (
 export const muxRetention = (
 	heatmap: MuxEngagementHeatmap['data'] | undefined,
 ): number[] | undefined => {
-	const values = (heatmap?.heatmap ?? heatmap?.value ?? []).map(num)
+	const values = (heatmap?.heatmap ?? heatmap?.value ?? []).map((v) => num(v))
 	const peak = Math.max(0, ...values)
 	if (values.length === 0 || peak === 0 || heatmap?.total_views === 0) {
 		return undefined
 	}
-	const scale = peak > 1 ? peak : 1
+	const scale = Math.max(peak, 1)
 	return values.map((v) => Math.round((v / scale) * 10_000) / 10_000)
+}
+
+const sum = (values: Map<string, number>): number => [...values.values()].reduce((a, b) => a + b, 0)
+
+/** @description The `value` of an `overall` answer (provider JSON: `data` may be missing). */
+const overallValue = (answer: MuxMetricOverall | undefined): number => {
+	const data: unknown = answer?.data
+	return num(isRecord(data) ? data.value : undefined)
 }
 
 /** @description The neutral result from the Data API answers. */
@@ -129,7 +140,6 @@ export const muxStatsResult = (
 		buckets.set(t, { ...buckets.get(t), watchTimeSeconds: seconds(ms) })
 	}
 	const series = fillSeries(query, buckets, { views: true, watchTime: true })
-	const sum = (values: Map<string, number>) => [...values.values()].reduce((a, b) => a + b, 0)
 	const retention = muxRetention(answers.heatmap?.data)
 	return {
 		countries: muxCountries(answers.countries?.data),
@@ -140,7 +150,7 @@ export const muxStatsResult = (
 		series,
 		to: query.to.toISOString(),
 		totals: {
-			uniqueViewers: num(answers.uniqueViewers?.data?.value),
+			uniqueViewers: overallValue(answers.uniqueViewers),
 			views: sum(views),
 			watchTimeSeconds: seconds(sum(playingMs)),
 		},
@@ -168,8 +178,9 @@ export const muxDataAccessError = (err: unknown): unknown => {
 export const createMuxStats = (client: MuxClient): Required<ProviderStats> => {
 	const fetchStats = async (query: StatsQuery, assetId?: string): Promise<VideoStats> => {
 		const timeframe = muxTimeframe(query)
+		const video = nonEmpty(assetId)
 		const base: MuxDataQuery = {
-			...(assetId ? { filters: [`asset_id:${assetId}`] } : {}),
+			...(video === undefined ? {} : { filters: [`asset_id:${video}`] }),
 			timeframe,
 		}
 		const series: MuxDataQuery = { ...base, group_by: query.granularity }
@@ -189,11 +200,15 @@ export const createMuxStats = (client: MuxClient): Required<ProviderStats> => {
 				}),
 			])
 			// The heatmap is in beta: leave retention out when it isn't available.
-			const heatmap = assetId
-				? await client
-						.engagementHeatmap(assetId, timeframe)
-						.catch((error: unknown) => (error instanceof MuxError ? null : Promise.reject(error)))
-				: null
+			const heatmap =
+				video === undefined
+					? null
+					: await client.engagementHeatmap(video, timeframe).catch((error: unknown) => {
+							if (error instanceof MuxError) {
+								return null
+							}
+							throw error
+						})
 			return muxStatsResult(query, { countries, heatmap, playingTime, uniqueViewers, views })
 		} catch (error) {
 			throw muxDataAccessError(error)

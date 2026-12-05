@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util'
 
 import { FAKE_PROVIDER_IDS, isFakeProviderId } from '../testing/index.js'
 import type { FakeProviderId } from '../testing/index.js'
+import { isNonEmptyString } from '../utils/guards.js'
 
 export interface FakeCliOptions {
 	delayMs: number
@@ -108,7 +109,7 @@ export const parseOrphansArgs = (argv: string[]): OrphansCliOptions => {
 		},
 		strict: true,
 	})
-	if (values['all-creators'] && values.creator !== undefined) {
+	if (values['all-creators'] === true && values.creator !== undefined) {
 		throw new Error('Pass either --creator or --all-creators, not both')
 	}
 	if (values.creator !== undefined && !values.creator.trim()) {
@@ -128,7 +129,7 @@ export const parseOrphansArgs = (argv: string[]): OrphansCliOptions => {
 	}
 	return {
 		config: values.config,
-		creator: values['all-creators'] ? null : values.creator,
+		creator: values['all-creators'] === true ? null : values.creator,
 		delete: Boolean(values.delete),
 		json: Boolean(values.json),
 		olderThanDays,
@@ -184,19 +185,19 @@ export const parseWebhooksArgs = (
 			throw new Error('--url must be an http(s) URL')
 		}
 	}
-	if ((values.register || values.check) && !url) {
+	if ((isNonEmptyString(values.register) || values.check === true) && !isNonEmptyString(url)) {
 		throw new Error(
-			`--${values.register ? 'register' : 'check'} needs your site's public URL: --url https://example.com`,
+			`--${isNonEmptyString(values.register) ? 'register' : 'check'} needs your site's public URL: --url https://example.com`,
 		)
 	}
-	const apiRoute = `/${(values['api-route'] ?? '/api').replaceAll(/^\/+|\/+$/g, '')}`
+	const apiRoute = `/${(values['api-route'] ?? '/api').replaceAll(/^\/+|\/+$/gu, '')}`
 	return {
 		apiRoute,
 		check: Boolean(values.check),
 		collection: values.collection ?? 'videos',
 		force: Boolean(values.force),
 		register: values.register,
-		url: url?.replace(/\/+$/, ''),
+		url: url?.replace(/\/+$/u, ''),
 	}
 }
 

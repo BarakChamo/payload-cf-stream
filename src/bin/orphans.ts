@@ -6,6 +6,7 @@ import type { Payload } from 'payload'
 
 import { getVideo } from '../service.js'
 import type { CleanupOrphansResult } from '../types.js'
+import { errorMessage, isNonEmptyString } from '../utils/guards.js'
 import { parseOrphansArgs } from './args.js'
 import { loadPayload } from './loadPayload.js'
 
@@ -22,14 +23,28 @@ const formatBytes = (bytes: number): string => {
 	let unit = 0
 	while (value >= 1024 && unit < units.length - 1) {
 		value /= 1024
-		unit++
+		unit += 1
 	}
-	return `${unit ? value.toFixed(1) : value} ${units[unit]}`
+	return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`
 }
 
 const formatDuration = (seconds: number): string => {
 	const s = Math.round(seconds)
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** @description A number that is set and truthy (not 0 or NaN). */
+const isTruthyNumber = (value: null | number | undefined): value is number =>
+	value !== undefined && value !== null && value !== 0 && !Number.isNaN(value)
+
+type Orphan = CleanupOrphansResult['orphans'][number]
+
+/** @description What happened to an orphan: nothing in a dry run, else deleted or why not. */
+const orphanState = (dryRun: boolean, o: Orphan): string => {
+	if (dryRun) {
+		return ''
+	}
+	return o.deleted ? ' deleted' : ` NOT deleted: ${o.deleteError ?? 'skipped'}`
 }
 
 /** @description The result as lines for a terminal. */
@@ -55,18 +70,15 @@ export const formatOrphans = (result: CleanupOrphansResult): string[] => {
 	)
 	for (const o of result.orphans) {
 		const details = [
-			o.createdAt ? `created ${o.createdAt.slice(0, 10)}` : 'created ?',
+			isNonEmptyString(o.createdAt) ? `created ${o.createdAt.slice(0, 10)}` : 'created ?',
 			...((o.size ?? 0) > 0 ? [formatBytes(o.size ?? 0)] : []),
-			...(o.duration ? [formatDuration(o.duration)] : []),
-			...(o.creator ? [`creator ${o.creator}`] : []),
+			...(isTruthyNumber(o.duration) ? [formatDuration(o.duration)] : []),
+			...(isNonEmptyString(o.creator) ? [`creator ${o.creator}`] : []),
 			...(o.reason === 'failedDelete' ? ['delete failed earlier'] : []),
 		]
-		const state = result.dryRun
-			? ''
-			: o.deleted
-				? ' deleted'
-				: ` NOT deleted: ${o.deleteError ?? 'skipped'}`
-		lines.push(`  ${o.provider}  ${o.assetId}  "${o.title ?? ''}"  ${details.join(', ')}${state}`)
+		lines.push(
+			`  ${o.provider}  ${o.assetId}  "${o.title ?? ''}"  ${details.join(', ')}${orphanState(result.dryRun, o)}`,
+		)
 	}
 	if (result.dryRun) {
 		lines.push('Dry run: nothing was deleted. Run again with --delete to delete them.')
@@ -88,7 +100,7 @@ export const runOrphans = async (argv: string[], io: OrphansCliIO = {}): Promise
 	try {
 		options = parseOrphansArgs(argv)
 	} catch (error_) {
-		error((error_ as Error).message)
+		error(errorMessage(error_))
 		return 1
 	}
 	const payload = io.payload ?? (await loadPayload(options.config))
@@ -102,17 +114,19 @@ export const runOrphans = async (argv: string[], io: OrphansCliIO = {}): Promise
 		if (options.json) {
 			log(JSON.stringify(result, null, 2))
 		} else {
-			formatOrphans(result).forEach((line) => {
+			for (const line of formatOrphans(result)) {
 				log(line)
-			})
+			}
 		}
 		return result.failed ? 1 : 0
 	} catch (error_) {
-		error((error_ as Error).message)
+		error(errorMessage(error_))
 		return 1
 	} finally {
 		if (!io.payload) {
-			await payload.destroy().catch(() => {})
+			await payload.destroy().catch(() => {
+				// Best effort: the command's result is already decided.
+			})
 		}
 	}
 }

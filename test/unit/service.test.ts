@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { cloudflareStream } from '../../src/providers/cloudflare/provider.js'
 import { assetToDocData } from '../../src/service.js'
 import type { VideoPluginOptions } from '../../src/types.js'
+import { defined } from '../helpers/defined.js'
 import { StubProvider } from '../helpers/stubProvider.js'
-import { must, stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 import { collection, fieldNamed, pluginConfig } from './options-support.js'
 
 const videos = (providers: VideoPluginOptions['providers']) =>
@@ -58,10 +59,10 @@ describe('admin components', () => {
 			}),
 			new StubProvider(),
 		])
-		const [uploader] = stub<{ clientProps: Record<string, unknown> }[]>(
-			must(must(videosCollection.admin).components).beforeListTable,
+		const [uploader] = typed<{ clientProps: Record<string, unknown> }[]>(
+			defined(defined(videosCollection.admin).components).beforeListTable,
 		)
-		expect(must(uploader).clientProps).toMatchObject({
+		expect(defined(uploader).clientProps).toMatchObject({
 			collectionSlug: 'videos',
 			defaultProvider: 'cloudflare',
 			providers: [

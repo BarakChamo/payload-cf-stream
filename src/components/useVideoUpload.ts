@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 
 import type { CreateUploadResult } from '../types.js'
 import type { PluginApi } from './api.js'
+import { errorMessage } from './errorMessage.js'
 import { uploadVideoFile } from './uploadFile.js'
 import type { VideoUploadController, VideoUploadOptions } from './uploadFile.js'
 
@@ -28,11 +29,13 @@ export type UploadState =
 export const useVideoUpload = (api: PluginApi) => {
 	const [state, setState] = useState<UploadState>({ phase: 'idle' })
 	const controllerRef = useRef<null | VideoUploadController>(null)
+	// The controller in flight, also as state: render reads its `canPause` (a live getter).
+	const [controller, setController] = useState<null | VideoUploadController>(null)
 
 	const start = useCallback(
 		async (file: File, options: VideoUploadOptions = {}): Promise<CreateUploadResult | null> => {
 			setState({ phase: 'preparing' })
-			const controller = uploadVideoFile(api, file, options, {
+			const upload = uploadVideoFile(api, file, options, {
 				onCreated: (result) => {
 					setState({ loaded: 0, paused: false, phase: 'uploading', result, total: file.size })
 				},
@@ -40,19 +43,23 @@ export const useVideoUpload = (api: PluginApi) => {
 					setState((prev) => (prev.phase === 'uploading' ? { ...prev, loaded, total } : prev))
 				},
 			})
-			controllerRef.current = controller
-			try {
-				const result = await controller.done
-				setState({ phase: 'done', result })
-				return result
-			} catch (error) {
-				setState({ error: (error as Error).message || 'Upload failed', phase: 'error' })
-				return null
-			} finally {
-				if (controllerRef.current === controller) {
-					controllerRef.current = null
-				}
+			controllerRef.current = upload
+			setController(upload)
+			const result = await upload.done.then(
+				(done) => {
+					setState({ phase: 'done', result: done })
+					return done
+				},
+				(error: unknown) => {
+					setState({ error: errorMessage(error) || 'Upload failed', phase: 'error' })
+					return null
+				},
+			)
+			if (controllerRef.current === upload) {
+				controllerRef.current = null
 			}
+			setController((current) => (current === upload ? null : current))
+			return result
 		},
 		[api],
 	)
@@ -78,7 +85,7 @@ export const useVideoUpload = (api: PluginApi) => {
 
 	return {
 		cancel,
-		canPause: Boolean(controllerRef.current?.canPause),
+		canPause: Boolean(controller?.canPause),
 		pause,
 		reset,
 		resume,

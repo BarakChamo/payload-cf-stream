@@ -24,40 +24,55 @@ type Id = number | string
 type RelationValue = { relationTo: string; value: Id } | Id
 
 /**
+ * @description The field props read here, as optional: their presence differs across Payload
+ * versions and field variants.
+ */
+interface LooseFieldProps {
+	field?: {
+		admin?: { readOnly?: boolean }
+		hasMany?: boolean
+		name?: string
+		relationTo?: unknown
+	}
+	path?: string
+	readOnly?: boolean
+}
+
+/**
  * @description The admin input of `videoField()`: Payload's relationship picker, plus "Upload new video", which
  * uploads straight to the provider and selects the new video, without leaving the document.
  */
-export const VideoRelationshipField: React.FC<
-	{ clientProps?: VideoRelationshipFieldClientProps } & Partial<VideoRelationshipFieldClientProps> &
-		RelationshipFieldClientProps
-> = (props) => {
-	const {
-		clientProps,
-		collectionSlug: slugProp,
-		field,
-		path: pathProp,
-		providers: providersProp,
-		readOnly,
-	} = props
+export function VideoRelationshipField(
+	props: {
+		clientProps?: VideoRelationshipFieldClientProps
+	} & Partial<VideoRelationshipFieldClientProps> &
+		RelationshipFieldClientProps,
+): React.JSX.Element {
+	const { clientProps, collectionSlug: slugProp, providers: providersProp } = props
+	const loose: LooseFieldProps = props
+	const { field } = loose
 	const collectionSlug = slugProp ?? clientProps?.collectionSlug ?? 'videos'
 	const providers = providersProp ?? clientProps?.providers
-	const path = pathProp ?? (field as { name?: string })?.name ?? ''
-	const { setValue, value } = useField<null | RelationValue | RelationValue[]>({ path })
+	const path = loose.path ?? field?.name ?? ''
+	const { setValue, value } = useField<null | RelationValue | RelationValue[] | undefined>({ path })
 	const { api } = usePluginApi(collectionSlug)
 	const t = useT()
 	const [open, setOpen] = useState(false)
 	const [uploaded, setUploaded] = useState(false)
 
-	const hasMany = Boolean((field as { hasMany?: boolean })?.hasMany)
-	const polymorphic = Array.isArray((field as { relationTo?: unknown })?.relationTo)
-	const disabled = Boolean(
-		readOnly || (field as { admin?: { readOnly?: boolean } })?.admin?.readOnly,
-	)
+	const hasMany = field?.hasMany === true
+	const polymorphic = Array.isArray(field?.relationTo)
+	const disabled = loose.readOnly === true || field?.admin?.readOnly === true
 
 	const select = (id: Id) => {
 		const entry: RelationValue = polymorphic ? { relationTo: collectionSlug, value: id } : id
 		if (hasMany) {
-			const current = Array.isArray(value) ? value : value ? [value] : []
+			let current: RelationValue[] = []
+			if (Array.isArray(value)) {
+				current = value
+			} else if (value !== null && value !== undefined && value !== '' && value !== 0) {
+				current = [value]
+			}
 			setValue([...current, entry])
 		} else {
 			setValue(entry)
@@ -66,6 +81,7 @@ export const VideoRelationshipField: React.FC<
 
 	return (
 		<div className="pvs pvs-container pvs-relationship" data-testid="video-relationship-field">
+			{/* oxlint-disable-next-line react/jsx-props-no-spreading -- forwards Payload's field props to its own input unchanged */}
 			<RelationshipField {...props} />
 			{!disabled && (
 				<div className="pvs-relationship__upload pvs-stack">
@@ -103,9 +119,9 @@ export const VideoRelationshipField: React.FC<
 								{t('payload-video-streaming:relationshipUpload')}
 							</PvsButton>
 							{uploaded && (
-								<span className="pvs-muted" role="status">
+								<output className="pvs-muted">
 									{t('payload-video-streaming:relationshipUploaded')}
-								</span>
+								</output>
 							)}
 						</div>
 					)}

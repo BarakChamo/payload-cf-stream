@@ -25,18 +25,13 @@ export const encodeTusMetadata = (
 ): string => {
 	const parts: string[] = []
 	for (const [rawKey, value] of Object.entries(metadata)) {
-		if (value === undefined || value === null || value === false) {
-			continue
+		if (value !== undefined && value !== null && value !== false) {
+			const key = rawKey.trim()
+			if (!/^[\w.-]+$/u.test(key)) {
+				throw new Error(`Invalid tus metadata key "${rawKey}"`)
+			}
+			parts.push(value === true ? key : `${key} ${toBase64(String(value))}`)
 		}
-		const key = rawKey.trim()
-		if (!/^[\w.-]+$/.test(key)) {
-			throw new Error(`Invalid tus metadata key "${rawKey}"`)
-		}
-		if (value === true) {
-			parts.push(key)
-			continue
-		}
-		parts.push(`${key} ${toBase64(String(value))}`)
 	}
 	return parts.join(',')
 }
@@ -46,15 +41,14 @@ export const decodeTusMetadata = (
 	header: null | string | undefined,
 ): Record<string, string | true> => {
 	const out: Record<string, string | true> = {}
-	if (!header) {
+	if (header === null || header === undefined || header === '') {
 		return out
 	}
 	for (const pair of header.split(',')) {
-		const [key, value] = pair.trim().split(/\s+/, 2)
-		if (!key) {
-			continue
+		const [key, value] = pair.trim().split(/\s+/u, 2)
+		if (key !== undefined && key !== '') {
+			out[key] = value === undefined ? true : Buffer.from(value, 'base64').toString('utf8')
 		}
-		out[key] = value === undefined ? true : Buffer.from(value, 'base64').toString('utf8')
 	}
 	return out
 }

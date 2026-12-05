@@ -22,6 +22,7 @@ import type {
 import type { ProviderStats, StatsQuery, VideoStats } from '../../src/core/stats.js'
 import { fillSeries, statsBuckets } from '../../src/core/stats.js'
 import type { VideoStatus } from '../../src/core/status.js'
+import { defined } from './defined.js'
 
 export const STUB_CAPABILITIES: ProviderCapabilities = {
 	adoptExisting: false,
@@ -38,27 +39,56 @@ export const STUB_CAPABILITIES: ProviderCapabilities = {
 	webhooks: true,
 }
 
+/** @description One view and one minute watched per bucket, for every query. */
+const stubStats = (query: StatsQuery): VideoStats => {
+	const series = fillSeries(
+		query,
+		new Map(statsBuckets(query).map((t) => [t, { views: 1, watchTimeSeconds: 60 }])),
+		{ views: true, watchTime: true },
+	)
+	return {
+		definitions: { views: 'Stub views', watchTime: 'Stub minutes' },
+		from: query.from.toISOString(),
+		granularity: query.granularity,
+		series,
+		to: query.to.toISOString(),
+		totals: { views: series.length, watchTimeSeconds: series.length * 60 },
+	}
+}
+
+const present = (value: null | string | undefined): value is string =>
+	value !== undefined && value !== null && value !== ''
+
+/** @description A string field of a parsed JSON body (anything else reads as absent). */
+const stringField = (body: unknown, key: string): string | undefined => {
+	if (typeof body !== 'object' || body === null) {
+		return undefined
+	}
+	const value: unknown = Reflect.get(body, key)
+	return typeof value === 'string' ? value : undefined
+}
+
 export class StubProvider implements VideoProvider {
-	readonly assets = new Map<string, NeutralAsset>()
-	readonly calls: string[] = []
-	readonly capabilities: ProviderCapabilities
+	public readonly assets = new Map<string, NeutralAsset>()
+	public readonly calls: string[] = []
+	public readonly capabilities: ProviderCapabilities
 	/** @description Caption tracks by asset id, with the URL each was published at (`captions: true`). */
-	readonly captionFiles = new Map<string, (CaptionTrack & { url: string })[]>()
-	readonly captions?: VideoProvider['captions']
-	readonly endpoints: ProviderEndpoint[]
-	readonly id: string
-	readonly label: string
-	readonly uploads = new Map<
+	public readonly captionFiles = new Map<string, (CaptionTrack & { url: string })[]>()
+	public readonly captions?: VideoProvider['captions']
+	public readonly endpoints: ProviderEndpoint[]
+	public readonly id: string
+	public readonly label: string
+	public readonly uploads = new Map<
 		string,
 		{ assetId?: string; error?: { code: string; message: string }; title: string }
 	>()
-	readonly webhook?: ProviderWebhook
+	public readonly webhook?: ProviderWebhook
 	private counter = 0
 
 	/** @description With `stats: true`: one view and one minute watched per day, for every video. */
-	readonly stats?: ProviderStats
+	public readonly stats?: ProviderStats
 
-	constructor({
+	public constructor({
 		captions = false,
 		id = 'stub',
 		stats = false,
@@ -81,29 +111,14 @@ export class StubProvider implements VideoProvider {
 				: {}),
 		}
 		if (stats) {
-			const answer = (query: StatsQuery): VideoStats => {
-				const series = fillSeries(
-					query,
-					new Map(statsBuckets(query).map((t) => [t, { views: 1, watchTimeSeconds: 60 }])),
-					{ views: true, watchTime: true },
-				)
-				return {
-					definitions: { views: 'Stub views', watchTime: 'Stub minutes' },
-					from: query.from.toISOString(),
-					granularity: query.granularity,
-					series,
-					to: query.to.toISOString(),
-					totals: { views: series.length, watchTimeSeconds: series.length * 60 },
-				}
-			}
 			this.stats = {
 				library: async (query) => {
 					this.calls.push('stats:library')
-					return answer(query)
+					return stubStats(query)
 				},
 				video: async (ref, query) => {
 					this.calls.push(`stats:${ref.assetId}`)
-					return answer(query)
+					return stubStats(query)
 				},
 			}
 		}
@@ -145,20 +160,22 @@ export class StubProvider implements VideoProvider {
 				path: '/read-ping',
 			},
 		]
-		if (webhookSecret) {
+		if (webhookSecret !== undefined && webhookSecret !== '') {
 			this.webhook = {
 				handle: async ({ headers, rawBody }) => {
 					if (headers.get('x-stub-signature') !== webhookSecret) {
 						return { ok: false, reason: 'bad signature', status: 401 }
 					}
-					const body = JSON.parse(rawBody) as {
-						assetId?: string
-						eventId?: string
-						uploadId?: string
-					}
+					const body: unknown = JSON.parse(rawBody)
 					return {
 						events: [
-							{ eventId: body.eventId, ref: { assetId: body.assetId, uploadId: body.uploadId } },
+							{
+								eventId: stringField(body, 'eventId'),
+								ref: {
+									assetId: stringField(body, 'assetId'),
+									uploadId: stringField(body, 'uploadId'),
+								},
+							},
 						],
 						ok: true,
 					}
@@ -168,11 +185,11 @@ export class StubProvider implements VideoProvider {
 	}
 
 	private next(prefix: string): string {
-		this.counter++
+		this.counter += 1
 		return `${prefix}_${this.id}_${this.counter}`
 	}
 
-	async createDirectUpload(input: UploadInput): Promise<DirectUpload> {
+	public async createDirectUpload(input: UploadInput): Promise<DirectUpload> {
 		this.calls.push('createDirectUpload')
 		const uploadId = this.next('up')
 		this.uploads.set(uploadId, { title: input.title })
@@ -185,8 +202,8 @@ export class StubProvider implements VideoProvider {
 	}
 
 	/** @description The file arrived: the upload becomes an asset (processing). */
-	completeUpload(uploadId: string): string {
-		const upload = this.uploads.get(uploadId)!
+	public completeUpload(uploadId: string): string {
+		const upload = defined(this.uploads.get(uploadId), `upload ${uploadId}`)
 		const assetId = this.next('asset')
 		upload.assetId = assetId
 		this.assets.set(assetId, {
@@ -198,12 +215,12 @@ export class StubProvider implements VideoProvider {
 		return assetId
 	}
 
-	setStatus(assetId: string, status: VideoStatus): void {
-		const asset = this.assets.get(assetId)!
+	public setStatus(assetId: string, status: VideoStatus): void {
+		const asset = defined(this.assets.get(assetId), `asset ${assetId}`)
 		this.assets.set(assetId, { ...asset, duration: 12, readyToStream: status === 'ready', status })
 	}
 
-	async resolveUpload(uploadId: string): Promise<null | UploadResolution> {
+	public async resolveUpload(uploadId: string): Promise<null | UploadResolution> {
 		this.calls.push('resolveUpload')
 		const upload = this.uploads.get(uploadId)
 		if (!upload) {
@@ -215,18 +232,18 @@ export class StubProvider implements VideoProvider {
 	}
 
 	/** @description Makes the next `getAsset` throw, like a provider outage. */
-	failNextGetAsset = false
+	public failNextGetAsset = false
 
-	async getAsset(ref: ProviderRef): Promise<NeutralAsset | null> {
+	public async getAsset(ref: ProviderRef): Promise<NeutralAsset | null> {
 		this.calls.push('getAsset')
 		if (this.failNextGetAsset) {
 			this.failNextGetAsset = false
 			throw Object.assign(new Error('provider unavailable'), { status: 503 })
 		}
-		return (ref.assetId && this.assets.get(ref.assetId)) || null
+		return present(ref.assetId) ? (this.assets.get(ref.assetId) ?? null) : null
 	}
 
-	async updateAsset(ref: ProviderRef, patch: AssetPatch): Promise<NeutralAsset | null> {
+	public async updateAsset(ref: ProviderRef, patch: AssetPatch): Promise<NeutralAsset | null> {
 		this.calls.push('updateAsset')
 		const asset = this.assets.get(ref.assetId ?? '')
 		if (!asset) {
@@ -244,15 +261,15 @@ export class StubProvider implements VideoProvider {
 		return next
 	}
 
-	async deleteAsset(ref: ProviderRef): Promise<void> {
-		this.calls.push(ref.assetId ? 'deleteAsset' : `cancelUpload:${ref.uploadId}`)
+	public async deleteAsset(ref: ProviderRef): Promise<void> {
+		this.calls.push(present(ref.assetId) ? 'deleteAsset' : `cancelUpload:${String(ref.uploadId)}`)
 		this.assets.delete(ref.assetId ?? '')
-		if (!ref.assetId && ref.uploadId) {
+		if (!present(ref.assetId) && present(ref.uploadId)) {
 			this.uploads.delete(ref.uploadId)
 		}
 	}
 
-	async playback(asset: StoredAsset, options: PlaybackOptions): Promise<PlaybackResult> {
+	public async playback(asset: StoredAsset, options: PlaybackOptions): Promise<PlaybackResult> {
 		const base = `https://stub.invalid/${this.id}`
 		const urls = (id: string) => ({
 			hls: `${base}/${id}.m3u8`,

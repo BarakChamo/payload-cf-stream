@@ -11,4 +11,5 @@
  */
 import { runFake } from './runFake.js'
 
-await runFake(process.argv.slice(2))
+// A rejection stays unhandled, so it is printed and exits non-zero as a top-level await would.
+void runFake(process.argv.slice(2))

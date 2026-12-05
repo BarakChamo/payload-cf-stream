@@ -2,8 +2,9 @@ import type { Config } from 'payload'
 import { describe, expect, it } from 'vitest'
 
 import { resolveOptions } from '../../src/options.js'
+import { defined } from '../helpers/defined.js'
 import { StubProvider } from '../helpers/stubProvider.js'
-import { must, stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 import { base, endpointPaths, findCollection, pluginConfig } from './options-support.js'
 
 const sourceUrl = () => 'https://cdn.example.com/a.mp3'
@@ -35,15 +36,15 @@ describe('audio track options', () => {
 			resolveOptions({ ...base, audioTracks: { sourceCollection: 'bad slug!' } }),
 		).toThrow(/sourceCollection/u)
 		expect(() =>
-			resolveOptions({ ...base, audioTracks: { sourceUrl: stub('https://x') } }),
+			resolveOptions({ ...base, audioTracks: { sourceUrl: typed('https://x') } }),
 		).toThrow(/sourceUrl/u)
 	})
 
 	it('needs an existing upload collection, and mounts no endpoints when off', async () => {
 		// Checked when Payload starts, so a collection added by a later plugin counts.
-		const onInit = must(audioPlugin({ audioTracks: { sourceCollection: 'media' } }).onInit)
+		const onInit = defined(audioPlugin({ audioTracks: { sourceCollection: 'media' } }).onInit)
 		const init = async (collections: Record<string, { config: { upload?: unknown } }>) =>
-			onInit(stub({ collections }))
+			onInit(typed({ collections }))
 		await expect(init({})).rejects.toThrow(/"media" isn't one/u)
 		await expect(init({ media: { config: {} } })).rejects.toThrow(/upload collection/u)
 		await expect(init({ media: { config: { upload: true } } })).resolves.toBeUndefined()
@@ -86,7 +87,7 @@ describe('stats options', () => {
 		expect(() =>
 			resolveOptions({
 				providers: [statsProvider()],
-				stats: { admin: { sections: [stub('charts')] } },
+				stats: { admin: { sections: [typed('charts')] } },
 			}),
 		).toThrow(/unknown section "charts"/u)
 	})
@@ -112,7 +113,7 @@ describe('stats options', () => {
 			resolveOptions({ providers: [statsProvider()], stats: { cacheSeconds: -1 } }),
 		).toThrow(/cacheSeconds/u)
 		expect(() =>
-			resolveOptions({ providers: [statsProvider()], stats: { defaultRange: stub('1y') } }),
+			resolveOptions({ providers: [statsProvider()], stats: { defaultRange: typed('1y') } }),
 		).toThrow(/defaultRange/u)
 		expect(() =>
 			resolveOptions({ providers: [statsProvider()], stats: { providers: ['nope'] } }),

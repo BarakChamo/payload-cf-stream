@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +6,9 @@ import type { Mock } from 'vitest'
 import type { PluginApi } from '../../src/components/api.js'
 import { useUploadQueue } from '../../src/components/useUploadQueue.js'
 import type { CreateUploadResult } from '../../src/types.js'
-import { must, stub } from './_helpers.js'
+// @vitest-environment happy-dom
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 
 interface Started {
 	callbacks: {
@@ -93,7 +94,7 @@ const uploaded: string[] = []
 
 const mount = async (options: Parameters<typeof useUploadQueue>[1] = {}, strict = false) => {
 	function Probe() {
-		queue = useUploadQueue(stub<PluginApi>({}), {
+		queue = useUploadQueue(typed<PluginApi>({}), {
 			...options,
 			onUploaded: (_r, f) => {
 				uploaded.push(f.name)
@@ -138,11 +139,11 @@ describe('useUploadQueue', () => {
 		})
 		await flush()
 		expect(started.map((s) => s.file.name)).toStrictEqual(['clip-1.mp4', 'clip-2.mp4'])
-		expect(must(started[0]).options.provider).toBe('mux')
+		expect(defined(started[0]).options.provider).toBe('mux')
 		expect(statuses()).toStrictEqual(['uploading', 'uploading', 'queued', 'queued', 'queued'])
 
 		await act(async () => {
-			must(started[1]).finish()
+			defined(started[1]).finish()
 		})
 		await flush()
 		expect(started.map((s) => s.file.name)).toStrictEqual([
@@ -173,18 +174,18 @@ describe('useUploadQueue', () => {
 			queue.add(files(2))
 		})
 		await flush()
-		const key = must(queue.items[0]).key
+		const key = defined(queue.items[0]).key
 		await act(async () => {
 			queue.pause(key)
 		})
 		await flush()
-		expect(must(started[0]).pause).toHaveBeenCalledWith()
+		expect(defined(started[0]).pause).toHaveBeenCalledWith()
 		expect(statuses()).toStrictEqual(['paused', 'queued'])
 		expect(started).toHaveLength(1)
 		await act(async () => {
 			queue.resume(key)
 		})
-		expect(must(started[0]).resume).toHaveBeenCalledWith()
+		expect(defined(started[0]).resume).toHaveBeenCalledWith()
 		expect(statuses()[0]).toBe('uploading')
 	})
 
@@ -196,18 +197,18 @@ describe('useUploadQueue', () => {
 		await flush()
 		// Still queued: never starts
 		await act(async () => {
-			queue.cancel(must(queue.items[1]).key)
+			queue.cancel(defined(queue.items[1]).key)
 		})
 		await act(async () => {
-			queue.cancel(must(queue.items[0]).key)
+			queue.cancel(defined(queue.items[0]).key)
 		})
 		await flush()
-		expect(must(started[0]).cancel).toHaveBeenCalledWith()
+		expect(defined(started[0]).cancel).toHaveBeenCalledWith()
 		expect(statuses()).toStrictEqual(['cancelled', 'cancelled'])
 		expect(started).toHaveLength(1)
 
 		await act(async () => {
-			queue.retry(must(queue.items[0]).key)
+			queue.retry(defined(queue.items[0]).key)
 		})
 		await flush()
 		expect(started).toHaveLength(2)
@@ -221,7 +222,7 @@ describe('useUploadQueue', () => {
 		})
 		await flush()
 		await act(async () => {
-			must(started[0]).fail('Upload failed (HTTP 413)')
+			defined(started[0]).fail('Upload failed (HTTP 413)')
 		})
 		await flush()
 		expect(queue.items[0]).toMatchObject({ error: 'Upload failed (HTTP 413)', status: 'error' })
@@ -235,7 +236,7 @@ describe('useUploadQueue', () => {
 		})
 		await flush()
 		await act(async () => {
-			must(started[0]).finish()
+			defined(started[0]).finish()
 		})
 		await flush()
 		await act(async () => {
@@ -256,7 +257,7 @@ describe('useUploadQueue', () => {
 			'clip-3.mp4',
 		])
 		await act(async () => {
-			must(started[0]).finish()
+			defined(started[0]).finish()
 		})
 		await flush()
 		expect(started.map((s) => s.file.name)).toStrictEqual([

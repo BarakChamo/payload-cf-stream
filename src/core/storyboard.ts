@@ -61,39 +61,54 @@ const parseVttTime = (value: string): number => {
 	return parts.reduce((total, part) => total * 60 + part, 0)
 }
 
+const XYWH = /^xywh=(?<x>\d+),(?<y>\d+),(?<w>\d+),(?<h>\d+)$/u
+
+/** @description The sprite tile of a `#xywh=x,y,w,h` fragment, if it is one. */
+const parseXywh = (fragment: string | undefined): StoryboardCue['xywh'] => {
+	if (fragment === undefined || fragment === '') {
+		return undefined
+	}
+	const groups = XYWH.exec(fragment)?.groups
+	if (groups === undefined) {
+		return undefined
+	}
+	return { h: Number(groups.h), w: Number(groups.w), x: Number(groups.x), y: Number(groups.y) }
+}
+
+/** @description One cue block of a thumbnails track, or `undefined` when it isn't a cue. */
+const parseCue = (block: string, baseUrl: string | undefined): StoryboardCue | undefined => {
+	const lines = block.split('\n').filter(Boolean)
+	const timing = lines.findIndex((line) => line.includes('-->'))
+	const timingLine = lines[timing]
+	const target = timing === -1 ? undefined : lines[timing + 1]?.trim()
+	if (timingLine === undefined || target === undefined || target === '') {
+		return undefined
+	}
+	// The timing line contains `-->` and split() returns at least one part, so the defaults are unused.
+	const [from = '', to = ''] = timingLine.split('-->')
+	const [href = '', fragment] = target.split('#')
+	const [end = ''] = to.trim().split(/\s/u)
+	const url = baseUrl !== undefined && baseUrl !== '' ? new URL(href, baseUrl).toString() : href
+	const xywh = parseXywh(fragment)
+	return {
+		end: parseVttTime(end),
+		start: parseVttTime(from),
+		url,
+		...(xywh === undefined ? {} : { xywh }),
+	}
+}
+
 /**
  * @description Reads a WebVTT thumbnails track. Relative image URLs are resolved against `baseUrl` (the track's
  * own URL), as players do.
  */
 export const parseStoryboardVtt = (text: string, baseUrl?: string): StoryboardCue[] => {
 	const cues: StoryboardCue[] = []
-	const blocks = text.replaceAll(/\r\n?/g, '\n').split(/\n{2,}/)
-	for (const block of blocks) {
-		const lines = block.split('\n').filter(Boolean)
-		const timing = lines.findIndex((line) => line.includes('-->'))
-		const target = timing !== -1 ? lines[timing + 1]?.trim() : undefined
-		if (timing === -1 || !target) {
-			continue
+	for (const block of text.replaceAll(/\r\n?/gu, '\n').split(/\n{2,}/u)) {
+		const cue = parseCue(block, baseUrl)
+		if (cue !== undefined) {
+			cues.push(cue)
 		}
-		const [from, to] = lines[timing]!.split('-->')
-		const [href, fragment] = target.split('#')
-		const url = baseUrl ? new URL(href!, baseUrl).toString() : href!
-		const match = fragment ? /^xywh=(\d+),(\d+),(\d+),(\d+)$/.exec(fragment) : null
-		cues.push({
-			end: parseVttTime(to!.trim().split(/\s/)[0]!),
-			start: parseVttTime(from!),
-			url,
-			...(match
-				? {
-						xywh: {
-							h: Number(match[4]),
-							w: Number(match[3]),
-							x: Number(match[1]),
-							y: Number(match[2]),
-						},
-					}
-				: {}),
-		})
 	}
 	return cues
 }
@@ -103,8 +118,11 @@ export const storyboardCueAt = (cues: StoryboardCue[], seconds: number): null | 
 	let low = 0
 	let high = cues.length - 1
 	while (low <= high) {
-		const mid = (low + high) >> 1
-		const cue = cues[mid]!
+		const mid = Math.floor((low + high) / 2)
+		const cue = cues[mid]
+		if (cue === undefined) {
+			break
+		}
 		if (seconds < cue.start) {
 			high = mid - 1
 		} else if (seconds >= cue.end) {
@@ -113,5 +131,6 @@ export const storyboardCueAt = (cues: StoryboardCue[], seconds: number): null | 
 			return cue
 		}
 	}
-	return cues.length > 0 && seconds >= cues.at(-1)!.end ? cues.at(-1)! : null
+	const last = cues.at(-1)
+	return last !== undefined && seconds >= last.end ? last : null
 }

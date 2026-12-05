@@ -1,6 +1,8 @@
 import { createPrivateKey, createSign } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 
+import { isRecord } from '../guards.js'
+
 /**
  * @description Token audiences (`aud`). A signed playback id needs one token per kind of request.
  *
@@ -62,7 +64,7 @@ export const parseMuxSigningKey = (privateKey: string): KeyObject => {
 		pem = Buffer.from(pem, 'base64').toString('utf8').trim()
 	}
 	// PEMs pasted into env files often carry literal "\n" sequences.
-	pem = pem.replaceAll('\\n', '\n')
+	pem = pem.replaceAll(String.raw`\n`, '\n')
 	if (!pem.includes('-----BEGIN')) {
 		throw new Error(
 			'A Mux signing key must be a PEM private key, or the base64-encoded PEM that Mux returns.',
@@ -89,9 +91,11 @@ export const signMuxToken = (args: SignMuxTokenArgs): string => {
 	if (!keyId) {
 		throw new Error('signMuxToken: keyId is required')
 	}
-	const aud = MUX_AUDIENCES[type]
-	if (!aud) {
-		throw new Error(`signMuxToken: unknown token type "${String(type)}"`)
+	// JavaScript callers may pass any type.
+	const audiences: Partial<Record<string, string>> = MUX_AUDIENCES
+	const aud = Object.hasOwn(audiences, type) ? audiences[type] : undefined
+	if (aud === undefined) {
+		throw new Error(`signMuxToken: unknown token type "${type}"`)
 	}
 	if (!(expiresIn > 0)) {
 		throw new Error('signMuxToken: expiresIn must be a positive number of seconds')
@@ -112,11 +116,13 @@ export const decodeMuxToken = (
 	token: string,
 ): { header: Record<string, unknown>; payload: Record<string, unknown> } => {
 	const [h, p] = token.split('.')
-	if (!h || !p) {
+	if (h === undefined || h === '' || p === undefined || p === '') {
 		throw new Error('Malformed token')
 	}
-	return {
-		header: JSON.parse(Buffer.from(h, 'base64url').toString('utf8')) as Record<string, unknown>,
-		payload: JSON.parse(Buffer.from(p, 'base64url').toString('utf8')) as Record<string, unknown>,
+	const header: unknown = JSON.parse(Buffer.from(h, 'base64url').toString('utf8'))
+	const payload: unknown = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'))
+	if (!isRecord(header) || !isRecord(payload)) {
+		throw new Error('Malformed token')
 	}
+	return { header, payload }
 }

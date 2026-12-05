@@ -4,4 +4,16 @@
 [global]
 disable = ["MD013"]
 cache-dir = "node_modules/.cache/rumdl"
-exclude = [".agents", ".claude", ".openhands", ".trail", "graft", "node_modules", "dist", "test-results", "playwright-report", "dev/.next", "skills-lock.json"]
+exclude = [
+	".agents",
+	".claude",
+	".openhands",
+	".trail",
+	"graft",
+	"node_modules",
+	"dist",
+	"test-results",
+	"playwright-report",
+	"dev/.next",
+	"skills-lock.json",
+]

@@ -4,7 +4,8 @@ import type { MuxEmbed } from '../../src/frontend/muxData.js'
 import { monitorMuxData, muxDataMetadata } from '../../src/frontend/muxData.js'
 import type { VideoSource } from '../../src/frontend/source.js'
 import { getVideoSource } from '../../src/frontend/source.js'
-import { must, stub } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 
 const source: VideoSource = {
 	assetId: 'asset1',
@@ -71,7 +72,7 @@ describe('monitorMuxData', () => {
 	it('monitors the element, with hls.js when given, and stops it', () => {
 		const monitor = vi.fn<MuxEmbed['monitor']>()
 		const destroy = vi.fn<() => void>()
-		const video = stub<HTMLMediaElement>({ mux: { destroy } })
+		const video = typed<HTMLMediaElement>({ mux: { destroy } })
 
 		class Hls {
 			public readonly name = 'hls.js'
@@ -95,10 +96,10 @@ describe('monitorMuxData', () => {
 
 	it('monitors a native player without hls.js options, and stopping is safe without a monitor', () => {
 		const monitor = vi.fn<MuxEmbed['monitor']>()
-		const video = stub<HTMLMediaElement>({})
+		const video = typed<HTMLMediaElement>({})
 		const stop = monitorMuxData({ monitor }, video, source, { debug: true })
 		const anyData: unknown = expect.any(Object)
-		expect(must(monitor.mock.calls[0], 'monitor call')[1]).toStrictEqual({
+		expect(defined(monitor.mock.calls[0], 'monitor call')[1]).toStrictEqual({
 			data: anyData,
 			debug: true,
 		})

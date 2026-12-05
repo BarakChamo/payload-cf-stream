@@ -95,7 +95,7 @@
 		"generate:importmap": "npm run dev:payload generate:importmap",
 		"generate:types": "npm run dev:payload generate:types",
 		"generate:bunny-types": "openapi-typescript https://video.bunnycdn.com/openapi/bunnynet-video-api.public.json -o src/providers/bunny/openapi.ts",
-		"typecheck": "tsc -p tsconfig.json --noEmit",
+		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.build.json --noEmit",
 		"lint": "oxlint",
 		"test": "npm run test:unit && npm run test:int",
 		"test:unit": "vitest run --project unit",

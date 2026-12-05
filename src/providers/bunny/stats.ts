@@ -3,10 +3,12 @@ import { fillSeries } from '../../core/stats.js'
 import type { BunnyHeatmap, BunnyStatistics } from './types.js'
 
 /** @description What Bunny's numbers mean (https://bunny.net/docs/stream/statistics). */
-export const BUNNY_STATS_DEFINITIONS: VideoStats['definitions'] = {
+const BUNNY_STATS_DEFINITIONS: VideoStats['definitions'] = {
 	views: "Playback starts in Bunny's player, counted once per viewer session per video",
 	watchTime: "Time spent watching in Bunny's player, as the player reports it; rewatches add to it",
 }
+
+const iso = (d: Date): string => d.toISOString().replace(/\.\d{3}Z$/u, 'Z')
 
 /**
  * @description Query parameters for `GET /library/{id}/statistics`. Bunny works in whole UTC days:
@@ -22,8 +24,6 @@ export const bunnyStatsParams = (
 	hourly: query.granularity === 'hour',
 })
 
-const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z')
-
 /**
  * @description Bunny reports watch time in seconds (undocumented; checked against a real library,
  * December 2026).
@@ -37,7 +37,7 @@ const seconds = (value: number | undefined) => Math.round(value ?? 0)
 const byBucket = (chart: null | Record<string, number> | undefined): Map<string, number> => {
 	const out = new Map<string, number>()
 	for (const [key, value] of Object.entries(chart ?? {})) {
-		const t = new Date(/[Z+]|-\d\d:\d\d$/.test(key) ? key : `${key}Z`)
+		const t = new Date(/[Z+]|-\d\d:\d\d$/u.test(key) ? key : `${key}Z`)
 		if (!Number.isNaN(t.getTime()) && typeof value === 'number') {
 			out.set(t.toISOString(), (out.get(t.toISOString()) ?? 0) + value)
 		}
@@ -50,7 +50,7 @@ const byBucket = (chart: null | Record<string, number> | undefined): Map<string,
  * dropped.
  */
 const countryCode = (key: string): null | string =>
-	/^[a-z]{2}$/i.test(key.trim()) ? key.trim().toUpperCase() : null
+	/^[a-z]{2}$/iu.test(key.trim()) ? key.trim().toUpperCase() : null
 
 const countries = (stats: BunnyStatistics): VideoStats['countries'] => {
 	const merged = new Map<string, { views: number; watchTimeSeconds: number }>()
@@ -60,7 +60,7 @@ const countries = (stats: BunnyStatistics): VideoStats['countries'] => {
 	) => {
 		for (const [key, value] of Object.entries(chart ?? {})) {
 			const country = countryCode(key)
-			if (country && typeof value === 'number') {
+			if (country !== null && typeof value === 'number') {
 				const entry = merged.get(country) ?? { views: 0, watchTimeSeconds: 0 }
 				entry[field] += field === 'watchTimeSeconds' ? seconds(value) : value
 				merged.set(country, entry)
@@ -70,8 +70,8 @@ const countries = (stats: BunnyStatistics): VideoStats['countries'] => {
 	add(stats.countryViewCounts, 'views')
 	add(stats.countryWatchTime, 'watchTimeSeconds')
 	return [...merged]
-		.map(([country, v]) => ({ country, ...v }))
-		.sort(
+		.map(([country, v]) => ({ country, views: v.views, watchTimeSeconds: v.watchTimeSeconds }))
+		.toSorted(
 			(a, b) =>
 				b.views - a.views ||
 				b.watchTimeSeconds - a.watchTimeSeconds ||
@@ -89,7 +89,8 @@ export const heatmapToRetention = (
 	const points = Object.entries(heatmap?.heatmap ?? {})
 		.map(([key, value]) => [Number(key), value] as const)
 		.filter(([i, value]) => Number.isInteger(i) && i >= 0 && typeof value === 'number')
-	if (points.length === 0 || points.every(([, value]) => !value)) {
+	// Also true without points.
+	if (points.every(([, value]) => !value)) {
 		return undefined
 	}
 	const out = Array.from({ length: Math.max(...points.map(([i]) => i)) + 1 }, () => 0)

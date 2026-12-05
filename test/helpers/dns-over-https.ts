@@ -28,14 +28,28 @@ interface Answer {
 	data: string
 	type: number
 }
+interface DohResponse {
+	Answer?: (Answer & { TTL?: number })[]
+	Status: number
+}
 
-const LOCAL = /(^localhost$|\.localhost$|\.local$|\.internal$|\.ts\.net$|^[^.]+$)/i
+const LOCAL = /(?:^localhost$|\.localhost$|\.local$|\.internal$|\.ts\.net$|^[^.]+$)/iu
 const DEFAULT_ENDPOINT = 'https://dns.google/resolve'
 
 export const dnsOverHttpsEnabled = (
 	env: Record<string, string | undefined> = process.env,
 ): boolean =>
 	['1', 'on', 'true', 'yes'].includes((env.VIDEO_LIVE_DNS_OVER_HTTPS ?? '').toLowerCase())
+
+const isDohResponse = (value: unknown): value is DohResponse =>
+	typeof value === 'object' && value !== null && 'Status' in value
+
+const toLookupOptions = (options: Callback | LookupOptions | number): LookupOptions => {
+	if (typeof options === 'object') {
+		return options
+	}
+	return typeof options === 'number' ? { family: options } : {}
+}
 
 /** @description IPv4 addresses for `hostname` from a JSON DNS-over-HTTPS endpoint. */
 export const resolveOverHttps = async (
@@ -47,7 +61,10 @@ export const resolveOverHttps = async (
 		headers: { accept: 'application/dns-json' },
 		signal: AbortSignal.timeout(5000),
 	})
-	const body = (await res.json()) as { Answer?: (Answer & { TTL?: number })[]; Status: number }
+	const body: unknown = await res.json()
+	if (!isDohResponse(body)) {
+		throw new Error(`DoH: unexpected response for ${hostname}`)
+	}
 	const answers = (body.Answer ?? []).filter((a) => a.type === 1)
 	if (body.Status !== 0 || answers.length === 0) {
 		throw new Error(`DoH: no A record for ${hostname} (status ${body.Status})`)
@@ -79,26 +96,37 @@ export const installDnsOverHttps = (endpoint = DEFAULT_ENDPOINT): (() => void) =
 		options: Callback | LookupOptions | number,
 		callback?: Callback,
 	) {
-		const cb = (typeof options === 'function' ? options : callback) as Callback
-		const opts: LookupOptions =
-			typeof options === 'object' ? options : typeof options === 'number' ? { family: options } : {}
+		const cb = typeof options === 'function' ? options : callback
+		if (cb === undefined) {
+			throw new TypeError('dns.lookup needs a callback')
+		}
+		const opts = toLookupOptions(options)
 		const fallback = () => {
-			;(systemLookup as (...args: unknown[]) => void).call(this, hostname, opts, cb)
+			Reflect.apply(systemLookup, this, [hostname, opts, cb])
 		}
 		if (isIP(hostname) || LOCAL.test(hostname) || hostname === dohHost || opts.family === 6) {
 			fallback()
 			return
 		}
 		resolve(hostname).then((addresses) => {
-			opts.all
-				? cb(
-						null,
-						addresses.map((address) => ({ address, family: 4 })),
-					)
-				: cb(null, addresses[0]!, 4)
+			const [first] = addresses
+			if (opts.all === true) {
+				cb(
+					null,
+					addresses.map((address) => ({ address, family: 4 })),
+				)
+				return
+			}
+			if (first !== undefined) {
+				cb(null, first, 4)
+				return
+			}
+			// Unreachable (resolveOverHttps never returns an empty list), but stay safe.
+			fallback()
 		}, fallback)
 	}
 
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- one implementation cannot spell out dns.lookup's overloads; it handles every call shape they allow
 	dns.lookup = lookup as typeof dns.lookup
 	return () => {
 		dns.lookup = systemLookup
@@ -106,5 +134,6 @@ export const installDnsOverHttps = (endpoint = DEFAULT_ENDPOINT): (() => void) =
 }
 
 if (dnsOverHttpsEnabled()) {
-	installDnsOverHttps(process.env.VIDEO_LIVE_DNS_OVER_HTTPS_URL || undefined)
+	const endpoint = process.env.VIDEO_LIVE_DNS_OVER_HTTPS_URL
+	installDnsOverHttps(endpoint === '' ? undefined : endpoint)
 }

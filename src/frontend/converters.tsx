@@ -29,12 +29,27 @@ export type VideoJSXConvertersArgs = {
  * Typed loosely so it works with the converter types of every Payload version.
  */
 export const videoJSXConverters = ({
+	apiBase,
+	className,
+	collectionSlug,
+	fetch,
+	options,
+	player,
 	slug = DEFAULT_VIDEO_BLOCK_SLUG,
-	...props
 }: VideoJSXConvertersArgs = {}): {
 	blocks: Record<string, (args: { node: { fields?: unknown } }) => ReactNode>
 } => ({
 	blocks: {
-		[slug]: ({ node }) => <VideoBlock {...props} block={node.fields} />,
+		[slug]: ({ node }) => (
+			<VideoBlock
+				apiBase={apiBase}
+				block={node.fields}
+				className={className}
+				collectionSlug={collectionSlug}
+				fetch={fetch}
+				options={options}
+				player={player}
+			/>
+		),
 	},
 })

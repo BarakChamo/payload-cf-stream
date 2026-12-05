@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { resolveOptions } from '../../src/options.js'
-import { must, stub } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 import {
 	base,
 	collection,
@@ -60,10 +61,10 @@ describe('watermark options', () => {
 			'imageUrl',
 			'profiles',
 		])
-		const access = must(watermarks.access)
+		const access = defined(watermarks.access)
 		expect(Object.keys(access).toSorted()).toStrictEqual(['create', 'delete', 'read', 'update'])
-		expect(must(access.read)(stub({}))).toBe(true)
-		const field = stub<{ access: { update: () => boolean }; relationTo: string }>(
+		expect(defined(access.read)(typed({}))).toBe(true)
+		const field = typed<{ access: { update: () => boolean }; relationTo: string }>(
 			fieldNamed(collection(config, 'videos').fields, 'watermark'),
 		)
 		expect(field.relationTo).toBe('logos')
@@ -102,10 +103,10 @@ describe('watermark options', () => {
 		expect(() => resolveOptions({ ...base, watermarks: { imageCollection: '' } })).toThrow(
 			/imageCollection/u,
 		)
-		expect(() => resolveOptions({ ...base, watermarks: { override: stub('x') } })).toThrow(
+		expect(() => resolveOptions({ ...base, watermarks: { override: typed('x') } })).toThrow(
 			/override/u,
 		)
-		expect(() => resolveOptions({ ...base, watermarks: stub('yes') })).toThrow(
+		expect(() => resolveOptions({ ...base, watermarks: typed('yes') })).toThrow(
 			/true, false or an object/u,
 		)
 		expect(() =>

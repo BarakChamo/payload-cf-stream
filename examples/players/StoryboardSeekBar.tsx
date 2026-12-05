@@ -14,31 +14,30 @@ import type { RefObject } from 'react'
 
 const WIDTH = 160
 
-export const StoryboardSeekBar = ({
+export function StoryboardSeekBar({
 	storyboard,
-	video,
+	videoRef,
 }: {
 	storyboard: string
-	video: RefObject<HTMLVideoElement | null>
-}) => {
+	videoRef: RefObject<HTMLVideoElement | null>
+}) {
 	const { frameAt } = useStoryboard(storyboard)
 	const [duration, setDuration] = useState(0)
 	const [hover, setHover] = useState<null | { left: number; seconds: number }>(null)
 
 	useEffect(() => {
-		const el = video.current
-		if (!el) {
-			return
-		}
+		const el = videoRef.current
 		const update = () => {
-			setDuration(Number.isFinite(el.duration) ? el.duration : 0)
+			if (el) {
+				setDuration(Number.isFinite(el.duration) ? el.duration : 0)
+			}
 		}
 		update()
-		el.addEventListener('durationchange', update)
+		el?.addEventListener('durationchange', update)
 		return () => {
-			el.removeEventListener('durationchange', update)
+			el?.removeEventListener('durationchange', update)
 		}
-	}, [video])
+	}, [videoRef])
 
 	const cue = hover ? frameAt(hover.seconds) : null
 	// Sprite tiles (`#xywh`) are shown at their own size; single images are scaled to WIDTH.
@@ -47,7 +46,11 @@ export const StoryboardSeekBar = ({
 	return (
 		<div
 			data-testid="storyboard-seekbar"
-			onClick={() => hover && video.current && (video.current.currentTime = hover.seconds)}
+			onClick={() => {
+				if (hover && videoRef.current) {
+					videoRef.current.currentTime = hover.seconds
+				}
+			}}
 			onPointerLeave={() => {
 				setHover(null)
 			}}

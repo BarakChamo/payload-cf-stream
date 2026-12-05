@@ -9,7 +9,7 @@ import {
 	videoDocId,
 } from '../../src/frontend/source.js'
 import type { VideoPlayback } from '../../src/types.js'
-import { must } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
 
 const base = 'https://customer-abc.cloudflarestream.com'
 const playback = (id = 'uid1', extra: Partial<VideoPlayback> = {}): VideoPlayback => ({
@@ -101,8 +101,8 @@ describe('getVideoSource', () => {
 
 describe('optional URLs', () => {
 	it('omits dash and watch when the provider has none', () => {
-		const { dash: _dash, watch: _watch, ...urls } = must(playback().urls)
-		const source = must(getVideoSource({ playback: { ...playback(), provider: 'mux', urls } }))
+		const { dash: _dash, watch: _watch, ...urls } = defined(playback().urls)
+		const source = defined(getVideoSource({ playback: { ...playback(), provider: 'mux', urls } }))
 		expect(source).toMatchObject({ hls: urls.hls, provider: 'mux' })
 		expect(source).not.toHaveProperty('dash')
 		expect(source).not.toHaveProperty('watch')
@@ -120,7 +120,7 @@ describe('videoDocId', () => {
 })
 
 describe('isVideoSourceExpired', () => {
-	const source = must(getVideoSource(playback()))
+	const source = defined(getVideoSource(playback()))
 
 	it('never expires unsigned sources', () => {
 		expect(isVideoSourceExpired(source)).toBe(false)
@@ -137,7 +137,7 @@ describe('isVideoSourceExpired', () => {
 })
 
 describe('videoIframeSrc', () => {
-	const source = must(getVideoSource(playback()))
+	const source = defined(getVideoSource(playback()))
 
 	it('returns the plain iframe URL without options', () => {
 		expect(videoIframeSrc(source)).toBe(`${base}/uid1/iframe`)
@@ -176,7 +176,7 @@ describe('videoIframeSrc', () => {
 })
 
 describe('videoAspectRatio', () => {
-	const source = must(getVideoSource({ height: 1920, playback: playback(), width: 1080 }))
+	const source = defined(getVideoSource({ height: 1920, playback: playback(), width: 1080 }))
 
 	it('prefers the option, then the video, then 16 / 9', () => {
 		expect(videoAspectRatio(source, { aspectRatio: '4 / 3' })).toBe('4 / 3')

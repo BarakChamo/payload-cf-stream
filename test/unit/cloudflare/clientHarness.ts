@@ -1,12 +1,13 @@
+import { vi } from 'vitest'
+
+import { CloudflareStreamError, StreamClient } from '../../../src/providers/cloudflare/client.js'
 /**
  * @description A scripted fetch for the StreamClient unit tests: each call takes the next queued
  * response (or response function) and is recorded for the assertions.
  */
-import { vi } from 'vitest'
-
-import { CloudflareStreamError, StreamClient } from '../../../src/providers/cloudflare/client.js'
+import { defined } from '../../helpers/defined.js'
+import { typed } from '../../helpers/typed.js'
 import { requestUrl } from '../_fetch.js'
-import { must, stub } from '../_helpers.js'
 
 export interface Call {
 	body?: BodyInit | null
@@ -43,7 +44,7 @@ export const setup = (...responses: (Response | ((call: Call) => Response))[]) =
 	const fetchMock = vi.fn<typeof fetch>(async (input, init = {}) => {
 		const call: Call = {
 			body: init.body,
-			headers: stub<Record<string, string>>(init.headers ?? {}),
+			headers: typed<Record<string, string>>(init.headers ?? {}),
 			method: init.method ?? 'GET',
 			url: requestUrl(input),
 		}
@@ -64,11 +65,11 @@ export const setup = (...responses: (Response | ((call: Call) => Response))[]) =
 }
 
 /** @description The recorded call at `index`, failing the test when there is none. */
-export const callAt = (calls: Call[], index: number): Call => must(calls[index], `call ${index}`)
+export const callAt = (calls: Call[], index: number): Call => defined(calls[index], `call ${index}`)
 
 /** @description The JSON body a call sent. */
 export const jsonBody = (call: Call): unknown => {
-	const body: unknown = JSON.parse(stub<string>(call.body))
+	const body: unknown = JSON.parse(typed<string>(call.body))
 	return body
 }
 
@@ -94,7 +95,7 @@ export const blobBody = (call: Call): Blob => {
 
 /** @description A Blob-like file of `size` bytes, too large to allocate, that slices on demand. */
 export const largeBlob = (size: number): Blob => {
-	const blob = stub<Blob>({
+	const blob = typed<Blob>({
 		size,
 		slice: (a: number, b: number) => new Blob([new Uint8Array(b - a)]),
 	})

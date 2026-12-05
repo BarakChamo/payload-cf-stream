@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
+import type { Locator } from '@playwright/test'
 
+import { defined } from '../helpers/defined.js'
 import { login } from './auth.js'
+import { fetchJson, readJson } from './http.js'
 
 /**
  * @description Frontend playback against a real provider account (E2E_REAL_PROVIDER=1): the example pages play
@@ -12,14 +15,27 @@ test.skip(
 	'Needs a real provider account (E2E_REAL_PROVIDER=1)',
 )
 
-const provider = process.env.VIDEO_PROVIDER || 'cloudflare'
+const { VIDEO_LIVE_IMPORT_URL, VIDEO_PROVIDER } = process.env
+const provider =
+	VIDEO_PROVIDER === undefined || VIDEO_PROVIDER === '' ? 'cloudflare' : VIDEO_PROVIDER
 const SAMPLE =
-	process.env.VIDEO_LIVE_IMPORT_URL ||
-	'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
+	VIDEO_LIVE_IMPORT_URL === undefined || VIDEO_LIVE_IMPORT_URL === ''
+		? 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
+		: VIDEO_LIVE_IMPORT_URL
+
+/** @description Whether setup got as far as creating the document (ids are never 0 or empty). */
+const wasCreated = (id: number | string | undefined): id is number | string =>
+	id !== undefined && id !== 0 && id !== ''
+
+/** @description The seconds the Bunny player example shows ("playing · 1.2s"). */
+const shownSeconds = async (state: Locator): Promise<number> => {
+	const text = defined(await state.textContent(), 'player state')
+	return Number(/·\s*(?<seconds>[-+]?[\d.]+)/u.exec(text)?.groups?.seconds)
+}
 
 test.describe('Real playback on the frontend', () => {
-	let videoId: number | string
-	let pageId: number | string
+	let videoId: number | string | undefined
+	let pageId: number | string | undefined
 
 	test.beforeAll(async ({ browser }) => {
 		test.setTimeout(600_000)
@@ -29,37 +45,39 @@ test.describe('Real playback on the frontend', () => {
 			data: { title: 'e2e real playback', url: SAMPLE },
 		})
 		expect(res.status()).toBe(201)
-		videoId = ((await res.json()) as { doc: { id: number | string } }).doc.id
+		const { doc: video } = await readJson<{ doc: { id: number | string } }>(res)
+		videoId = video.id
 		await expect
 			.poll(
-				async () =>
-					(
-						(await (await page.request.post(`/api/videos/${videoId}/sync`)).json()) as {
-							doc?: { status?: string }
-						}
-					).doc?.status,
+				async () => {
+					const synced = await fetchJson<{ doc?: { status?: string } }>(
+						page.request.post(`/api/videos/${video.id}/sync`),
+					)
+					return synced.doc?.status
+				},
 				{ intervals: [3000], timeout: 480_000 },
 			)
 			.toBe('ready')
 		const created = await page.request.post('/api/pages', {
 			data: {
-				heroVideo: videoId,
-				layout: [{ blockType: 'video', caption: 'Real clip', video: videoId }],
+				heroVideo: video.id,
+				layout: [{ blockType: 'video', caption: 'Real clip', video: video.id }],
 				title: 'Real playback page',
 			},
 		})
 		expect(created.status()).toBe(201)
-		pageId = ((await created.json()) as { doc: { id: number | string } }).doc.id
+		const { doc } = await readJson<{ doc: { id: number | string } }>(created)
+		pageId = doc.id
 		await page.close()
 	})
 
 	test.afterAll(async ({ browser }) => {
 		const page = await browser.newPage()
 		await login(page)
-		if (pageId) {
+		if (wasCreated(pageId)) {
 			await page.request.delete(`/api/pages/${pageId}`)
 		}
-		if (videoId) {
+		if (wasCreated(videoId)) {
 			await page.request.delete(`/api/videos/${videoId}`)
 		}
 		await page.close()
@@ -67,7 +85,7 @@ test.describe('Real playback on the frontend', () => {
 
 	test('hls.js loads the real HLS stream', async ({ page }) => {
 		// Hls.js fetches playlists and media with XHR/fetch. Playwright's Chromium has no H.264 decoder,
-		// So the check is that real playlists and media segments arrive, not that frames decode.
+		// so the check is that real playlists and media segments arrive, not that frames decode.
 		const loaded: { playlist: boolean; status: number; url: string }[] = []
 		page.on('response', (res) => {
 			if (
@@ -75,7 +93,7 @@ test.describe('Real playback on the frontend', () => {
 				new URL(res.url()).hostname !== 'localhost'
 			) {
 				loaded.push({
-					playlist: /mpegurl/i.test(res.headers()['content-type'] ?? ''),
+					playlist: /mpegurl/iu.test(res.headers()['content-type'] ?? ''),
 					status: res.status(),
 					url: res.url(),
 				})
@@ -93,17 +111,17 @@ test.describe('Real playback on the frontend', () => {
 			.toBe(true)
 		expect(loaded.filter((r) => r.status >= 400)).toEqual([])
 		// The poster loads from the provider's CDN too (in the browser, with the page's Referer).
-		const poster = (await hero.getAttribute('poster'))!
+		const poster = defined(await hero.getAttribute('poster'), 'poster')
 		const posterWidth = await page.evaluate(
 			async (src) =>
 				new Promise<number>((resolve) => {
 					const img = new Image()
-					img.onload = () => {
+					img.addEventListener('load', () => {
 						resolve(img.naturalWidth)
-					}
-					img.onerror = () => {
+					})
+					img.addEventListener('error', () => {
 						resolve(0)
-					}
+					})
 					img.src = src
 				}),
 			poster,
@@ -129,13 +147,13 @@ test.describe('Real playback on the frontend', () => {
 		await page.getByRole('button', { name: 'Play' }).click()
 		await expect(state).toHaveAttribute('data-player-state', 'playing', { timeout: 30_000 })
 		await expect
-			.poll(async () => Number.parseFloat((await state.textContent())!.split('·')[1]!), {
+			.poll(async () => shownSeconds(state), {
 				timeout: 30_000,
 			})
 			.toBeGreaterThan(0.5)
 		await page.getByRole('button', { name: 'Jump to 0:05' }).click()
 		await expect
-			.poll(async () => Number.parseFloat((await state.textContent())!.split('·')[1]!), {
+			.poll(async () => shownSeconds(state), {
 				timeout: 30_000,
 			})
 			.toBeGreaterThanOrEqual(5)

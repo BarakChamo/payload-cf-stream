@@ -6,15 +6,18 @@
  */
 import type { Access, AccessArgs, AccessResult, Where } from 'payload'
 
+import { isNonEmptyString, isRecord } from './utils/guards.js'
+
 const combine = (results: AccessResult[]): AccessResult => {
 	if (results.some((r) => r === true)) {
 		return true
 	}
-	const wheres = results.filter((r): r is Where => typeof r === 'object' && r !== null)
-	if (wheres.length === 0) {
+	const wheres = results.filter((r): r is Where => isRecord(r))
+	const [first] = wheres
+	if (first === undefined) {
 		return false
 	}
-	return wheres.length === 1 ? wheres[0]! : { or: wheres }
+	return wheres.length === 1 ? first : { or: wheres }
 }
 
 /**
@@ -24,7 +27,7 @@ const combine = (results: AccessResult[]): AccessResult => {
 export const anyOf =
 	(...checks: Access[]): Access =>
 	async (args: AccessArgs) =>
-		combine(await Promise.all(checks.map((check) => check(args))))
+		combine(await Promise.all(checks.map(async (check) => check(args))))
 
 /**
  * @description Videos owned by the logged-in user (needs `ownership` in the plugin options). Users
@@ -33,8 +36,16 @@ export const anyOf =
 export const isVideoOwner =
 	({ collection, field = 'owner' }: { collection?: string; field?: string } = {}): Access =>
 	({ req }) => {
-		const user = req.user as null | undefined | { collection?: string; id: number | string }
-		if (!user || (collection && user.collection && user.collection !== collection)) {
+		const user: unknown = req.user
+		if (!isRecord(user)) {
+			return false
+		}
+		const userCollection = user.collection
+		if (
+			isNonEmptyString(collection) &&
+			isNonEmptyString(userCollection) &&
+			userCollection !== collection
+		) {
 			return false
 		}
 		return { [field]: { equals: user.id } }

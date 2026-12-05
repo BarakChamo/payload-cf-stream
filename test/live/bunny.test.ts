@@ -9,33 +9,47 @@
  * on), BUNNY_STREAM_WEBHOOK_SECRET (the Read-Only API key). These runs also answer the open
  * questions in docs/providers/bunny.md (fetch response id, `-auto` caption tags, webhook key).
  */
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
-import * as tus from 'tus-js-client'
+import { Upload } from 'tus-js-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { BunnyStreamClient } from '../../src/providers/bunny/client.js'
 import { bunnyOptionsFromEnv } from '../../src/providers/bunny/env.js'
 import type { BunnyStreamProvider } from '../../src/providers/bunny/provider.js'
 import { bunnyStream } from '../../src/providers/bunny/provider.js'
+import { defined } from '../helpers/defined.js'
+import { CREATOR, isSet, PUBLIC_SAMPLE, readFixture, readFixtureText } from './live.shared.js'
+import type { Fixture } from './live.shared.js'
 
 const env = bunnyOptionsFromEnv()
-const enabled = Boolean(env?.libraryId && env.apiKey && env.cdnHostname)
-const CREATOR = 'payload-video-streaming-test'
-const fixtures = path.resolve(import.meta.dirname, '../fixtures')
-const SMALL = readFileSync(path.join(fixtures, 'sample-2s.mp4'))
-const VTT = readFileSync(path.join(fixtures, 'sample.en.vtt'), 'utf8')
-const PUBLIC_SAMPLE =
-	process.env.VIDEO_LIVE_IMPORT_URL ||
-	'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
+const enabled =
+	env !== null && Boolean(env.libraryId) && isSet(env.apiKey) && isSet(env.cdnHostname)
+// Fetch like a page would: libraries with "Block direct URL file access" (verified on a real library)
+// answer 403 to requests without a Referer, and browsers send one.
+const page = { headers: { referer: 'https://example.com/watch' } }
 
 const created = new Set<string>()
+
+/** @description The first URI line of an HLS playlist. */
+const firstUri = (playlist: string): string =>
+	defined(
+		playlist.split('\n').find((l) => l !== '' && !l.startsWith('#')),
+		'a URI line in the playlist',
+	)
+
+const statusOf = async (url: string, init?: RequestInit): Promise<number> => {
+	const res = await fetch(url, init)
+	return res.status
+}
 
 describe.skipIf(!enabled)('live Bunny Stream', () => {
 	let provider: BunnyStreamProvider
 	let client: BunnyStreamClient
 	let readyId: string
+	let options: NonNullable<typeof env>
+	let small: Fixture
+	let vtt: string
 
 	const waitReady = async (guid: string, timeoutMs = 300_000) => {
 		const start = Date.now()
@@ -44,17 +58,20 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 			if (asset?.status === 'error') {
 				throw new Error(`Video ${guid} failed: ${asset.error?.code} ${asset.error?.message}`)
 			}
-			if (asset?.readyToStream) {
+			if (asset?.readyToStream === true) {
 				return asset
 			}
-			await new Promise((r) => setTimeout(r, 3000))
+			await sleep(3000)
 		}
 		throw new Error(`Video ${guid} not ready after ${timeoutMs}ms`)
 	}
 
-	beforeAll(() => {
-		provider = bunnyStream(env!)
+	beforeAll(async () => {
+		options = defined(env, 'Bunny Stream options')
+		provider = bunnyStream(options)
 		client = provider.client
+		small = await readFixture('sample-2s.mp4')
+		vtt = await readFixtureText('sample.en.vtt')
 	})
 
 	afterAll(async () => {
@@ -67,15 +84,16 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 		const upload = await provider.createDirectUpload({
 			creator: CREATOR,
 			signedPlayback: false,
-			size: SMALL.length,
+			size: small.length,
 			title: 'payload-video-streaming live: tus',
 		})
 		if (upload.protocol !== 'tus') {
 			throw new Error('expected a tus upload')
 		}
-		created.add(upload.ref.assetId!)
+		const assetId = defined(upload.ref.assetId, 'assetId')
+		created.add(assetId)
 		await new Promise<void>((resolve, reject) => {
-			new tus.Upload(SMALL, {
+			new Upload(small, {
 				endpoint: upload.endpoint,
 				headers: upload.headers,
 				metadata: { filetype: 'video/mp4', ...upload.metadata },
@@ -86,14 +104,14 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 				retryDelays: [0, 1000, 3000],
 			}).start()
 		})
-		const asset = await waitReady(upload.ref.assetId!)
+		const asset = await waitReady(assetId)
 		expect(asset.duration).toBeGreaterThan(1)
 		expect(asset.creator).toBe(CREATOR)
 		readyId = asset.assetId
 	})
 
 	it('serves the playback URLs (signed when the library uses token authentication)', async () => {
-		const asset = (await provider.getAsset({ assetId: readyId }))!
+		const asset = defined(await provider.getAsset({ assetId: readyId }), 'asset')
 		const result = await provider.playback(
 			{
 				assetId: readyId,
@@ -102,96 +120,93 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 			},
 			{ allowNetwork: true, expiresIn: 600, sign: true },
 		)
-		// Fetch like a page would: libraries with "Block direct URL file access" (verified on a real library)
-		// Answer 403 to requests without a Referer, and browsers send one.
-		const page = { headers: { referer: 'https://example.com/watch' } }
-		const manifest = await fetch(result.urls!.hls, page)
+		const urls = defined(result.urls, 'playback URLs')
+		const manifest = await fetch(urls.hls, page)
 		expect(manifest.status).toBe(200)
 		await expect(manifest.text()).resolves.toContain('#EXTM3U')
-		expect((await fetch(result.urls!.thumbnail, page)).status).toBe(200)
-		expect((await fetch(result.urls!.iframe, page)).status).toBe(200)
+		await expect(statusOf(urls.thumbnail, page)).resolves.toBe(200)
+		await expect(statusOf(urls.iframe, page)).resolves.toBe(200)
 		// Without a Referer: 200, or 403 when the library blocks direct access. Anything else is a bug.
-		expect([200, 403]).toContain((await fetch(result.urls!.hls)).status)
+		expect([200, 403]).toContain(await statusOf(urls.hls))
 	})
 
-	it.skipIf(!env?.embedTokenKey)(
+	it.skipIf(!isSet(env?.embedTokenKey))(
 		'enforces the embed view token: unsigned, expired and tampered player URLs are refused',
 		async () => {
 			const signed = await provider.playback(
 				{ assetId: readyId, signedPlayback: true },
 				{ allowNetwork: true, expiresIn: 600, sign: true },
 			)
-			const iframe = signed.urls!.iframe
-			expect((await fetch(iframe)).status).toBe(200)
-			expect(
-				(await fetch(`https://player.mediadelivery.net/embed/${env!.libraryId}/${readyId}`)).status,
-			).toBe(403)
+			const { iframe } = defined(signed.urls, 'signed playback URLs')
+			await expect(statusOf(iframe)).resolves.toBe(200)
+			await expect(
+				statusOf(`https://player.mediadelivery.net/embed/${options.libraryId}/${readyId}`),
+			).resolves.toBe(403)
 			const tampered = iframe.replace(
-				/token=([0-9a-f])/,
+				/token=(?<first>[0-9a-f])/u,
 				(_, c: string) => `token=${c === 'a' ? 'b' : 'a'}`,
 			)
-			expect((await fetch(tampered)).status).toBe(403)
+			await expect(statusOf(tampered)).resolves.toBe(403)
 			const expired = await provider.playback(
 				{ assetId: readyId, signedPlayback: true },
 				{ allowNetwork: true, expiresIn: -60, sign: true },
 			)
-			expect((await fetch(expired.urls!.iframe)).status).toBe(403)
+			await expect(statusOf(defined(expired.urls, 'expired URLs').iframe)).resolves.toBe(403)
 		},
 	)
 
-	it.skipIf(!env?.cdnTokenKey)(
+	it.skipIf(!isSet(env?.cdnTokenKey))(
 		'enforces the CDN token: segments inherit the directory token, players may add parameters',
 		async () => {
-			const page = { headers: { referer: 'https://example.com/watch' } }
-			const sign = async (p: BunnyStreamProvider, expiresIn = 600) =>
-				p.playback(
+			const sign = async (p: BunnyStreamProvider, expiresIn = 600) => {
+				const result = await p.playback(
 					{ assetId: readyId, signedPlayback: true },
 					{ allowNetwork: true, expiresIn, sign: true },
 				)
-			const { urls } = await sign(provider)
-			const master = await fetch(urls!.hls, page)
+				return defined(result.urls, 'signed playback URLs')
+			}
+			const urls = await sign(provider)
+			const master = await fetch(urls.hls, page)
 			expect(master.status).toBe(200)
 			// Relative playlist and segment URLs keep the token in the path.
-			const variant = new URL(
-				(await master.text()).split('\n').find((l) => l && !l.startsWith('#'))!,
-				urls!.hls,
-			).toString()
+			const variant = new URL(firstUri(await master.text()), urls.hls).toString()
 			const playlist = await fetch(variant, page)
 			expect(playlist.status).toBe(200)
-			const segment = new URL(
-				(await playlist.text()).split('\n').find((l) => l && !l.startsWith('#'))!,
-				variant,
-			).toString()
-			expect((await fetch(segment, page)).status).toBe(200)
+			const segment = new URL(firstUri(await playlist.text()), variant).toString()
+			await expect(statusOf(segment, page)).resolves.toBe(200)
 			// Token_ignore_params: parameters added by players (CMCD, cache busting) still pass.
-			expect((await fetch(`${segment}?CMCD=sid%3D%22x%22`, page)).status).toBe(200)
+			await expect(statusOf(`${segment}?CMCD=sid%3D%22x%22`, page)).resolves.toBe(200)
 			// Unsigned and expired URLs are refused.
-			const base = `https://${env!.cdnHostname}/${readyId}`
-			expect((await fetch(`${base}/playlist.m3u8`, page)).status).toBe(403)
-			expect((await fetch(`${base}/thumbnail.jpg`, page)).status).toBe(403)
-			expect((await fetch((await sign(provider, -60)).urls!.hls, page)).status).toBe(403)
+			const base = `https://${options.cdnHostname}/${readyId}`
+			await expect(statusOf(`${base}/playlist.m3u8`, page)).resolves.toBe(403)
+			await expect(statusOf(`${base}/thumbnail.jpg`, page)).resolves.toBe(403)
+			const expired = await sign(provider, -60)
+			await expect(statusOf(expired.hls, page)).resolves.toBe(403)
 			// Strict signing (ignoreTokenParams: false) rejects parameters it didn't sign.
 			const strict = bunnyStream({
-				...env!,
-				playback: { ...env!.playback, ignoreTokenParams: false },
+				...options,
+				playback: { ...options.playback, ignoreTokenParams: false },
 			})
-			const strictHls = (await sign(strict)).urls!.hls
-			expect((await fetch(strictHls, page)).status).toBe(200)
-			expect((await fetch(`${strictHls}?cb=1`, page)).status).toBe(403)
+			const { hls: strictHls } = await sign(strict)
+			await expect(statusOf(strictHls, page)).resolves.toBe(200)
+			await expect(statusOf(`${strictHls}?cb=1`, page)).resolves.toBe(403)
 		},
 	)
 
 	it('uploads and deletes a caption track', async () => {
 		// Bunny takes the caption file itself, so the public-URL context is never used.
-		const context = { publicUrl: async () => Promise.reject(new Error('not used by Bunny')) }
-		await provider.captions.upload!({ assetId: readyId }, 'en', VTT, context)
-		expect((await provider.captions.list({ assetId: readyId })).map((c) => c.language)).toContain(
-			'en',
-		)
+		const context = {
+			publicUrl: async (): Promise<string> => {
+				throw new Error('not used by Bunny')
+			},
+		}
+		const upload = defined(provider.captions.upload?.bind(provider.captions), 'captions.upload')
+		await upload({ assetId: readyId }, 'en', vtt, context)
+		const listed = await provider.captions.list({ assetId: readyId })
+		expect(listed.map((c) => c.language)).toContain('en')
 		await provider.captions.remove({ assetId: readyId }, 'en')
-		expect(
-			(await provider.captions.list({ assetId: readyId })).map((c) => c.language),
-		).not.toContain('en')
+		const after = await provider.captions.list({ assetId: readyId })
+		expect(after.map((c) => c.language)).not.toContain('en')
 	})
 
 	it('updates the title and meta tags', async () => {
@@ -216,8 +231,8 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
 	})
 
 	it('lists the library (adoptExisting)', async () => {
-		const page = await provider.listAssets({ creator: CREATOR })
-		expect(page.assets.map((a) => a.assetId)).toContain(readyId)
+		const listed = await provider.listAssets({ creator: CREATOR })
+		expect(listed.assets.map((a) => a.assetId)).toContain(readyId)
 	})
 
 	it('deletes videos', async () => {

@@ -2,8 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from 'react'
 
-import type { Downloads, DownloadType } from '../core/provider.js'
+import type { Downloads, DownloadState, DownloadType } from '../core/provider.js'
 import type { PluginApi } from './api.js'
+import { errorMessage } from './errorMessage.js'
 import { stateText } from './format.js'
 import { Notice, PvsButton, StatusPill } from './ui.js'
 import { useT } from './useT.js'
@@ -13,12 +14,18 @@ const LABELS = {
 	default: 'payload-video-streaming:downloadVideo',
 } as const
 
+const DEFAULT_TYPES: readonly DownloadType[] = ['default', 'audio']
+
 /** @description Enables / removes MP4 and audio-only downloads and shows their progress. */
-export const DownloadsPanel: React.FC<{
+export function DownloadsPanel({
+	id,
+	api,
+	types = DEFAULT_TYPES,
+}: {
 	api: PluginApi
 	id: number | string
 	types?: readonly DownloadType[]
-}> = ({ id, api, types = ['default', 'audio'] }) => {
+}): React.JSX.Element {
 	const t = useT()
 	const [downloads, setDownloads] = useState<Downloads | null>(null)
 	const [busy, setBusy] = useState(false)
@@ -27,25 +34,37 @@ export const DownloadsPanel: React.FC<{
 	const [actionError, setActionError] = useState<null | string>(null)
 	const error = actionError ?? loadError
 
-	const load = useCallback(async () => {
-		try {
-			const { downloads: d } = await api.downloads(id)
-			setDownloads(d)
-			setLoadError(null)
-		} catch (error_) {
-			setLoadError((error_ as Error).message)
-		}
-	}, [api, id])
+	const load = useCallback(
+		async () =>
+			api.downloads(id).then(
+				({ downloads: d }) => {
+					setDownloads(d)
+					setLoadError(null)
+				},
+				(error_: unknown) => {
+					setLoadError(errorMessage(error_))
+				},
+			),
+		[api, id],
+	)
 
 	useEffect(() => {
 		void load()
 	}, [load])
 
 	useEffect(() => {
-		if (!downloads || !Object.values(downloads).some((d) => d?.status === 'processing')) {
-			return
-		}
-		const timer = setTimeout(() => void load(), 3000)
+		// The values come from the server and may be null.
+		const processing =
+			downloads !== null &&
+			Object.values(downloads).some(
+				(d: DownloadState | null | undefined) => d?.status === 'processing',
+			)
+		// Clearing an undefined timer is a no-op, so every run returns the same cleanup.
+		const timer = processing
+			? setTimeout(() => {
+					void load()
+				}, 3000)
+			: undefined
 		return () => {
 			clearTimeout(timer)
 		}
@@ -58,10 +77,9 @@ export const DownloadsPanel: React.FC<{
 			await fn()
 			await load()
 		} catch (error_) {
-			setActionError((error_ as Error).message)
-		} finally {
-			setBusy(false)
+			setActionError(errorMessage(error_))
 		}
+		setBusy(false)
 	}
 
 	return (
@@ -92,7 +110,7 @@ export const DownloadsPanel: React.FC<{
 									)}
 								</span>
 								<span className="pvs-actions pvs-actions--end">
-									{d?.status === 'ready' && d.url && (
+									{d?.status === 'ready' && typeof d.url === 'string' && d.url !== '' && (
 										<a href={d.url} rel="noreferrer" target="_blank">
 											{t('payload-video-streaming:downloadOpen')}
 										</a>
@@ -100,14 +118,18 @@ export const DownloadsPanel: React.FC<{
 									{d ? (
 										<PvsButton
 											disabled={busy}
-											onClick={() => void run(async () => api.deleteDownload(id, type))}
+											onClick={() => {
+												void run(async () => api.deleteDownload(id, type))
+											}}
 										>
 											{t('payload-video-streaming:downloadRemove')}
 										</PvsButton>
 									) : (
 										<PvsButton
 											disabled={busy}
-											onClick={() => void run(async () => api.createDownload(id, type))}
+											onClick={() => {
+												void run(async () => api.createDownload(id, type))
+											}}
 											testId={`video-enable-${type}`}
 										>
 											{t('payload-video-streaming:downloadEnable')}
@@ -119,7 +141,7 @@ export const DownloadsPanel: React.FC<{
 					})}
 				</ul>
 			)}
-			{error && <Notice tone="danger">{error}</Notice>}
+			{error !== null && error !== '' && <Notice tone="danger">{error}</Notice>}
 			<span className="pvs-muted">{t('payload-video-streaming:downloadsSignedHint')}</span>
 		</section>
 	)

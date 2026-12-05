@@ -7,7 +7,7 @@ import { Video, VideoBlock } from '../../src/frontend/Video.js'
 import type { VideoPlayerProps } from '../../src/frontend/VideoIframe.js'
 import { VideoIframe } from '../../src/frontend/VideoIframe.js'
 import type { VideoPlayback } from '../../src/types.js'
-import { must } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
 
 const base = 'https://customer-abc.cloudflarestream.com'
 const playback = (extra: Partial<VideoPlayback> = {}): VideoPlayback => ({
@@ -51,7 +51,7 @@ describe('VideoIframe', () => {
 		const out = html(
 			<VideoIframe
 				options={{ autoplay: true, startTime: 3 }}
-				source={must(getVideoSource(video))}
+				source={defined(getVideoSource(video))}
 				title="Launch"
 			/>,
 		)
@@ -145,11 +145,11 @@ describe('videoJSXConverters', () => {
 		const { blocks } = videoJSXConverters()
 		expect(Object.keys(blocks)).toStrictEqual(['video'])
 		expect(
-			html(<>{must(blocks.video)({ node: { fields: { blockType: 'video', video } } })}</>),
+			html(<>{defined(blocks.video)({ node: { fields: { blockType: 'video', video } } })}</>),
 		).toContain('<iframe')
 
 		const custom = videoJSXConverters({ slug: 'clip', player: NativePlayer })
-		expect(html(<>{must(custom.blocks.clip)({ node: { fields: { video } } })}</>)).toContain(
+		expect(html(<>{defined(custom.blocks.clip)({ node: { fields: { video } } })}</>)).toContain(
 			'data-player="native"',
 		)
 	})
@@ -157,7 +157,7 @@ describe('videoJSXConverters', () => {
 
 describe('iframe options per provider', () => {
 	it('leaves the iframe URL of providers without an option table untouched', () => {
-		const source = { ...must(getVideoSource(video)), provider: 'unknown' }
+		const source = { ...defined(getVideoSource(video)), provider: 'unknown' }
 		expect(
 			html(<VideoIframe options={{ autoplay: true, startTime: 3 }} source={source} title="x" />),
 		).toContain(`src="${base}/uid1/iframe"`)

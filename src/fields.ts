@@ -1,27 +1,32 @@
 import type { Field, FieldHook, PayloadRequest, RelationshipField } from 'payload'
 
 import { DEFAULT_COLLECTION_SLUG } from './options.js'
+import { isRecord, optional } from './utils/guards.js'
+
+type VideoId = number | string
+
+const isIdSet = (value: unknown): value is Set<VideoId> => value instanceof Set
 
 /** @description `req.context` key holding the ids of the videos a request's documents embed. */
-export const embeddedVideosKey = (collectionSlug: string): string =>
+const embeddedVideosKey = (collectionSlug: string): string =>
 	`payload-video-streaming:embedded:${collectionSlug}`
 
 /** @description Ids of the videos that documents read in this request embed through `videoField()`. */
 export const embeddedVideoIds = (
 	req: Pick<PayloadRequest, 'context'>,
 	collectionSlug: string,
-): (number | string)[] => {
-	const set = req.context?.[embeddedVideosKey(collectionSlug)]
-	return set instanceof Set ? [...(set as Set<number | string>)] : []
+): VideoId[] => {
+	// `context` is typed as always set, but callers outside a Payload request may omit it.
+	const set = optional(req.context)?.[embeddedVideosKey(collectionSlug)]
+	return isIdSet(set) ? [...set] : []
 }
 
 const idOf = (value: unknown): number | string | undefined => {
 	if (typeof value === 'string' || typeof value === 'number') {
 		return value
 	}
-	if (value && typeof value === 'object') {
-		const v = value as { id?: unknown; value?: unknown }
-		return idOf('value' in v ? v.value : v.id)
+	if (isRecord(value)) {
+		return idOf('value' in value ? value.value : value.id)
 	}
 	return undefined
 }
@@ -33,16 +38,18 @@ const idOf = (value: unknown): number | string | undefined => {
  */
 const rememberEmbedded =
 	(collectionSlug: string): FieldHook =>
-	({ req, value }) => {
-		const ids = (Array.isArray(value) ? value : [value]).map(idOf).filter((id) => id !== undefined)
-		if (ids.length > 0 && req?.context) {
+	({ req, value }: { req?: PayloadRequest; value?: unknown }) => {
+		const values: unknown[] = Array.isArray(value) ? value : [value]
+		const ids = values.map((v) => idOf(v)).filter((id) => id !== undefined)
+		const context = req?.context
+		if (ids.length > 0 && isRecord(context)) {
 			const key = embeddedVideosKey(collectionSlug)
-			const set =
-				(req.context[key] as Set<number | string> | undefined) ?? new Set<number | string>()
+			const existing = context[key]
+			const set = isIdSet(existing) ? existing : new Set<VideoId>()
 			for (const id of ids) {
 				set.add(id)
 			}
-			req.context[key] = set
+			context[key] = set
 		}
 		return value
 	}
@@ -72,8 +79,10 @@ export const videoField = ({
 	...rest
 }: VideoFieldArgs): Field => {
 	const admin = (rest.admin ?? {}) as NonNullable<RelationshipField['admin']>
+	const customField = admin.components?.Field
+	const hasCustomField = customField !== undefined && customField !== false && customField !== ''
 	const withUpload =
-		upload && !admin.components?.Field
+		upload && !hasCustomField
 			? {
 					...admin,
 					components: {
@@ -85,6 +94,7 @@ export const videoField = ({
 					},
 				}
 			: rest.admin
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `rest` is RelationshipField's single/polymorphic union, which TS can't recombine with a runtime slug
 	return {
 		...rest,
 		name,

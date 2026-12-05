@@ -5,7 +5,7 @@ import { muxOverlayInput } from '../../../src/providers/mux/mapping.js'
 import { muxVideo } from '../../../src/providers/mux/provider.js'
 import type { MuxVideoProvider } from '../../../src/providers/mux/provider.js'
 import { FakeMux } from '../../../src/testing/mux.js'
-import { must } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
 
 const SPEC: WatermarkSpec = {
 	imageUrl: 'https://example.com/logo.png',
@@ -67,8 +67,8 @@ describe('Mux overlays against the fake', () => {
 
 	const settings = { signedPlayback: false, title: 'Clip', watermark: SPEC }
 	const newAssetSettings = (uploadId: null | string | undefined) => {
-		const upload = must(fake.uploads.get(must(uploadId, 'upload id')), 'upload')
-		return must(upload.new_asset_settings, 'new_asset_settings')
+		const upload = defined(fake.uploads.get(defined(uploadId, 'upload id')), 'upload')
+		return defined(upload.new_asset_settings, 'new_asset_settings')
 	}
 
 	it('declares overlay watermarks, without profiles', () => {

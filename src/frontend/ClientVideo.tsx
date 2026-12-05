@@ -1,10 +1,13 @@
 'use client'
 
+import type { JSX } from 'react'
+
 import type { VideoPlayerOptions } from './source.js'
 import type { UseVideoSourceOptions } from './useVideoSource.js'
 import { useVideoSource } from './useVideoSource.js'
 import type { VideoPlayerComponent } from './VideoIframe.js'
-import { VideoIframe, VideoPlaceholder } from './VideoIframe.js'
+import { VideoIframe } from './VideoIframe.js'
+import { VideoPlaceholder } from './VideoPlaceholder.js'
 
 export type ClientVideoProps = {
 	className?: string
@@ -19,17 +22,19 @@ export type ClientVideoProps = {
 	video: unknown
 } & UseVideoSourceOptions
 
+const NO_OPTIONS: VideoPlayerOptions = {}
+
 /** @description Client-side counterpart of `Video`: fetches the source in the browser when needed. */
-export const ClientVideo = ({
+export function ClientVideo({
 	apiBase,
 	className,
 	collectionSlug,
 	fetch,
-	options = {},
+	options = NO_OPTIONS,
 	player: Player = VideoIframe,
 	title,
 	video,
-}: ClientVideoProps) => {
+}: ClientVideoProps): JSX.Element {
 	const { error, source } = useVideoSource(video, { apiBase, collectionSlug, fetch })
 	if (error) {
 		return (

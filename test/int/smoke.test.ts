@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { CAPABILITIES, setupTestPayload, SLUG } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
+import { cleanup, json } from './_helpers.js'
+import type { UploadResponse } from './_helpers.js'
 
 let ctx: TestContext
 beforeAll(async () => {
@@ -9,7 +11,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 describe('smoke', () => {
@@ -19,8 +21,9 @@ describe('smoke', () => {
 			as: 'admin',
 			body: { filename: 'a.mp4', size: 1000 },
 		})
-		const body = await res.json()
-		expect(res.status, JSON.stringify(body)).toBe(201)
+		const body = await json<UploadResponse>(res)
+		// The body rides along so a failure shows the error, not just the status.
+		expect({ body, status: res.status }).toMatchObject({ status: 201 })
 		expect(body.provider).toBe(ctx.providerId)
 		expect(CAPABILITIES.uploadProtocols).toContain(body.upload.protocol)
 	})

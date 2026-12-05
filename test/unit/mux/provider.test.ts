@@ -13,7 +13,7 @@ import {
 	muxVideo,
 	MuxVideoProvider,
 } from '../../../src/providers/mux/provider.js'
-import { must } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
 import { instanceOf } from './_helpers.js'
 
 const creds = { tokenId: 'id', tokenSecret: 'secret' }
@@ -123,7 +123,7 @@ describe('environment variables', () => {
 })
 
 describe('player.mux.com options', () => {
-	const source = must(
+	const source = defined(
 		getVideoSource({
 			assetId: 'a1',
 			provider: 'mux',
@@ -164,7 +164,7 @@ describe('player.mux.com options', () => {
 
 	it('adds nothing by default', () => {
 		expect(videoIframeSrc(source)).toBe(source.iframe)
-		expect(must(IFRAME_PARAMS.mux, 'mux iframe params')({ muted: true })).toMatchObject({
+		expect(defined(IFRAME_PARAMS.mux, 'mux iframe params')({ muted: true })).toMatchObject({
 			autoplay: undefined,
 			muted: 'true',
 		})

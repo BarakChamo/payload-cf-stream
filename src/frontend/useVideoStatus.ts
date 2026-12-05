@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { createPluginApi } from '../components/api.js'
+import { errorMessage } from '../components/errorMessage.js'
 import type { VideoStatus } from '../core/status.js'
 import type { VideoDoc } from '../types.js'
 
@@ -32,28 +33,35 @@ export interface UseVideoStatusResult {
  * @description Follows a video until it's `ready` or `error`, e.g. after a member uploaded it, by polling the
  * plugin's REST API with the user's session. Stops polling once settled or when `id` is null.
  */
+const NOTHING_YET: UseVideoStatusResult = { doc: null, error: null, status: null }
+
 export const useVideoStatus = (
 	id: null | number | string | undefined,
 	options: UseVideoStatusOptions = {},
 ): UseVideoStatusResult => {
 	const { apiRoute = '/api', collectionSlug = 'videos', intervalMs = 3000, sync = false } = options
 	const api = useMemo(() => createPluginApi(apiRoute, collectionSlug), [apiRoute, collectionSlug])
-	const [state, setState] = useState<UseVideoStatusResult>({ doc: null, error: null, status: null })
+	// Results belong to the request settings they were read with; new settings start empty.
+	const key = `${String(id)}|${apiRoute}|${collectionSlug}|${intervalMs}|${String(sync)}`
+	const [state, setState] = useState<{ key: string; result: UseVideoStatusResult } | null>(null)
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
 	useEffect(() => {
-		setState({ doc: null, error: null, status: null })
-		if (id === null || id === undefined || id === '') {
-			return
-		}
 		let stopped = false
+		const read = async () => {
+			if (sync && id !== null && id !== undefined) {
+				const { doc } = await api.sync(id)
+				return doc
+			}
+			return id === null || id === undefined ? null : api.get(id)
+		}
 		const poll = async () => {
 			try {
-				const doc = sync ? (await api.sync(id)).doc : await api.get(id)
-				if (stopped) {
+				const doc = await read()
+				if (stopped || doc === null) {
 					return
 				}
-				setState({ doc, error: null, status: doc.status ?? null })
+				setState({ key, result: { doc, error: null, status: doc.status ?? null } })
 				if (doc.status === 'ready' || doc.status === 'error') {
 					return
 				}
@@ -61,16 +69,26 @@ export const useVideoStatus = (
 				if (stopped) {
 					return
 				}
-				setState((prev) => ({ ...prev, error: (error as Error).message }))
+				setState((prev) => ({
+					key,
+					result: {
+						...(prev?.key === key ? prev.result : NOTHING_YET),
+						error: errorMessage(error),
+					},
+				}))
 			}
-			timer.current = setTimeout(() => void poll(), intervalMs)
+			timer.current = setTimeout(() => {
+				void poll()
+			}, intervalMs)
 		}
-		void poll()
+		if (id !== null && id !== undefined && id !== '') {
+			void poll()
+		}
 		return () => {
 			stopped = true
 			clearTimeout(timer.current)
 		}
-	}, [api, id, intervalMs, sync])
+	}, [api, id, intervalMs, key, sync])
 
-	return state
+	return state?.key === key ? state.result : NOTHING_YET
 }

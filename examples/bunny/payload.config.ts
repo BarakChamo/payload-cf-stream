@@ -33,7 +33,7 @@ export default buildConfig({
 			],
 		},
 	],
-	db: sqliteAdapter({ client: { url: process.env.DATABASE_URL || 'file:./bunny.db' } }),
+	db: sqliteAdapter({ client: { url: (process.env.DATABASE_URL ?? '') || 'file:./bunny.db' } }),
 	plugins: [
 		videoPlugin({
 			collection: { access: { read: () => true }, adminGroup: 'Media' },
@@ -48,5 +48,5 @@ export default buildConfig({
 			syncPendingTask: { cron: '*/5 * * * *' },
 		}),
 	],
-	secret: process.env.PAYLOAD_SECRET || '',
+	secret: process.env.PAYLOAD_SECRET ?? '',
 })

@@ -18,9 +18,9 @@ export default async function BunnyPlayerPage({ params }: { params: Promise<{ id
 	const payload = await getPayload({ config })
 	const { user } = await payload.auth({ headers: await headers() })
 
-	const page = (await payload
-		.findByID({ id, collection: 'pages' as never, depth: 1, overrideAccess: false, user })
-		.catch(() => null)) as null | { heroVideo?: unknown; title: string }
+	const page = await payload
+		.findByID({ id, collection: 'pages', depth: 1, overrideAccess: false, user })
+		.catch(() => null)
 	if (!page) {
 		return notFound()
 	}

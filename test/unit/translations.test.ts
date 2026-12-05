@@ -10,8 +10,9 @@ import { translations as publicTranslations, TRANSLATIONS_NAMESPACE } from '../.
 import { videoPlugin, withTranslations } from '../../src/plugin.js'
 import { en } from '../../src/translations/en.js'
 import { englishText, i18nLabel, translate, translations } from '../../src/translations/index.js'
+import { defined } from '../helpers/defined.js'
 import { StubProvider } from '../helpers/stubProvider.js'
-import { must, stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 
 const NS = 'payload-video-streaming'
 const SRC = join(import.meta.dirname, '../../src')
@@ -19,7 +20,7 @@ const SRC = join(import.meta.dirname, '../../src')
 type Translations = Record<string, Record<string, Record<string, string>>>
 
 const applyPlugin = async (disabled: boolean, i18n: Config['i18n']): Promise<Config> =>
-	videoPlugin({ disabled, providers: [new StubProvider()] })(stub<Config>({ i18n }))
+	videoPlugin({ disabled, providers: [new StubProvider()] })(typed<Config>({ i18n }))
 
 /** @description Every .ts/.tsx file under `dir`, except the English dictionary itself. */
 const sourceFiles = async (dir: string): Promise<string[]> => {
@@ -42,7 +43,7 @@ describe('translations', () => {
 		for (const file of await sourceFiles(SRC)) {
 			const text = await readFile(file, 'utf8')
 			for (const match of text.matchAll(/'payload-video-streaming:(?<key>[A-Za-z0-9_]+)'/gu)) {
-				used.add(must(match.groups?.key, 'translation key'))
+				used.add(defined(match.groups?.key, 'translation key'))
 			}
 		}
 		expect(used.size).toBeGreaterThan(100)
@@ -77,14 +78,14 @@ describe('translations', () => {
 				},
 			},
 		})
-		const merged = stub<Translations>(i18n.translations)
-		const mergedEn = must(merged.en, 'merged en')
+		const merged = typed<Translations>(i18n.translations)
+		const mergedEn = defined(merged.en, 'merged en')
 		expect(i18n.fallbackLanguage).toBe('de')
-		expect(must(mergedEn[NS]).uploadVideo).toBe('Add a video')
-		expect(must(mergedEn[NS]).importFromUrl).toBe('Import from URL')
+		expect(defined(mergedEn[NS]).uploadVideo).toBe('Add a video')
+		expect(defined(mergedEn[NS]).importFromUrl).toBe('Import from URL')
 		expect(mergedEn.general).toStrictEqual({ cancel: 'Stop' })
 		expect(mergedEn.myApp).toStrictEqual({ hello: 'Hello' })
-		expect(must(merged.de, 'merged de')[NS]).toStrictEqual({ uploadVideo: 'Video hochladen' })
+		expect(defined(merged.de, 'merged de')[NS]).toStrictEqual({ uploadVideo: 'Video hochladen' })
 		// The plugin's own object is never mutated.
 		expect(en.uploadVideo).toBe('Upload video')
 		expect(withTranslations(undefined).translations).toStrictEqual(translations)
@@ -95,8 +96,8 @@ describe('translations', () => {
 			const config = await applyPlugin(disabled, {
 				translations: { en: { [NS]: { collectionPlural: 'Clips' } } },
 			})
-			const merged = stub<Translations>(config.i18n?.translations)
-			const ours = must(must(merged.en, 'merged en')[NS], 'plugin namespace')
+			const merged = typed<Translations>(config.i18n?.translations)
+			const ours = defined(defined(merged.en, 'merged en')[NS], 'plugin namespace')
 			expect(ours.collectionPlural).toBe('Clips')
 			expect(ours.collectionSingular).toBe('Video')
 		}
@@ -109,23 +110,23 @@ describe('translations', () => {
 		const i18nConfig = {
 			fallbackLanguage: 'en',
 			supportedLanguages: { en: payloadEn },
-			translations: must(config.i18n, 'i18n').translations,
+			translations: defined(config.i18n, 'i18n').translations,
 		}
 		for (const context of ['api', 'client'] as const) {
 			const i18n = await initI18n(
-				stub<Parameters<typeof initI18n>[0]>({ config: i18nConfig, context, language: 'en' }),
+				typed<Parameters<typeof initI18n>[0]>({ config: i18nConfig, context, language: 'en' }),
 			)
-			const t = stub<(key: string, vars?: object) => string>(i18n.t)
+			const t = typed<(key: string, vars?: object) => string>(i18n.t)
 			expect(t(`${NS}:uploadVideo`)).toBe('Add a video')
 			expect(t(`${NS}:listIntro`, { provider: 'Bunny Stream' })).toBe(
 				'Videos upload straight from your browser to Bunny Stream.',
 			)
 			// Labels of the collection resolve with Payload's `t`.
-			const videos = must(
-				must(config.collections, 'collections').find((c) => c.slug === 'videos'),
+			const videos = defined(
+				defined(config.collections, 'collections').find((c) => c.slug === 'videos'),
 				'videos collection',
 			)
-			const label = stub<(args: { t: unknown }) => string>(must(videos.labels, 'labels').plural)
+			const label = typed<(args: { t: unknown }) => string>(defined(videos.labels, 'labels').plural)
 			expect(label({ t: i18n.t })).toBe('Videos')
 			expect(i18nLabel(`${NS}:statusWaiting`)({ t: i18n.t })).toBe('Waiting for upload')
 		}

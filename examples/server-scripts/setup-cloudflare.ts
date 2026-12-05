@@ -14,21 +14,29 @@
  */
 import { StreamClient } from 'payload-video-streaming/cloudflare'
 
-const client = new StreamClient({
-	accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,
-	apiToken: process.env.CLOUDFLARE_STREAM_API_TOKEN!,
-})
+const main = async () => {
+	const client = new StreamClient({
+		accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? '',
+		apiToken: process.env.CLOUDFLARE_STREAM_API_TOKEN ?? '',
+	})
 
-const key = await client.createSigningKey()
-console.log(`CLOUDFLARE_STREAM_SIGNING_KEY_ID=${key.id}`)
-console.log(`CLOUDFLARE_STREAM_SIGNING_KEY_PEM=${key.pem}`) // Base64 PEM, accepted as-is by the plugin
+	const key = await client.createSigningKey()
+	console.log(`CLOUDFLARE_STREAM_SIGNING_KEY_ID=${key.id}`)
+	// Base64 PEM, accepted as-is by the plugin
+	console.log(`CLOUDFLARE_STREAM_SIGNING_KEY_PEM=${key.pem}`)
 
-const webhookUrl = process.argv[2]
-if (webhookUrl) {
-	const existing = await client.getWebhook()
-	if (existing?.notificationUrl && existing.notificationUrl !== webhookUrl) {
-		console.warn(`Replacing the existing webhook ${existing.notificationUrl}`)
+	const webhookUrl = process.argv[2] ?? ''
+	if (webhookUrl !== '') {
+		const existing = await client.getWebhook()
+		const current = existing?.notificationUrl ?? ''
+		if (current !== '' && current !== webhookUrl) {
+			console.warn(`Replacing the existing webhook ${current}`)
+		}
+		const webhook = await client.setWebhook(webhookUrl)
+		console.log(`CLOUDFLARE_STREAM_WEBHOOK_SECRET=${webhook.secret}`)
 	}
-	const webhook = await client.setWebhook(webhookUrl)
-	console.log(`CLOUDFLARE_STREAM_WEBHOOK_SECRET=${webhook.secret}`)
 }
+
+// Like top-level await: an error rejects main(), and Node prints it and exits non-zero.
+// oxlint-disable-next-line unicorn/prefer-top-level-await -- node/no-top-level-await rules out the alternative for this CLI entry point
+void main()

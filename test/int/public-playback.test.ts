@@ -6,12 +6,14 @@ import { BlocksFeature, lexicalEditor } from '@payloadcms/richtext-lexical'
  * private.
  */
 import type { CollectionConfig } from 'payload'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { videoBlock } from '../../src/blocks.js'
 import { videoField } from '../../src/fields.js'
 import { createVideoDoc, Posts, setupTestPayload, SLUG, Users } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
+import { untyped } from '../helpers/typed.js'
+import { cleanup, json } from './_helpers.js'
 
 const Pages: CollectionConfig = {
 	slug: 'pages',
@@ -34,7 +36,7 @@ const Pages: CollectionConfig = {
 }
 
 let ctx: TestContext
-let denyPlayback = false
+let denyPlayback: boolean
 
 beforeAll(async () => {
 	ctx = await setupTestPayload({
@@ -44,17 +46,64 @@ beforeAll(async () => {
 	})
 })
 
-afterAll(async () => {
-	await ctx?.cleanup()
+beforeEach(() => {
+	denyPlayback = false
 })
 
-type Embedded =
-	| { id: number | string; playback?: { urls: null | { hls: string } } | null }
-	| number
-	| string
+afterAll(async () => {
+	await cleanup(ctx)
+})
 
-const urlsOf = (value: Embedded | undefined) =>
-	value && typeof value === 'object' ? (value.playback?.urls ?? null) : 'not populated'
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null
+
+/**
+ * @description The playback URLs of an embedded video: `'not populated'` when it is just an id,
+ * null when it is populated without URLs.
+ */
+const urlsOf = (value: unknown) => {
+	if (!isObject(value)) {
+		return 'not populated'
+	}
+	if (!('playback' in value) || !isObject(value.playback) || !('urls' in value.playback)) {
+		return null
+	}
+	return value.playback.urls ?? null
+}
+
+/** @description Walks `path` into a document read back without generated types. */
+const at = (value: unknown, ...path: (number | string)[]): unknown => {
+	let current = value
+	for (const key of path) {
+		if (!isObject(current) || !(key in current)) {
+			throw new Error(`Expected ${path.join('.')} to be present`)
+		}
+		current = Reflect.get(current, key)
+	}
+	return current
+}
+
+/** @description A document's video as a logged-out visitor reads it over REST. */
+const visitorVideo = async (path: string, as?: 'editor') => {
+	const res = await ctx.api('GET', path, { as })
+	const body = await json<{ video: unknown }>(res)
+	return body.video
+}
+
+/** @description The video documents a logged-out visitor can list (none when the list is refused). */
+const listedDocs = async (): Promise<unknown[]> => {
+	const res = await ctx.api('GET', `/${SLUG}`)
+	const body = await json<{ docs?: unknown[] }>(res)
+	return body.docs ?? []
+}
+
+/** @description Reads a post through the Local API as a logged-out visitor. */
+const readPostAsVisitor = async (id: number | string) =>
+	ctx.payload.findByID({ id, collection: 'posts', depth: 1, overrideAccess: false })
+
+/** @description `expect.any(String)`, typed as the asymmetric matcher it is rather than `any`. */
+const anyString: unknown = expect.any(String)
+const anyObject: unknown = expect.any(Object)
+const withHls: unknown = expect.objectContaining({ hls: anyString })
 
 const lexicalWithVideo = (id: number | string) => ({
 	root: {
@@ -79,22 +128,15 @@ describe('logged-out visitors and embedded videos', () => {
 		const { doc } = await createVideoDoc(ctx)
 		const post = await ctx.payload.create({
 			collection: 'posts',
-			data: { title: 'p', video: doc.id } as never,
+			data: untyped({ title: 'p', video: doc.id }),
 			overrideAccess: true,
 		})
 
-		const local = (await ctx.payload.findByID({
-			id: post.id,
-			collection: 'posts',
-			depth: 1,
-			overrideAccess: false,
-		})) as unknown as { video: Embedded }
-		expect(urlsOf(local.video)).toMatchObject({ hls: expect.any(String) })
+		const local = await readPostAsVisitor(post.id)
+		expect(urlsOf(local.video)).toMatchObject({ hls: anyString })
 
-		const rest = (await (await ctx.api('GET', `/posts/${post.id}?depth=1`)).json()) as {
-			video: Embedded
-		}
-		expect(urlsOf(rest.video)).toMatchObject({ hls: expect.any(String) })
+		const rest = await visitorVideo(`/posts/${post.id}?depth=1`)
+		expect(urlsOf(rest)).toMatchObject({ hls: anyString })
 	})
 
 	it('get only the fields a player needs on embedded videos; readers with access get everything', async () => {
@@ -107,26 +149,22 @@ describe('logged-out visitors and embedded videos', () => {
 		})
 		const post = await ctx.payload.create({
 			collection: 'posts',
-			data: { title: 'p', video: doc.id } as never,
+			data: untyped({ title: 'p', video: doc.id }),
 			overrideAccess: true,
 		})
 
-		const visitor = (await (await ctx.api('GET', `/posts/${post.id}?depth=1`)).json()) as {
-			video: Record<string, unknown>
-		}
-		expect(visitor.video).toMatchObject({
+		const visitor = await visitorVideo(`/posts/${post.id}?depth=1`)
+		expect(visitor).toMatchObject({
 			id: doc.id,
-			playback: expect.any(Object),
-			status: expect.any(String),
+			playback: anyObject,
+			status: anyString,
 		})
 		for (const field of ['meta', 'providerData', 'creator', 'uploadId', 'assetKey']) {
-			expect(visitor.video).not.toHaveProperty(field)
+			expect(visitor).not.toHaveProperty(field)
 		}
 
-		const editor = (await (
-			await ctx.api('GET', `/posts/${post.id}?depth=1`, { as: 'editor' })
-		).json()) as { video: Record<string, unknown> }
-		expect(editor.video).toMatchObject({ meta: { internal: 'secret' } })
+		const editor = await visitorVideo(`/posts/${post.id}?depth=1`, 'editor')
+		expect(editor).toMatchObject({ meta: { internal: 'secret' } })
 	})
 
 	it('watch videos in hasMany fields, layout blocks and Lexical blocks', async () => {
@@ -138,59 +176,50 @@ describe('logged-out visitors and embedded videos', () => {
 		])
 		const page = await ctx.payload.create({
 			collection: 'pages',
-			data: {
+			data: untyped({
 				content: lexicalWithVideo(d.doc.id),
 				gallery: [a.doc.id, b.doc.id],
 				layout: [{ blockType: 'video', video: c.doc.id }],
 				title: 'page',
-			} as never,
+			}),
 			overrideAccess: true,
 		})
-		const read = (await ctx.payload.findByID({
+		const read = await ctx.payload.findByID({
 			id: page.id,
 			collection: 'pages',
 			depth: 1,
 			overrideAccess: false,
-		})) as unknown as {
-			content: { root: { children: { fields: { video: Embedded } }[] } }
-			gallery: Embedded[]
-			layout: { video: Embedded }[]
-		}
-		expect(read.gallery.map(urlsOf)).toEqual([
-			expect.objectContaining({ hls: expect.any(String) }),
-			expect.objectContaining({ hls: expect.any(String) }),
-		])
-		expect(urlsOf(read.layout[0]!.video)).toMatchObject({ hls: expect.any(String) })
-		expect(urlsOf(read.content.root.children[0]!.fields.video)).toMatchObject({
-			hls: expect.any(String),
+		})
+		const gallery = at(read, 'gallery')
+		expect(Array.isArray(gallery)).toBe(true)
+		expect([urlsOf(at(gallery, 0)), urlsOf(at(gallery, 1))]).toStrictEqual([withHls, withHls])
+		expect(gallery).toHaveLength(2)
+		expect(urlsOf(at(read, 'layout', 0, 'video'))).toMatchObject({ hls: anyString })
+		expect(urlsOf(at(read, 'content', 'root', 'children', 0, 'fields', 'video'))).toMatchObject({
+			hls: anyString,
 		})
 	})
 
 	it('still cannot list, read or fetch playback for video documents directly', async () => {
 		const { doc } = await createVideoDoc(ctx)
-		expect((await ctx.api('GET', `/${SLUG}/${doc.id}`)).status).toBe(403)
-		expect(
-			((await (await ctx.api('GET', `/${SLUG}`)).json()) as { docs?: unknown[] }).docs ?? [],
-		).toHaveLength(0)
-		expect((await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)).status).toBe(404)
+		const read = await ctx.api('GET', `/${SLUG}/${doc.id}`)
+		expect(read.status).toBe(403)
+		await expect(listedDocs()).resolves.toHaveLength(0)
+		const playback = await ctx.api('GET', `/${SLUG}/${doc.id}/playback`)
+		expect(playback.status).toBe(404)
 		await expect(
 			ctx.payload.findByID({ id: doc.id, collection: SLUG, overrideAccess: false }),
-		).rejects.toThrow()
+		).rejects.toThrow('You are not allowed to perform this action.')
 	})
 
 	it('do not get restricted videos: signed playback', async () => {
 		const { doc } = await createVideoDoc(ctx, { signedPlayback: true })
 		const post = await ctx.payload.create({
 			collection: 'posts',
-			data: { title: 'signed', video: doc.id } as never,
+			data: untyped({ title: 'signed', video: doc.id }),
 			overrideAccess: true,
 		})
-		const read = (await ctx.payload.findByID({
-			id: post.id,
-			collection: 'posts',
-			depth: 1,
-			overrideAccess: false,
-		})) as unknown as { video: Embedded }
+		const read = await readPostAsVisitor(post.id)
 		expect(urlsOf(read.video)).toBe('not populated')
 	})
 
@@ -198,17 +227,12 @@ describe('logged-out visitors and embedded videos', () => {
 		const { doc } = await createVideoDoc(ctx)
 		const post = await ctx.payload.create({
 			collection: 'posts',
-			data: { title: 'denied', video: doc.id } as never,
+			data: untyped({ title: 'denied', video: doc.id }),
 			overrideAccess: true,
 		})
 		denyPlayback = true
 		try {
-			const read = (await ctx.payload.findByID({
-				id: post.id,
-				collection: 'posts',
-				depth: 1,
-				overrideAccess: false,
-			})) as unknown as { video: Embedded }
+			const read = await readPostAsVisitor(post.id)
 			expect(urlsOf(read.video)).toBeNull()
 		} finally {
 			denyPlayback = false

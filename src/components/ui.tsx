@@ -5,12 +5,14 @@
  * and statuses look like the rest of the admin on Payload 3 and 4), plus notices and progress bars
  * styled with the admin's design tokens (styles.css).
  */
-import { Button, Pill } from '@payloadcms/ui'
+import { Button } from '@payloadcms/ui'
 import React from 'react'
 
 import './styles.css'
-import { statusText, statusTone } from './format.js'
-import { useT } from './useT.js'
+
+export { Notice } from './Notice.js'
+export { Progress } from './Progress.js'
+export { StatusPill } from './StatusPill.js'
 
 interface ButtonProps {
 	'aria-label'?: string
@@ -24,7 +26,7 @@ interface ButtonProps {
 }
 
 /** @description Payload's Button, without its outer margins (panels lay buttons out with gaps). */
-export const PvsButton: React.FC<ButtonProps> = ({
+export function PvsButton({
 	'aria-label': ariaLabel,
 	children,
 	disabled,
@@ -32,92 +34,42 @@ export const PvsButton: React.FC<ButtonProps> = ({
 	onClick,
 	testId,
 	type = 'button',
-}) => (
-	<Button
-		buttonStyle={kind}
-		disabled={disabled}
-		extraButtonProps={{
-			...(testId ? { 'data-testid': testId } : {}),
-			...(ariaLabel ? { 'aria-label': ariaLabel } : {}),
-		}}
-		margin={false}
-		onClick={onClick}
-		size="medium"
-		type={type}
-	>
-		{children}
-	</Button>
-)
-
-const PILL_STYLE = {
-	error: 'error',
-	muted: 'light-gray',
-	success: 'success',
-	warning: 'warning',
-} as const
-
-/**
- * @description A status as Payload's Pill: ready (success), in progress (warning), failed (error)
- * or unknown.
- */
-export const StatusPill: React.FC<{
-	children?: React.ReactNode
-	status?: null | string
-	testId?: string
-	tone?: keyof typeof PILL_STYLE
-}> = ({ children, status, testId, tone }) => {
-	const t = useT()
+}: ButtonProps): React.JSX.Element {
 	return (
-		<span data-testid={testId} style={{ display: 'inline-flex' }}>
-			<Pill pillStyle={PILL_STYLE[tone ?? statusTone(status)]} size="small">
-				{children ?? statusText(t, status)}
-			</Pill>
-		</span>
+		<Button
+			buttonStyle={kind}
+			disabled={disabled}
+			extraButtonProps={{
+				...(testId !== undefined && testId !== '' ? { 'data-testid': testId } : {}),
+				...(ariaLabel !== undefined && ariaLabel !== '' ? { 'aria-label': ariaLabel } : {}),
+			}}
+			margin={false}
+			onClick={onClick}
+			size="medium"
+			type={type}
+		>
+			{children}
+		</Button>
 	)
 }
 
 /** @description Renders `code` spans in text (setup text is written for the CLI and docs too). */
-export const withCode = (text: string): React.ReactNode =>
-	text.split(/(`[^`]+`)/).map((part, i) =>
-		part.startsWith('`') && part.endsWith('`') ? (
-			<code className="pvs-mono" key={i}>
-				{part.slice(1, -1)}
-			</code>
-		) : (
-			part
-		),
-	)
-
-/** @description An inline message: errors (announced to screen readers), warnings and information. */
-export const Notice: React.FC<{
-	children: React.ReactNode
-	testId?: string
-	tone?: 'danger' | 'info' | 'warning'
-}> = ({ children, testId, tone = 'info' }) => (
-	<p
-		className={`pvs-notice pvs-notice--${tone}`}
-		data-testid={testId}
-		role={tone === 'danger' ? 'alert' : undefined}
-	>
-		{children}
-	</p>
-)
-
-/** @description A thin progress bar; `value` in percent. */
-export const Progress: React.FC<{ label: string; value: number }> = ({ label, value }) => {
-	const pct = Math.max(0, Math.min(100, value))
-	return (
-		<div
-			aria-label={label}
-			aria-valuemax={100}
-			aria-valuemin={0}
-			aria-valuenow={Math.round(pct)}
-			className="pvs-progress"
-			role="progressbar"
-		>
-			<div className="pvs-progress__bar" style={{ width: `${pct}%` }} />
-		</div>
-	)
+export const withCode = (text: string): React.ReactNode => {
+	const nodes: React.ReactNode[] = []
+	let offset = 0
+	for (const part of text.split(/(?<code>`[^`]+`)/u)) {
+		nodes.push(
+			part.startsWith('`') && part.endsWith('`') ? (
+				<code className="pvs-mono" key={offset}>
+					{part.slice(1, -1)}
+				</code>
+			) : (
+				part
+			),
+		)
+		offset += part.length
+	}
+	return nodes
 }
 
 /**

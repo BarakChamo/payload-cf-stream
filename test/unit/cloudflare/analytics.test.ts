@@ -11,17 +11,18 @@ import {
 } from '../../../src/providers/cloudflare/analytics.js'
 import { cloudflareOptionsFromEnv } from '../../../src/providers/cloudflare/env.js'
 import { cloudflareStream } from '../../../src/providers/cloudflare/provider.js'
+import { defined } from '../../helpers/defined.js'
+import { typed } from '../../helpers/typed.js'
 import { requestUrl } from '../_fetch.js'
-import { must, stub } from '../_helpers.js'
 
 /** @description The headers a fetch double was called with (plain objects in these tests). */
 const headersOf = (init: RequestInit | undefined) =>
-	stub<Record<string, string>>(must(init, 'request init').headers)
+	typed<Record<string, string>>(defined(init, 'request init').headers)
 
 /** @description The parsed JSON body a fetch double was called with. */
 const jsonBodyOf = (init: RequestInit | undefined) => {
-	const body: unknown = JSON.parse(stub<string>(must(init, 'request init').body))
-	return stub<{ variables: Record<string, unknown> }>(body)
+	const body: unknown = JSON.parse(typed<string>(defined(init, 'request init').body))
+	return typed<{ variables: Record<string, unknown> }>(body)
 }
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`)
@@ -178,7 +179,7 @@ describe('StreamAnalytics', () => {
 		await expect(analytics.stats(q('2026-11-01', '2026-11-04'), 'v1')).rejects.toMatchObject({
 			status: 403,
 		})
-		const [url, init] = must(fetchMock.mock.calls[0])
+		const [url, init] = defined(fetchMock.mock.calls[0])
 		expect(url).toBe('https://x/graphql')
 		expect(headersOf(init).Authorization).toBe('Bearer analytics')
 		expect(jsonBodyOf(init).variables.uid).toBe('v1')
@@ -187,7 +188,7 @@ describe('StreamAnalytics', () => {
 	it('is wired into the provider: analyticsToken falls back to apiToken, URL from apiBaseUrl', async () => {
 		const calls: [string, string][] = []
 		const fetchMock: typeof fetch = async (url, init) => {
-			calls.push([requestUrl(url), must(headersOf(init).Authorization)])
+			calls.push([requestUrl(url), defined(headersOf(init).Authorization)])
 			return Response.json({ data: { viewer: { accounts: [{ c0: [], s0: [] }] } }, errors: null })
 		}
 		const query = q('2026-11-01', '2026-11-02')
@@ -203,7 +204,7 @@ describe('StreamAnalytics', () => {
 			apiToken: 'stream',
 			fetch: fetchMock,
 		})
-		await must(stats.library, 'stats.library').call(stats, query)
+		await defined(stats.library?.(query), 'stats.library')
 		expect(calls).toStrictEqual([
 			['http://fake/client/v4/graphql', 'Bearer stream'],
 			['https://api.cloudflare.com/client/v4/graphql', 'Bearer an'],

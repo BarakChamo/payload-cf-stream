@@ -1,7 +1,11 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 
 import type { VideoPlayerOptions, VideoSource } from './source.js'
-import { videoAspectRatio, videoIframeSrc } from './source.js'
+import { videoIframeSrc } from './source.js'
+import { FRAME_FILL, VideoFrame } from './VideoFrame.js'
+
+export { VideoFrame } from './VideoFrame.js'
+export { VideoPlaceholder } from './VideoPlaceholder.js'
 
 /**
  * @description Props every player component receives: pass any component with this shape as
@@ -23,88 +27,22 @@ export interface VideoPlayerProps {
  */
 export type VideoPlayerComponent = (props: VideoPlayerProps) => ReactNode
 
-const frame: CSSProperties = {
-	border: 0,
-	height: '100%',
-	inset: 0,
-	position: 'absolute',
-	width: '100%',
-}
-
-/** @description Wraps a player in a box with the video's aspect ratio. */
-export const VideoFrame = ({
-	children,
-	className,
-	options,
-	source,
-}: {
-	children?: ReactNode
-	className?: string
-	options?: VideoPlayerOptions
-	source: null | VideoSource
-}) => (
-	<div
-		className={className}
-		data-video-frame=""
-		style={{
-			aspectRatio: videoAspectRatio(source, options),
-			background: '#000',
-			position: 'relative',
-			width: '100%',
-		}}
-	>
-		{children}
-	</div>
-)
-
 /**
  * @description The provider's iframe player – the default player. No client-side JavaScript; works in Server
  * Components. The provider handles adaptive bitrate, captions, audio tracks and accessibility.
  */
-export const VideoIframe = ({ className, options = {}, source, title }: VideoPlayerProps) => (
-	<VideoFrame className={className} options={options} source={source}>
-		<iframe
-			allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
-			allowFullScreen
-			loading="lazy"
-			src={videoIframeSrc(source, options)}
-			style={frame}
-			title={title}
-		/>
-	</VideoFrame>
-)
-
-/** @description Shown while a video is processing or its source is loading. */
-export const VideoPlaceholder = ({
-	className,
-	label,
-	options,
-	source,
-}: {
-	className?: string
-	label: string
-	options?: VideoPlayerOptions
-	source: null | VideoSource
-}) => (
-	<VideoFrame className={className} options={options} source={source}>
-		<div
-			aria-live="polite"
-			data-video-placeholder=""
-			role="status"
-			style={{
-				...frame,
-				alignItems: 'center',
-				backgroundImage:
-					source?.ready === false ? undefined : source ? `url("${source.poster}")` : undefined,
-				backgroundPosition: 'center',
-				backgroundSize: 'cover',
-				color: '#eee',
-				display: 'flex',
-				font: '14px system-ui, sans-serif',
-				justifyContent: 'center',
-			}}
-		>
-			{label}
-		</div>
-	</VideoFrame>
-)
+export function VideoIframe({ className, options, source, title }: VideoPlayerProps): JSX.Element {
+	return (
+		<VideoFrame className={className} options={options} source={source}>
+			{/* oxlint-disable-next-line react/iframe-missing-sandbox -- the provider's own player; a sandbox would break its scripts, storage and fullscreen */}
+			<iframe
+				allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
+				allowFullScreen
+				loading="lazy"
+				src={videoIframeSrc(source, options)}
+				style={FRAME_FILL}
+				title={title}
+			/>
+		</VideoFrame>
+	)
+}

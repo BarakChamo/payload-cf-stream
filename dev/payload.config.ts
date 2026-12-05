@@ -16,13 +16,16 @@ import type { VideoPluginOptions } from 'payload-video-streaming'
 
 import { heroBlock } from '../examples/frontend/custom-block/heroBlockConfig.js'
 import { devMember, devUser } from './helpers/credentials.js'
-import { loadDevEnv } from './helpers/env.js'
+import { envOr, isSet, loadDevEnv } from './helpers/env.js'
 import { devProvider, fakeProvider } from './helpers/fake.js'
 
-const dirname = import.meta.dirname
+const dirname = path.dirname(fileURLToPath(import.meta.url))
 
+// oxlint-disable-next-line vitest/require-hook -- not a test: the config needs the .env loaded before it reads it
 loadDevEnv()
-process.env.ROOT_DIR ||= dirname
+if (!isSet(process.env.ROOT_DIR)) {
+	process.env.ROOT_DIR = dirname
+}
 
 /**
  * @description Local development config – no containers needed:
@@ -90,18 +93,26 @@ const memberUploads = {
 } satisfies Partial<VideoPluginOptions>
 
 // Lets the E2E suite force resumable (tus) uploads with small files.
-const directUploadMaxBytes = process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES
+const directUploadMaxBytes = isSet(process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES)
 	? Number(process.env.CLOUDFLARE_STREAM_DIRECT_UPLOAD_MAX_BYTES)
 	: undefined
 const cloudflareOverrides =
 	directUploadMaxBytes === undefined ? {} : { upload: { directUploadMaxBytes } }
 // Lets the E2E suite send Mux uploads in several Content-Range chunks with small files.
-const muxChunkSize = process.env.MUX_UPLOAD_CHUNK_SIZE
+const muxChunkSize = isSet(process.env.MUX_UPLOAD_CHUNK_SIZE)
 	? Number(process.env.MUX_UPLOAD_CHUNK_SIZE)
 	: undefined
-const muxOverrides = muxChunkSize ? { upload: { chunkSize: muxChunkSize } } : {}
-const providerOverrides =
-	provider === 'cloudflare' ? cloudflareOverrides : provider === 'mux' ? muxOverrides : {}
+const muxOverrides =
+	muxChunkSize !== undefined && muxChunkSize !== 0 && !Number.isNaN(muxChunkSize)
+		? { upload: { chunkSize: muxChunkSize } }
+		: {}
+const overridesFor = (id: string): object => {
+	if (id === 'cloudflare') {
+		return cloudflareOverrides
+	}
+	return id === 'mux' ? muxOverrides : {}
+}
+const providerOverrides = overridesFor(provider)
 
 const fromEnv =
 	process.env.VIDEO_FAKE === '1'
@@ -113,12 +124,13 @@ const fromEnv =
 				videoBlock: true,
 			})
 // With several accounts in .env, VIDEO_PROVIDER picks where new uploads go (the E2E suite relies on it).
+const requestedProvider = process.env.VIDEO_PROVIDER
 if (
-	fromEnv &&
-	process.env.VIDEO_PROVIDER &&
-	fromEnv.providers.some((p) => p.id === process.env.VIDEO_PROVIDER)
+	fromEnv !== null &&
+	isSet(requestedProvider) &&
+	fromEnv.providers.some((p) => p.id === requestedProvider)
 ) {
-	fromEnv.defaultProvider = process.env.VIDEO_PROVIDER
+	fromEnv.defaultProvider = requestedProvider
 }
 
 /**
@@ -140,6 +152,18 @@ const fakeProviders = async () => [
 			]),
 ]
 
+/** @description The accounts in .env, or else the fake (see `fakeProviders`). */
+const devPluginOptions = async (): Promise<VideoPluginOptions> =>
+	fromEnv !== null && fromEnv.providers.length > 0
+		? fromEnv
+		: { ...memberUploads, providers: await fakeProviders(), videoBlock: true }
+const pluginOptions = await devPluginOptions()
+
+const databaseUrl = envOr(
+	'DATABASE_URL',
+	`file:${path.resolve(dirname, envOr('DEV_DB_FILE', 'dev.db'))}`,
+)
+
 export default buildConfig({
 	admin: {
 		autoLogin:
@@ -150,7 +174,7 @@ export default buildConfig({
 		user: 'users',
 	},
 	// Your own strings win over the plugin's admin strings (see docs/i18n.md). The E2E suite checks
-	// This override shows up above the videos list.
+	// this override shows up above the videos list.
 	i18n: {
 		translations: {
 			en: {
@@ -167,7 +191,7 @@ export default buildConfig({
 			slug: 'media',
 			access: { read: () => true },
 			fields: [{ name: 'alt', type: 'text' }],
-			upload: { staticDir: path.resolve(dirname, process.env.DEV_MEDIA_DIR || 'media') },
+			upload: { staticDir: path.resolve(dirname, envOr('DEV_MEDIA_DIR', 'media')) },
 		},
 		{
 			// Site members: they sign in on the frontend, not in the admin.
@@ -203,7 +227,7 @@ export default buildConfig({
 					editor: lexicalEditor({
 						features: ({ defaultFeatures }) => [
 							...defaultFeatures,
-							BlocksFeature({ blocks: ['video'] as never }),
+							BlocksFeature({ blocks: ['video'] }),
 						],
 					}),
 				},
@@ -215,9 +239,7 @@ export default buildConfig({
 		// Wait for a concurrent write instead of failing at once (several requests write while a page loads).
 		busyTimeout: 5000,
 		client: {
-			url:
-				process.env.DATABASE_URL ||
-				`file:${path.resolve(dirname, process.env.DEV_DB_FILE || 'dev.db')}`,
+			url: databaseUrl,
 		},
 	}),
 	onInit: async (payload) => {
@@ -226,7 +248,7 @@ export default buildConfig({
 			overrideAccess: true,
 			where: { email: { equals: devUser.email } },
 		})
-		if (!totalDocs) {
+		if (totalDocs === 0) {
 			await payload.create({ collection: 'users', data: devUser, overrideAccess: true })
 		}
 		const members = await payload.count({
@@ -234,7 +256,7 @@ export default buildConfig({
 			overrideAccess: true,
 			where: { email: { equals: devMember.email } },
 		})
-		if (!members.totalDocs) {
+		if (members.totalDocs === 0) {
 			await payload.create({
 				collection: 'members',
 				data: { ...devMember, name: 'Dev Member' },
@@ -242,14 +264,8 @@ export default buildConfig({
 			})
 		}
 	},
-	plugins: [
-		videoPlugin(
-			fromEnv?.providers.length
-				? fromEnv
-				: { ...memberUploads, providers: await fakeProviders(), videoBlock: true },
-		),
-	],
-	secret: process.env.PAYLOAD_SECRET || 'dev-secret-change-me',
+	plugins: [videoPlugin(pluginOptions)],
+	secret: envOr('PAYLOAD_SECRET', 'dev-secret-change-me'),
 	telemetry: false,
 	typescript: { outputFile: path.resolve(dirname, 'payload-types.ts') },
 })

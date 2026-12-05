@@ -6,7 +6,8 @@ import { resolveOptions } from '../../src/options.js'
 import { VideoService } from '../../src/service.js'
 import type { VideoPluginOptions } from '../../src/types.js'
 import { payloadMajorVersion } from '../../src/utils/version.js'
-import { must, stub } from './_helpers.js'
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 import { base, collection, pluginConfig } from './options-support.js'
 
 type NamedField = Extract<Field, { name: string }>
@@ -31,9 +32,9 @@ const videos = (options: Partial<VideoPluginOptions> = {}): CollectionConfig =>
 	collection(pluginConfig({ ...base, ...options }, { collections: [] }), 'videos')
 
 const args = (user: null | object, context: Record<string, unknown> = {}) =>
-	stub<AccessArgs>({ req: { context, user } })
+	typed<AccessArgs>({ req: { context, user } })
 
-const readAccess = (c: CollectionConfig) => must(must(c.access, 'access').read, 'access.read')
+const readAccess = (c: CollectionConfig) => defined(defined(c.access, 'access').read, 'access.read')
 
 const payload3 = payloadMajorVersion() === 3
 
@@ -113,7 +114,7 @@ describe('videoBlock plugin option', () => {
 			{ blocks: [{ slug: 'hero', fields: [] }] },
 		)
 		expect(config.blocks?.map((b) => b.slug)).toStrictEqual(['hero', 'clip'])
-		const clip = must(must(config.blocks)[1])
+		const clip = defined(defined(config.blocks)[1])
 		expect(dataFields(clip.fields)[0]).toHaveProperty('relationTo', 'clips')
 	})
 

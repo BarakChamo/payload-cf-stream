@@ -11,7 +11,7 @@ import {
 } from '../../src/core/storyboard.js'
 import { storedPoster } from '../../src/service.js'
 import { StubProvider } from '../helpers/stubProvider.js'
-import { stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 
 describe('storyboard tracks', () => {
 	it('spaces cues 2 s apart for short videos and keeps long ones near 100 cues', () => {
@@ -117,13 +117,13 @@ describe('posters', () => {
 
 	it('requires the methods behind the declared poster capabilities', () => {
 		const provider = new StubProvider()
-		const choices = Object.assign(stub<StubProvider>(Object.create(provider)), {
+		const choices = Object.assign(typed<StubProvider>(Object.create(provider)), {
 			capabilities: { ...provider.capabilities, posterFrame: 'choices' },
 		})
 		expect(() => {
 			validateProvider(choices)
 		}).toThrow(/posterChoices/u)
-		const generated = Object.assign(stub<StubProvider>(Object.create(provider)), {
+		const generated = Object.assign(typed<StubProvider>(Object.create(provider)), {
 			capabilities: { ...provider.capabilities, storyboard: 'generated' },
 		})
 		expect(() => {

@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -6,7 +5,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { PluginApi } from '../../src/components/api.js'
 import { useVideoUpload } from '../../src/components/useVideoUpload.js'
 import type { CreateUploadResult } from '../../src/types.js'
-import { must, stub } from './_helpers.js'
+// @vitest-environment happy-dom
+import { defined } from '../helpers/defined.js'
+import { typed } from '../helpers/typed.js'
 
 const uploads = vi.hoisted((): Record<string, unknown>[] => [])
 vi.mock('tus-js-client', () => ({
@@ -31,7 +32,7 @@ beforeAll(() => {
 })
 
 const run = async (upload: CreateUploadResult['upload']) => {
-	const api = stub<PluginApi>({
+	const api = typed<PluginApi>({
 		createUpload: async () => ({ id: 1, provider: 'bunny', upload }),
 	})
 	let hook!: ReturnType<typeof useVideoUpload>
@@ -49,7 +50,7 @@ const run = async (upload: CreateUploadResult['upload']) => {
 	await act(async () => {
 		root.unmount()
 	})
-	return must(uploads.at(-1), 'tus upload options')
+	return defined(uploads.at(-1), 'tus upload options')
 }
 
 describe('useVideoUpload (tus)', () => {

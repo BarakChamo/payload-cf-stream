@@ -1,3 +1,4 @@
+import { isAbsoluteUrl, isOptionsObject, nonEmpty } from '../optionHelpers.js'
 import { BUNNY_API_BASE_URL } from './client.js'
 import type { BunnyIframeOptions } from './urls.js'
 import { BUNNY_EMBED_BASE_URL } from './urls.js'
@@ -121,47 +122,75 @@ const fail = (message: string): never => {
 }
 
 /** @description `vz-xxx.b-cdn.net` or a full URL → base URL without a trailing slash. */
-export const cdnBaseUrl = (hostname: string): string => {
-	const value = hostname.trim().replace(/\/+$/, '')
-	return /^https?:\/\//i.test(value) ? value : `https://${value}`
+const cdnBaseUrl = (hostname: string): string => {
+	const value = hostname.trim().replace(/\/+$/u, '')
+	return /^https?:\/\//iu.test(value) ? value : `https://${value}`
 }
 
-/**
- * @description Validates Bunny options and fills defaults. Throws descriptive errors for
- * misconfiguration.
- */
-export const resolveBunnyOptions = (options: BunnyStreamOptions): ResolvedBunnyStreamOptions => {
-	if (!options || typeof options !== 'object') {
-		fail('options are required')
-	}
-	const libraryId = String(options.libraryId ?? '').trim()
-	if (!libraryId) {
+const resolveLibraryId = (options: BunnyStreamOptions): string => {
+	// Typed as a string, but JavaScript callers (and env parsing) may pass a number.
+	const raw: unknown = options.libraryId
+	const libraryId = typeof raw === 'number' || typeof raw === 'string' ? String(raw).trim() : ''
+	if (libraryId === '') {
 		fail('`libraryId` is required (your Stream video library id).')
 	}
-	if (!/^\d+$/.test(libraryId)) {
+	if (!/^\d+$/u.test(libraryId)) {
 		fail('`libraryId` must be the numeric id of your video library.')
 	}
+	return libraryId
+}
+
+interface BunnyUrls {
+	apiBaseUrl: string
+	cdnBaseUrl: string
+	embedBaseUrl: string
+}
+
+const resolveUrls = (options: BunnyStreamOptions): BunnyUrls => {
+	const urls: BunnyUrls = {
+		apiBaseUrl: (nonEmpty(options.apiBaseUrl) ?? BUNNY_API_BASE_URL).replace(/\/+$/u, ''),
+		cdnBaseUrl: cdnBaseUrl(options.cdnHostname),
+		embedBaseUrl: (nonEmpty(options.embedBaseUrl) ?? BUNNY_EMBED_BASE_URL).replace(/\/+$/u, ''),
+	}
+	const checks: [string, string][] = [
+		['apiBaseUrl', urls.apiBaseUrl],
+		['cdnHostname', urls.cdnBaseUrl],
+		['embedBaseUrl', urls.embedBaseUrl],
+	]
+	const tusEndpoint = nonEmpty(options.upload?.tusEndpoint)
+	if (tusEndpoint !== undefined) {
+		checks.push(['upload.tusEndpoint', tusEndpoint])
+	}
+	for (const [key, value] of checks) {
+		if (!isAbsoluteUrl(value)) {
+			fail(`\`${key}\` must be a hostname or an absolute URL`)
+		}
+	}
+	return urls
+}
+
+const validateRequired = (options: BunnyStreamOptions): void => {
+	if (!isOptionsObject(options)) {
+		fail('options are required')
+	}
+}
+
+const validateCredentials = (options: BunnyStreamOptions): void => {
 	if (!options.apiKey) {
 		fail("`apiKey` is required (the video library's API key).")
 	}
 	if (!options.cdnHostname) {
 		fail("`cdnHostname` is required (the library's CDN hostname, e.g. vz-12345678-abc.b-cdn.net).")
 	}
-	const urls: Record<string, string> = {
-		apiBaseUrl: (options.apiBaseUrl || BUNNY_API_BASE_URL).replace(/\/+$/, ''),
-		cdnHostname: cdnBaseUrl(options.cdnHostname),
-		embedBaseUrl: (options.embedBaseUrl || BUNNY_EMBED_BASE_URL).replace(/\/+$/, ''),
-	}
-	if (options.upload?.tusEndpoint) {
-		urls['upload.tusEndpoint'] = options.upload.tusEndpoint
-	}
-	for (const [key, value] of Object.entries(urls)) {
-		try {
-			new URL(value)
-		} catch {
-			fail(`\`${key}\` must be a hostname or an absolute URL`)
-		}
-	}
+}
+
+interface BunnyNumbers {
+	chunk: number | undefined
+	tolerance: number
+	ttl: number
+}
+
+const resolveNumbers = (options: BunnyStreamOptions): BunnyNumbers => {
 	const ttl = options.upload?.tusSignatureTtlSeconds ?? 86_400
 	if (!(ttl >= 3600)) {
 		fail('`upload.tusSignatureTtlSeconds` must be at least 3600 (Bunny requires an hour or more)')
@@ -174,20 +203,39 @@ export const resolveBunnyOptions = (options: BunnyStreamOptions): ResolvedBunnyS
 	if (!(tolerance >= 0)) {
 		fail('`webhook.toleranceSeconds` must be 0 or more')
 	}
-	const hasTokenKey = Boolean(options.embedTokenKey || options.cdnTokenKey)
-	if (options.signedPlayback && !hasTokenKey) {
+	return { chunk, tolerance, ttl }
+}
+
+const resolveHasTokenKey = (options: BunnyStreamOptions): boolean => {
+	const hasTokenKey =
+		nonEmpty(options.embedTokenKey) !== undefined || nonEmpty(options.cdnTokenKey) !== undefined
+	if (options.signedPlayback === true && !hasTokenKey) {
 		fail(
 			"`signedPlayback` needs the library's token keys: `embedTokenKey` and/or `cdnTokenKey` (BUNNY_STREAM_TOKEN_KEY, BUNNY_CDN_TOKEN_KEY)",
 		)
 	}
+	return hasTokenKey
+}
+
+/**
+ * @description Validates Bunny options and fills defaults. Throws descriptive errors for
+ * misconfiguration.
+ */
+export const resolveBunnyOptions = (options: BunnyStreamOptions): ResolvedBunnyStreamOptions => {
+	validateRequired(options)
+	const libraryId = resolveLibraryId(options)
+	validateCredentials(options)
+	const urls = resolveUrls(options)
+	const { chunk, tolerance, ttl } = resolveNumbers(options)
+	const hasTokenKey = resolveHasTokenKey(options)
 	return {
-		apiBaseUrl: urls.apiBaseUrl!,
+		apiBaseUrl: urls.apiBaseUrl,
 		apiKey: options.apiKey,
-		cdnBaseUrl: urls.cdnHostname!,
-		cdnTokenKey: options.cdnTokenKey || undefined,
-		collectionId: options.collectionId || undefined,
-		embedBaseUrl: urls.embedBaseUrl!,
-		embedTokenKey: options.embedTokenKey || undefined,
+		cdnBaseUrl: urls.cdnBaseUrl,
+		cdnTokenKey: nonEmpty(options.cdnTokenKey),
+		collectionId: nonEmpty(options.collectionId),
+		embedBaseUrl: urls.embedBaseUrl,
+		embedTokenKey: nonEmpty(options.embedTokenKey),
 		signedPlayback: options.signedPlayback ?? hasTokenKey,
 		fetch: options.fetch,
 		id: options.id ?? 'bunny',
@@ -196,15 +244,15 @@ export const resolveBunnyOptions = (options: BunnyStreamOptions): ResolvedBunnyS
 		playback: {
 			iframe: { autoplay: false, ...options.playback?.iframe },
 			ignoreTokenParams: options.playback?.ignoreTokenParams ?? true,
-			tokenCountries: options.playback?.tokenCountries || undefined,
+			tokenCountries: nonEmpty(options.playback?.tokenCountries),
 		},
 		upload: {
 			tusChunkSize: chunk,
-			tusEndpoint: options.upload?.tusEndpoint || `${urls.apiBaseUrl}/tusupload`,
+			tusEndpoint: nonEmpty(options.upload?.tusEndpoint) ?? `${urls.apiBaseUrl}/tusupload`,
 			tusSignatureTtlSeconds: ttl,
 		},
 		webhook: {
-			secret: options.webhook?.secret || options.webhookSecret || undefined,
+			secret: nonEmpty(options.webhook?.secret) ?? nonEmpty(options.webhookSecret),
 			toleranceSeconds: tolerance,
 		},
 	}

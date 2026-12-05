@@ -4,6 +4,9 @@ import { getVideo } from '../../src/index.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
 import { CAPABILITIES, pendingId, setupTestPayload, SLUG } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
+import { asDoc, cleanup, json, readDoc } from './_helpers.js'
+import type { Doc } from './_helpers.js'
+import { queueAndRun, registeredTasks } from './_jobs.js'
 
 let ctx: TestContext
 
@@ -12,12 +15,21 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 const localReq = async () => createLocalRequest(ctx.payload)
-const getDoc = async (id: number | string) =>
-	ctx.payload.findByID({ id, collection: SLUG, overrideAccess: true }) as Promise<any>
+const getDoc = async (id: number | string) => readDoc(ctx, id)
+
+/**
+ * @description The first provider call for a pending video: resolving the upload (Mux) or reading
+ * the asset.
+ */
+const firstPendingCall = () => (ctx.provider.resolveUpload ? 'resolveUpload' : 'getAsset')
+
+/** @description The adopted document tracking `assetId`. */
+const byAssetId = (docs: Doc[], assetId: string | undefined) =>
+	docs.find((d) => d.assetId === assetId)
 
 /** @description Lets the provider receive the file of an upload, returning its asset id. */
 const uploaded = (upload: {
@@ -32,7 +44,7 @@ const clearPending = async () => {
 		overrideAccess: true,
 		pagination: false,
 	})
-	for (const doc of docs as any[]) {
+	for (const doc of docs.map((d) => asDoc(d))) {
 		await ctx.payload.delete({ id: doc.id, collection: SLUG, overrideAccess: true })
 	}
 }
@@ -57,7 +69,7 @@ describe('syncPending (no webhooks needed)', () => {
 		const before = ctx.fake.requests.length
 
 		const result = await api.syncPending()
-		expect(result).toEqual({ checked: 2, failed: 0, missing: 1 })
+		expect(result).toStrictEqual({ checked: 2, failed: 0, missing: 1 })
 		// Ready documents are not re-fetched.
 		const fetched = ctx.fake.requests
 			.slice(before)
@@ -75,7 +87,7 @@ describe('syncPending (no webhooks needed)', () => {
 			status: 'error',
 		})
 		// Nothing left to do.
-		await expect(api.syncPending()).resolves.toEqual({ checked: 0, failed: 0, missing: 0 })
+		await expect(api.syncPending()).resolves.toStrictEqual({ checked: 0, failed: 0, missing: 0 })
 	})
 
 	it('respects the limit and counts API failures without aborting', async () => {
@@ -83,17 +95,19 @@ describe('syncPending (no webhooks needed)', () => {
 		const api = getVideo(ctx.payload)
 		const a = await api.createUpload({ filename: 'a.mp4', req: await localReq(), size: 10 })
 		await api.createUpload({ filename: 'b.mp4', req: await localReq(), size: 10 })
-		expect((await api.syncPending({ limit: 1 })).checked).toBe(1)
+		const limited = await api.syncPending({ limit: 1 })
+		expect(limited.checked).toBe(1)
 
-		// The first provider call for a pending video: resolving the upload (Mux) or reading the asset.
-		const method = ctx.provider.resolveUpload ? 'resolveUpload' : 'getAsset'
-		const spy = vi.spyOn(ctx.provider, method).mockRejectedValueOnce(new Error('network down'))
+		const spy = vi
+			.spyOn(ctx.provider, firstPendingCall())
+			.mockRejectedValueOnce(new Error('network down'))
 		try {
-			await expect(api.syncPending()).resolves.toEqual({ checked: 2, failed: 1, missing: 0 })
+			await expect(api.syncPending()).resolves.toStrictEqual({ checked: 2, failed: 1, missing: 0 })
 		} finally {
 			spy.mockRestore()
 		}
-		expect((await getDoc(a.id)).status).toBe('waiting')
+		const doc = await getDoc(a.id)
+		expect(doc.status).toBe('waiting')
 	})
 
 	it('POST /sync-pending requires update access', async () => {
@@ -102,12 +116,15 @@ describe('syncPending (no webhooks needed)', () => {
 		const upload = await api.createUpload({ filename: 'a.mp4', req: await localReq(), size: 10 })
 		ctx.fake.setStatus(uploaded(upload), 'ready')
 
-		expect((await ctx.api('POST', `/${SLUG}/sync-pending`, { as: 'viewer' })).status).toBe(403)
-		expect((await ctx.api('POST', `/${SLUG}/sync-pending`)).status).toBe(403)
+		const asViewer = await ctx.api('POST', `/${SLUG}/sync-pending`, { as: 'viewer' })
+		expect(asViewer.status).toBe(403)
+		const anonymous = await ctx.api('POST', `/${SLUG}/sync-pending`)
+		expect(anonymous.status).toBe(403)
 		const res = await ctx.api('POST', `/${SLUG}/sync-pending?limit=10`, { as: 'editor' })
 		expect(res.status).toBe(200)
-		await expect(res.json()).resolves.toEqual({ checked: 1, failed: 0, missing: 0 })
-		expect((await getDoc(upload.id)).status).toBe('ready')
+		await expect(json(res)).resolves.toStrictEqual({ checked: 1, failed: 0, missing: 0 })
+		const doc = await getDoc(upload.id)
+		expect(doc.status).toBe('ready')
 	})
 
 	it('registers a Payload jobs task that syncs pending videos', async () => {
@@ -116,12 +133,9 @@ describe('syncPending (no webhooks needed)', () => {
 		const upload = await api.createUpload({ filename: 'a.mp4', req: await localReq(), size: 10 })
 		ctx.fake.setStatus(uploaded(upload), 'ready')
 
-		const tasks = ctx.payload.config.jobs?.tasks ?? []
-		expect(tasks.map((t) => t.slug)).toContain('videoSyncPending')
+		expect(registeredTasks(ctx.payload)).toContain('videoSyncPending')
 
-		const jobs = ctx.payload.jobs as any
-		await jobs.queue({ input: {}, overrideAccess: true, task: 'videoSyncPending' })
-		await jobs.run({ overrideAccess: true })
+		await queueAndRun(ctx.payload, 'videoSyncPending')
 		await expect(getDoc(upload.id)).resolves.toMatchObject({ readyToStream: true, status: 'ready' })
 	})
 })
@@ -145,26 +159,30 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('adoptExisting', () => {
 
 		const result = await api.adoptExisting()
 		expect(result.created).toBe(2)
-		expect(result.skipped).toBeGreaterThanOrEqual(1) // The tracked upload
+		// The tracked upload is skipped.
+		expect(result.skipped).toBeGreaterThanOrEqual(1)
 
 		const adopted = await ctx.payload.find({
 			collection: SLUG,
 			overrideAccess: true,
 			where: { assetId: { in: existing.map((v) => v.assetId) } },
 		})
-		expect(adopted.docs).toHaveLength(2)
-		const intro = adopted.docs.find((d: any) => d.assetId === existing[0]!.assetId) as any
+		const docs = adopted.docs.map((d) => asDoc(d))
+		expect(docs).toHaveLength(2)
+		const [first, second] = existing
+		const intro = byAssetId(docs, first?.assetId)
 		expect(intro).toMatchObject({
 			provider: ctx.providerId,
 			readyToStream: true,
 			status: 'ready',
 			title: 'Old intro',
 		})
-		const untitled = adopted.docs.find((d: any) => d.assetId === existing[1]!.assetId) as any
-		expect(untitled.title).toBe(existing[1]!.assetId)
+		const untitled = byAssetId(docs, second?.assetId)
+		expect(untitled?.title).toBe(second?.assetId)
 
 		// Second run: nothing new, and nothing deleted at the provider.
-		expect((await api.adoptExisting()).created).toBe(0)
+		const again = await api.adoptExisting()
+		expect(again.created).toBe(0)
 		expect(ctx.fake.hasAsset(trackedAssetId)).toBe(true)
 		expect(existing.every((v) => ctx.fake.hasAsset(v.assetId))).toBe(true)
 	})
@@ -174,7 +192,7 @@ describe.skipIf(!CAPABILITIES.adoptExisting)('adoptExisting', () => {
 		const api = getVideo(ctx.payload)
 		ctx.fake.addAsset({ creator: 'team-b' })
 		ctx.fake.addAsset({ creator: 'someone-else' })
-		await expect(api.adoptExisting({ creator: 'team-b' })).resolves.toEqual({
+		await expect(api.adoptExisting({ creator: 'team-b' })).resolves.toStrictEqual({
 			created: 1,
 			skipped: 0,
 		})

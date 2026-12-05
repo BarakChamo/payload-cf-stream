@@ -1,8 +1,8 @@
-/** @description MuxClient direct uploads: single and chunked PUTs, retries and failures. */
 import { describe, expect, it, vi } from 'vitest'
 
 import { MUX_CHUNK_MULTIPLE, MuxError } from '../../../src/providers/mux/client.js'
-import { must } from '../_helpers.js'
+/** @description MuxClient direct uploads: single and chunked PUTs, retries and failures. */
+import { defined } from '../../helpers/defined.js'
 import { caught, instanceOf } from './_helpers.js'
 import { setup, setupWith } from './clientFakes.js'
 
@@ -12,7 +12,7 @@ describe('MuxClient', () => {
 		await client.putFile('https://storage/up', new Blob(['abc']), MUX_CHUNK_MULTIPLE)
 		expect(calls).toHaveLength(1)
 		expect(calls[0]).toMatchObject({ method: 'PUT', url: 'https://storage/up' })
-		expect(must(calls[0]).headers).toStrictEqual({})
+		expect(defined(calls[0]).headers).toStrictEqual({})
 	})
 
 	it('PUTs big files in Content-Range chunks, following the Range the server acknowledges', async () => {

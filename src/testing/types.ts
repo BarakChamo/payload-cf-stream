@@ -51,39 +51,48 @@ export interface FakeProviderServer<TProviderOptions extends object = Record<str
 	 * @description Creates an asset directly. `playbackId` is set for providers that separate it from
 	 * the asset id (Mux).
 	 */
-	addAsset(input?: FakeAssetInput): { assetId: string; playbackId?: string }
+	addAsset: (input?: FakeAssetInput) => { assetId: string; playbackId?: string }
 	/** @description Ids of every asset the fake holds. */
-	assetIds(): string[]
+	assetIds: () => string[]
 	/** @description A signed webhook for an asset's current state, as the provider would send it. */
-	buildWebhook(assetId: string, secret: string): { body: string; headers: Record<string, string> }
-	hasAsset(assetId: string): boolean
+	buildWebhook: (
+		assetId: string,
+		secret: string,
+	) => { body: string; headers: Record<string, string> }
+	hasAsset: (assetId: string) => boolean
 	/**
 	 * @description Provider options that make the provider sign playback URLs locally, with a key
 	 * this fake accepts.
 	 */
-	localSigningOptions(): Partial<TProviderOptions>
+	localSigningOptions: () => Partial<TProviderOptions>
 	/** @description Provider id these fakes stand in for, e.g. `cloudflare`. */
 	readonly provider: string
 	/** @description Options to pass to the provider factory so it talks to this fake. */
 	readonly providerOptions: TProviderOptions
 	/** @description Deletes an asset as if it vanished at the provider. */
-	removeAsset(assetId: string): void
+	removeAsset: (assetId: string) => void
 	/** @description Every request received (for assertions). */
 	readonly requests: FakeRequestLog[]
 	/** @description Clears all state. */
-	reset(): void
+	reset: () => void
 	/**
 	 * @description Simulates the browser finishing an upload created with `createDirectUpload`: the
 	 * provider now has the file (and, for two-step providers such as Mux, an asset). Resolves the
 	 * asset id.
 	 */
-	simulateUpload(ref: { assetId?: null | string; uploadId?: null | string }): { assetId: string }
+	simulateUpload: (ref: { assetId?: null | string; uploadId?: null | string }) => {
+		assetId: string
+	}
 	/** @description Forces an asset into a neutral status (optionally with an error). */
-	setStatus(assetId: string, status: VideoStatus, error?: { code: string; message: string }): void
-	start(): Promise<this>
-	stop(): Promise<void>
+	setStatus: (
+		assetId: string,
+		status: VideoStatus,
+		error?: { code: string; message: string },
+	) => void
+	start: () => Promise<this>
+	stop: () => Promise<void>
 	/** @description Base URL of the running server. */
 	readonly url: string
 	/** @description Provider options that enable webhooks with `secret`. */
-	webhookOptions(secret: string): Partial<TProviderOptions>
+	webhookOptions: (secret: string) => Partial<TProviderOptions>
 }

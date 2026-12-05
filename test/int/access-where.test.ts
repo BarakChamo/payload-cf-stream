@@ -7,6 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { assetOf, CAPABILITIES, pendingId, setupTestPayload, SLUG } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
+import { cleanup, json } from './_helpers.js'
+import type { Doc, UploadResponse } from './_helpers.js'
+
 let ctx: TestContext
 
 const ownOrAdmin: Access = ({ req }) => {
@@ -36,7 +39,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await ctx?.cleanup()
+	await cleanup(ctx)
 })
 
 type Role = 'admin' | 'editor' | 'viewer'
@@ -47,11 +50,27 @@ const upload = async (as: Role) => {
 		body: { size: 10, title: `${as}'s video` },
 	})
 	expect(res.status).toBe(201)
-	return (await res.json()) as {
-		assetId?: string
-		id: number | string
-		upload: { ref: { assetId?: string; uploadId?: string } }
-	}
+	return json<UploadResponse>(res)
+}
+
+/**
+ * @description The endpoints of a video the selected provider serves (sync first: two-step
+ * providers, Mux, only record the asset id on the document then).
+ */
+const endpointsFor = (id: number | string): [string, string][] => [
+	['POST', `/${SLUG}/${id}/sync`],
+	['GET', `/${SLUG}/${id}/playback`],
+	...(CAPABILITIES.captions === false
+		? []
+		: ([['GET', `/${SLUG}/${id}/captions`]] as [string, string][])),
+	...(CAPABILITIES.downloads !== false && CAPABILITIES.downloads.managed === 'video'
+		? ([['GET', `/${SLUG}/${id}/downloads`]] as [string, string][])
+		: []),
+]
+
+const statusOf = async (method: string, path: string, as?: Role): Promise<number> => {
+	const res = await ctx.api(method, path, { as })
+	return res.status
 }
 
 describe('where-constraint (owner) access', () => {
@@ -59,42 +78,33 @@ describe('where-constraint (owner) access', () => {
 		const own = await upload('editor')
 		ctx.fake.setStatus(assetOf(ctx, own), 'ready')
 
-		// Sync first: two-step providers (Mux) only record the asset id on the document then.
-		const calls: [string, string][] = [
-			['POST', `/${SLUG}/${own.id}/sync`],
-			['GET', `/${SLUG}/${own.id}/playback`],
-			...(CAPABILITIES.captions
-				? ([['GET', `/${SLUG}/${own.id}/captions`]] as [string, string][])
-				: []),
-			...(CAPABILITIES.downloads && CAPABILITIES.downloads.managed === 'video'
-				? ([['GET', `/${SLUG}/${own.id}/downloads`]] as [string, string][])
-				: []),
-		]
-		for (const [method, path] of calls) {
-			expect(
-				(await ctx.api(method, path, { as: 'editor' })).status,
-				`${method} ${path} as owner`,
-			).toBe(200)
-			expect(
-				(await ctx.api(method, path, { as: 'admin' })).status,
-				`${method} ${path} as admin`,
-			).toBe(200)
-			expect(
-				(await ctx.api(method, path, { as: 'viewer' })).status,
-				`${method} ${path} as other`,
-			).toBe(404)
+		for (const [method, path] of endpointsFor(own.id)) {
+			// Each status rides along with its endpoint and role so a failure names them.
+			expect({
+				as: 'owner',
+				method,
+				path,
+				status: await statusOf(method, path, 'editor'),
+			}).toStrictEqual({ as: 'owner', method, path, status: 200 })
+			expect({
+				as: 'admin',
+				method,
+				path,
+				status: await statusOf(method, path, 'admin'),
+			}).toStrictEqual({ as: 'admin', method, path, status: 200 })
+			expect({
+				as: 'other',
+				method,
+				path,
+				status: await statusOf(method, path, 'viewer'),
+			}).toStrictEqual({ as: 'other', method, path, status: 404 })
 		}
-		expect(
-			(
-				await ctx.api('POST', `/${SLUG}/${own.id}/downloads`, {
-					as: 'viewer',
-					body: { type: 'default' },
-				})
-			).status,
-		).toBe(404)
-		expect(
-			(await ctx.api('DELETE', `/${SLUG}/${own.id}/captions/en`, { as: 'viewer' })).status,
-		).toBe(404)
+		const download = await ctx.api('POST', `/${SLUG}/${own.id}/downloads`, {
+			as: 'viewer',
+			body: { type: 'default' },
+		})
+		expect(download.status).toBe(404)
+		await expect(statusOf('DELETE', `/${SLUG}/${own.id}/captions/en`, 'viewer')).resolves.toBe(404)
 	})
 
 	it("cannot replace someone else's video", async () => {
@@ -106,16 +116,17 @@ describe('where-constraint (owner) access', () => {
 		expect(res.status).toBe(403)
 		expect(ctx.fake.hasAsset(pendingId(own))).toBe(true)
 		// The owner can.
-		expect(
-			(await ctx.api('POST', `/${SLUG}/upload`, { as: 'editor', body: { id: own.id, size: 10 } }))
-				.status,
-		).toBe(201)
+		const replaced = await ctx.api('POST', `/${SLUG}/upload`, {
+			as: 'editor',
+			body: { id: own.id, size: 10 },
+		})
+		expect(replaced.status).toBe(201)
 	})
 
 	it('REST reads only return own documents', async () => {
 		const mine = await upload('viewer')
 		const res = await ctx.api('GET', `/${SLUG}?limit=100`, { as: 'viewer' })
-		const { docs } = (await res.json()) as { docs: { creator: string; id: number | string }[] }
+		const { docs } = await json<{ docs: Doc[] }>(res)
 		expect(docs.map((d) => d.id)).toContain(mine.id)
 		expect(new Set(docs.map((d) => d.creator)).size).toBe(1)
 	})
@@ -142,6 +153,6 @@ describe('where-constraint (owner) access', () => {
 		expect(editorDoc.status).toBe('waiting')
 
 		// Anonymous callers are rejected outright.
-		expect((await ctx.api('POST', `/${SLUG}/sync-pending`)).status).toBe(403)
+		await expect(statusOf('POST', `/${SLUG}/sync-pending`)).resolves.toBe(403)
 	})
 })

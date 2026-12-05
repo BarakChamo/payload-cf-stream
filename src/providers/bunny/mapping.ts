@@ -1,5 +1,6 @@
 import type { CaptionTrack, NeutralAsset } from '../../core/provider.js'
 import type { VideoStatus } from '../../core/status.js'
+import { leadingInt, nonEmpty, toProviderData } from '../guards.js'
 import type {
 	BunnyCaption,
 	BunnyMetaTag,
@@ -39,16 +40,23 @@ export const BUNNY_WEBHOOK_STATUS_MAP: Partial<Record<BunnyWebhookStatus, VideoS
 	[BUNNY_WEBHOOK_STATUS.PresignedUploadFailed]: 'error',
 }
 
+/** @description The neutral status a status table maps a (provider) number to, if any. */
+const statusFrom = (
+	map: Partial<Record<number, VideoStatus>>,
+	status: null | number | undefined,
+): VideoStatus | undefined =>
+	typeof status === 'number' && Object.hasOwn(map, status) ? map[status] : undefined
+
 /** @description Maps an API status to a neutral status. Unknown values → `queued`. */
 export const bunnyApiStatus = (status: null | number | undefined): VideoStatus =>
-	(typeof status === 'number' && BUNNY_API_STATUS_MAP[status as BunnyVideoStatus]) || 'queued'
+	statusFrom(BUNNY_API_STATUS_MAP, status) ?? 'queued'
 
 /**
  * @description Maps a webhook status to a neutral status, or `null` when the event isn't about
  * processing.
  */
 export const bunnyWebhookStatus = (status: null | number | undefined): null | VideoStatus =>
-	(typeof status === 'number' && BUNNY_WEBHOOK_STATUS_MAP[status as BunnyWebhookStatus]) || null
+	statusFrom(BUNNY_WEBHOOK_STATUS_MAP, status) ?? null
 
 /**
  * @description The webhook status Bunny sends when a video reaches a neutral status (used by the
@@ -80,16 +88,15 @@ export const toMetaTags = (
 	const tags: BunnyMetaTag[] = []
 	for (const [property, value] of Object.entries(meta ?? {})) {
 		if (
-			value === undefined ||
-			value === null ||
-			!/^[A-Za-z0-9._:'"-]+$/.test(property) ||
-			property === 'creator'
+			value !== undefined &&
+			value !== null &&
+			/^[A-Za-z0-9._:'"-]+$/u.test(property) &&
+			property !== 'creator'
 		) {
-			continue
+			tags.push({ property, value: typeof value === 'string' ? value : JSON.stringify(value) })
 		}
-		tags.push({ property, value: typeof value === 'string' ? value : JSON.stringify(value) })
 	}
-	if (creator) {
+	if (creator !== undefined && creator !== '') {
 		tags.push({ property: 'creator', value: creator })
 	}
 	return tags
@@ -106,7 +113,7 @@ export const bunnyError = (
 		return { code: null, message: null }
 	}
 	const messages = video.transcodingMessages ?? []
-	const last = [...messages].reverse().find((m) => m.level === 3) ?? messages.at(-1)
+	const last = messages.toReversed().find((m) => m.level === 3) ?? messages.at(-1)
 	const named =
 		typeof last?.issueCode === 'number' && last.issueCode > 0
 			? BUNNY_ISSUE_CODES[last.issueCode]
@@ -114,8 +121,16 @@ export const bunnyError = (
 	// `Undefined` carries no information: fall back to the message's context value.
 	const code =
 		named ??
-		(last?.value || (video.status === BUNNY_VIDEO_STATUS.UploadFailed ? 'UploadFailed' : 'Error'))
+		nonEmpty(last?.value) ??
+		(video.status === BUNNY_VIDEO_STATUS.UploadFailed ? 'UploadFailed' : 'Error')
 	return { code, message: last?.message ?? null }
+}
+
+const bunnyProgress = (ready: boolean, encodeProgress: unknown): null | number => {
+	if (ready) {
+		return 100
+	}
+	return typeof encodeProgress === 'number' ? encodeProgress : null
 }
 
 /**
@@ -138,30 +153,33 @@ export const videoToAsset = (
 		duration: positive(video.length),
 		error: bunnyError(video),
 		height: positive(video.height),
-		progress: ready ? 100 : typeof video.encodeProgress === 'number' ? video.encodeProgress : null,
-		providerData: video as unknown as Record<string, unknown>,
+		progress: bunnyProgress(ready, video.encodeProgress),
+		providerData: toProviderData(video),
 		readyToStream: ready,
 		signedPlayback,
 		size: positive(video.storageSize),
 		status,
-		title: video.title ?? null,
+		// Provider JSON: a missing title is `null`.
+		title: typeof video.title === 'string' ? video.title : null,
 		uploadedAt: uploaded ? date : null,
 		width: positive(video.width),
 	}
 }
 
 /** @description Auto-generated caption tracks have a `-auto` language suffix (e.g. `en-auto`). */
-export const isGeneratedCaption = (srclang: string): boolean => /-auto$/i.test(srclang)
+export const isGeneratedCaption = (srclang: string): boolean => /-auto$/iu.test(srclang)
 
-export const captionToNeutral = (caption: BunnyCaption): CaptionTrack | null =>
-	caption.srclang
-		? {
-				generated: isGeneratedCaption(caption.srclang),
+export const captionToNeutral = (caption: BunnyCaption): CaptionTrack | null => {
+	const language = nonEmpty(caption.srclang)
+	return language === undefined
+		? null
+		: {
+				generated: isGeneratedCaption(language),
 				label: caption.label ?? null,
-				language: caption.srclang,
+				language,
 				status: 'ready',
 			}
-		: null
+}
 
 /** @description MP4 fallback heights Bunny generates. */
 export const MP4_FALLBACK_HEIGHTS = [1080, 720, 480, 360, 240] as const
@@ -172,13 +190,13 @@ export const MP4_FALLBACK_HEIGHTS = [1080, 720, 480, 360, 240] as const
  * Falls back to `play_720p.mp4` when the resolutions aren't known.
  */
 export const mp4FallbackFile = (
-	video: Pick<BunnyVideo, 'availableResolutions' | 'height'> | null | undefined,
+	video: Partial<Pick<BunnyVideo, 'availableResolutions' | 'height'>> | null | undefined,
 ): string => {
 	const available = new Set(
 		(video?.availableResolutions ?? '')
 			.split(',')
-			.map((r) => Number.parseInt(r.trim(), 10))
-			.filter(Number.isFinite),
+			.map((r) => leadingInt(r.trim()))
+			.filter((n) => Number.isFinite(n)),
 	)
 	const height =
 		MP4_FALLBACK_HEIGHTS.find((h) => available.has(h)) ??

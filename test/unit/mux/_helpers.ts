@@ -1,6 +1,6 @@
-/** @description Helpers shared by the Mux unit suites. */
 import type { MuxAsset } from '../../../src/providers/mux/types.js'
-import { must } from '../_helpers.js'
+/** @description Helpers shared by the Mux unit suites. */
+import { defined } from '../../helpers/defined.js'
 
 /** @description A ready Mux asset `a1`, with `partial` over it. */
 export const muxAsset = (partial: Partial<MuxAsset> = {}): MuxAsset => ({
@@ -38,5 +38,5 @@ export const urlsOf = async <T extends { urls?: unknown }>(
 	pending: Promise<T>,
 ): Promise<NonNullable<T['urls']>> => {
 	const playback = await pending
-	return must(playback.urls, 'playback urls')
+	return defined(playback.urls, 'playback urls')
 }

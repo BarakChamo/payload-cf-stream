@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
+import { nonEmpty } from '../guards.js'
 import type { StreamVideo } from './types.js'
 
 export type WebhookVerificationResult =
@@ -14,16 +15,13 @@ export const parseWebhookSignatureHeader = (
 ): { signatures: string[]; time: number } | null => {
 	let time: number | undefined
 	const signatures: string[] = []
-	for (const part of header.split(',')) {
+	for (const part of header.split(',').filter((p) => p.includes('='))) {
 		const idx = part.indexOf('=')
-		if (idx === -1) {
-			continue
-		}
 		const key = part.slice(0, idx).trim()
 		const value = part.slice(idx + 1).trim()
 		if (key === 'time') {
 			time = Number(value)
-		} else if (/^sig\d+$/.test(key) && value) {
+		} else if (/^sig\d+$/u.test(key) && value !== '') {
 			signatures.push(value)
 		}
 	}
@@ -67,7 +65,7 @@ export const verifyWebhookSignature = ({
 	secret: string
 	toleranceSeconds?: number
 }): WebhookVerificationResult => {
-	if (!header) {
+	if (header === null || header === undefined || header === '') {
 		return { ok: false, reason: 'missing_header' }
 	}
 	const parsed = parseWebhookSignatureHeader(header)
@@ -79,7 +77,7 @@ export const verifyWebhookSignature = ({
 	}
 	const expected = Buffer.from(computeWebhookSignature(secret, parsed.time, rawBody), 'hex')
 	const match = parsed.signatures.some((sig) => {
-		if (!/^[0-9a-f]+$/i.test(sig)) {
+		if (!/^[0-9a-f]+$/iu.test(sig)) {
 			return false
 		}
 		const candidate = Buffer.from(sig, 'hex')
@@ -99,7 +97,7 @@ export const normalizeVideoError = (
 	if (!status) {
 		return {}
 	}
-	const code = status.errorReasonCode || status.errReasonCode || undefined
-	const text = status.errorReasonText || status.errReasonText || undefined
+	const code = nonEmpty(status.errorReasonCode) ?? nonEmpty(status.errReasonCode)
+	const text = nonEmpty(status.errorReasonText) ?? nonEmpty(status.errReasonText)
 	return { code, text }
 }

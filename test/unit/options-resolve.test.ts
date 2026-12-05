@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { DEFAULT_COLLECTION_SLUG, resolveOptions } from '../../src/options.js'
 import { StubProvider } from '../helpers/stubProvider.js'
-import { stub } from './_helpers.js'
+import { typed } from '../helpers/typed.js'
 import { base } from './options-support.js'
 
 describe('resolveOptions', () => {
@@ -26,9 +26,9 @@ describe('resolveOptions', () => {
 		expect(() => resolveOptions({ providers: [] })).toThrow(
 			/`providers` is required.*cloudflareStream/u,
 		)
-		expect(() => resolveOptions(stub({}))).toThrow(/`providers` is required/u)
+		expect(() => resolveOptions(typed({}))).toThrow(/`providers` is required/u)
 		expect(() => resolveOptions({ disabled: true, providers: [] })).not.toThrow()
-		expect(() => resolveOptions({ providers: stub('cloudflare') })).toThrow(/must be an array/u)
+		expect(() => resolveOptions({ providers: typed('cloudflare') })).toThrow(/must be an array/u)
 	})
 
 	it('validates providers, their ids and defaultProvider', () => {
@@ -44,7 +44,7 @@ describe('resolveOptions', () => {
 				providers: [new StubProvider({ id: 'a' }), new StubProvider({ id: 'b' })],
 			}),
 		).not.toThrow()
-		expect(() => resolveOptions({ providers: [stub(null)] })).toThrow(/must be a provider/u)
+		expect(() => resolveOptions({ providers: [typed(null)] })).toThrow(/must be a provider/u)
 	})
 
 	it('caps the token lifetime at the strictest provider', () => {

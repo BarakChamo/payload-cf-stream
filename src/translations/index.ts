@@ -8,7 +8,7 @@ export const TRANSLATIONS_NAMESPACE = 'payload-video-streaming'
 export type VideoTranslations = typeof en
 
 /** @description A plugin translation key without its plural suffix, e.g. `uploadVideo`. */
-export type VideoTranslationKeyName = keyof VideoTranslations extends infer K
+type VideoTranslationKeyName = keyof VideoTranslations extends infer K
 	? K extends `${infer Base}_${'few' | 'many' | 'one' | 'other' | 'two' | 'zero'}`
 		? Base
 		: K & string
@@ -33,6 +33,25 @@ export type LooseT = (key: string, vars?: Vars) => string | undefined
 
 const PLURALS = ['_zero', '_one', '_two', '_many', '_few', '_other'] as const
 
+/**
+ * @description Whether an English plural suffix applies to `count` (English only has
+ * one/zero/other).
+ */
+const pluralMatches = (suffix: (typeof PLURALS)[number], count: number): boolean => {
+	if (suffix === '_one') {
+		return count === 1
+	}
+	if (suffix === '_zero') {
+		return count === 0
+	}
+	return suffix === '_other'
+}
+
+const isLooseT = (value: unknown): value is LooseT => typeof value === 'function'
+
+/** @description A `t` from an untyped place (`req.t`, a field function's args), when it is one. */
+export const looseT = (value: unknown): LooseT | undefined => (isLooseT(value) ? value : undefined)
+
 /** @description The English string, with Payload's `{{var}}` interpolation and plural suffixes. */
 export const englishText = (key: VideoTranslationKey, vars?: Vars): string => {
 	const name = key.slice(TRANSLATIONS_NAMESPACE.length + 1)
@@ -41,15 +60,14 @@ export const englishText = (key: VideoTranslationKey, vars?: Vars): string => {
 	const suffix =
 		count === undefined
 			? undefined
-			: PLURALS.find(
-					(s) =>
-						`${name}${s}` in table &&
-						(s === '_one' ? count === 1 : s === '_zero' ? count === 0 : s === '_other'),
-				)
-	const text = table[suffix ? `${name}${suffix}` : name] ?? key
+			: PLURALS.find((s) => `${name}${s}` in table && pluralMatches(s, count))
+	const text = table[suffix === undefined ? name : `${name}${suffix}`] ?? key
 	return vars
-		? text.replaceAll(/\{\{\s*(\w+)\s*\}\}/g, (match, v: string) =>
-				vars[v] === undefined || vars[v] === null ? match : String(vars[v]),
+		? text.replaceAll(/\{\{\s*(?<name>\w+)\s*\}\}/gu, (match, v: string) =>
+				vars[v] === undefined || vars[v] === null
+					? match
+					: // oxlint-disable-next-line typescript/no-base-to-string -- interpolation stringifies whatever the caller passes, like Payload's own `t`
+						String(vars[v]),
 			)
 		: text
 }
@@ -71,7 +89,7 @@ export const translate = (t: LooseT | undefined, key: VideoTranslationKey, vars?
 export const i18nLabel =
 	(key: VideoTranslationKey) =>
 	({ t }: { t: unknown }): string =>
-		translate(t as LooseT, key)
+		translate(isLooseT(t) ? t : undefined, key)
 
 /** @description Translation keys of the video statuses. */
 export const STATUS_KEYS: Record<VideoStatus, VideoTranslationKey> = {

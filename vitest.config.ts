@@ -1,6 +1,3 @@
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-
 import { defineConfig } from 'vitest/config'
 
 const dirname = import.meta.dirname
@@ -30,7 +27,7 @@ export default defineConfig({
 					environment: 'node',
 					include: ['test/int/**/*.test.ts', 'examples/**/*.test.ts'],
 					// The first file pays Payload's cold start (and mongodb-memory-server's binary lock, which other
-					// Projects' test runs on the same machine can hold), so allow for a slow machine.
+					// projects' test runs on the same machine can hold), so allow for a slow machine.
 					hookTimeout: 300_000,
 					testTimeout: 60_000,
 					fileParallelism: false,

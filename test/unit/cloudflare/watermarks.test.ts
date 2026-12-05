@@ -7,7 +7,8 @@ import { cloudflareStream } from '../../../src/providers/cloudflare/provider.js'
 import type { CloudflareStreamProvider } from '../../../src/providers/cloudflare/provider.js'
 import { decodeTusMetadata } from '../../../src/providers/cloudflare/tus.js'
 import { FakeCloudflareStream } from '../../../src/testing/cloudflare.js'
-import { must, stub } from '../_helpers.js'
+import { defined } from '../../helpers/defined.js'
+import { typed } from '../../helpers/typed.js'
 
 const SPEC: WatermarkSpec = {
 	imageUrl: 'https://example.com/logo.png',
@@ -22,7 +23,7 @@ const SPEC: WatermarkSpec = {
 const recordingUploadMetadata =
 	(seen: string[]): typeof fetch =>
 	async (input, init) => {
-		const value = stub<Record<string, string>>(init?.headers ?? {})['Upload-Metadata']
+		const value = typed<Record<string, string>>(init?.headers ?? {})['Upload-Metadata']
 		if (value !== undefined) {
 			seen.push(value)
 		}
@@ -71,7 +72,7 @@ describe('Cloudflare watermark profiles against the fake', () => {
 
 	/** @description The fake's record of a video the provider created. */
 	const video = (assetId: null | string | undefined) =>
-		must(fake.videos.get(must(assetId, 'assetId')), `video ${String(assetId)}`)
+		defined(fake.videos.get(defined(assetId, 'assetId')), `video ${String(assetId)}`)
 
 	it('creates profiles from a URL, with Cloudflare’s defaults, reads and deletes them', async () => {
 		const created = await client.createWatermark(SPEC.imageUrl, watermarkSettings(SPEC))
@@ -98,7 +99,7 @@ describe('Cloudflare watermark profiles against the fake', () => {
 		await expect(client.createWatermark('https://example.com/a.jpg')).rejects.toThrow(/Only PNG/u)
 		await expect(client.createWatermark('ftp://example.com/a.png')).rejects.toThrow(/http/u)
 		await expect(client.createWatermark(SPEC.imageUrl, { opacity: 2 })).rejects.toThrow(/opacity/u)
-		await expect(client.createWatermark(SPEC.imageUrl, stub({ position: 'top' }))).rejects.toThrow(
+		await expect(client.createWatermark(SPEC.imageUrl, typed({ position: 'top' }))).rejects.toThrow(
 			/position/u,
 		)
 	})
@@ -166,6 +167,6 @@ describe('Cloudflare watermark profiles against the fake', () => {
 			title: 'Clip',
 			watermark: { ...SPEC, profileId: 'wm-1' },
 		})
-		expect(decodeTusMetadata(must(metadata[0], 'Upload-Metadata')).watermark).toBe('wm-1')
+		expect(decodeTusMetadata(defined(metadata[0], 'Upload-Metadata')).watermark).toBe('wm-1')
 	})
 })

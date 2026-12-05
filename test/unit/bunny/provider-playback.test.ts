@@ -1,7 +1,3 @@
-/**
- * @description The provider's playback against the in-process fake, without Payload: unsigned and
- * signed URLs, seek previews and the MP4 fallback.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { PlaybackUrls } from '../../../src/core/provider.js'
@@ -9,7 +5,11 @@ import { parseStoryboardVtt } from '../../../src/core/storyboard.js'
 import { bunnyStream } from '../../../src/providers/bunny/provider.js'
 import type { BunnyStreamProvider } from '../../../src/providers/bunny/provider.js'
 import { FakeBunnyStream } from '../../../src/testing/bunny.js'
-import { must } from '../_helpers.js'
+/**
+ * @description The provider's playback against the in-process fake, without Payload: unsigned and
+ * signed URLs, seek previews and the MP4 fallback.
+ */
+import { defined } from '../../helpers/defined.js'
 
 let fake: FakeBunnyStream
 let provider: BunnyStreamProvider
@@ -35,7 +35,7 @@ const statusOf = async (url: string): Promise<number> => {
 
 /** @description Every URL of a playback result. */
 const allUrls = (urls: null | PlaybackUrls): string[] => {
-	const values: unknown[] = Object.values(must(urls, 'urls'))
+	const values: unknown[] = Object.values(defined(urls, 'urls'))
 	return values.map((value) => {
 		if (typeof value !== 'string') {
 			throw new TypeError(`expected a URL, got ${String(value)}`)
@@ -51,7 +51,7 @@ const withParams = (url: string) =>
 /** @description The seek-preview cues of an unsigned video of `duration` (and size, if known). */
 const seekCues = (duration: number, width?: number, height?: number) =>
 	parseStoryboardVtt(
-		must(
+		defined(
 			provider.storyboardVtt(
 				{ assetId: 'g', duration, height, signedPlayback: false, width },
 				'https://cdn.test/g/thumbnail.jpg?v=1',
@@ -63,7 +63,7 @@ const seekCues = (duration: number, width?: number, height?: number) =>
 describe('playback', () => {
 	it('builds unsigned URLs when the library has no token authentication', async () => {
 		const { assetId } = fake.addAsset()
-		const asset = must(await provider.getAsset({ assetId }))
+		const asset = defined(await provider.getAsset({ assetId }))
 		const result = await provider.playback(
 			{ assetId, providerData: asset.providerData, signedPlayback: false },
 			{ allowNetwork: false, expiresIn: 60, sign: true },
@@ -92,8 +92,8 @@ describe('playback', () => {
 		})
 		expect(result.signed).toBe(true)
 		expect(result.token).toMatch(/^HS256-/u)
-		expect(Date.parse(must(result.expiresAt)) - Date.now()).toBeLessThanOrEqual(120_000)
-		const urls = must(result.urls)
+		expect(Date.parse(defined(result.expiresAt)) - Date.now()).toBeLessThanOrEqual(120_000)
+		const urls = defined(result.urls)
 		expect(urls.hls).toContain('/bcdn_token=HS256-')
 		expect(new URL(urls.iframe).searchParams.get('token')).toMatch(/^[0-9a-f]{64}$/u)
 		for (const url of allUrls(urls)) {
@@ -107,7 +107,7 @@ describe('playback', () => {
 			signing.playback(stored, { allowNetwork: false, expiresIn: 60, sign: false }),
 		).resolves.toStrictEqual({ signed: false, urls: null })
 		// Docs mirror the library: every video is signed.
-		const asset = must(await signing.getAsset({ assetId }))
+		const asset = defined(await signing.getAsset({ assetId }))
 		expect(asset.signedPlayback).toBe(true)
 	})
 
@@ -120,7 +120,7 @@ describe('playback', () => {
 			...fake.providerOptions,
 			...fake.localSigningOptions(),
 		}).playback(stored, opts)
-		const lenient = must(lenientResult.urls)
+		const lenient = defined(lenientResult.urls)
 		expect(lenient.hls).toContain('&token_ignore_params=true&')
 		expect(new URL(lenient.thumbnail).searchParams.get('token_ignore_params')).toBe('true')
 		// Hls.js with CMCD on: the playlist and the requests relative to it carry extra parameters.
@@ -134,7 +134,7 @@ describe('playback', () => {
 			...fake.localSigningOptions(),
 			playback: { ignoreTokenParams: false },
 		}).playback(stored, opts)
-		const strict = must(strictResult.urls)
+		const strict = defined(strictResult.urls)
 		expect(strict.hls).not.toContain('token_ignore_params')
 		await expect(statusOf(strict.hls)).resolves.toBe(200)
 		await expect(statusOf(withParams(strict.hls))).resolves.toBe(403)
@@ -144,18 +144,18 @@ describe('playback', () => {
 	it('writes seek previews over the seek sprites, signed like the thumbnail', async () => {
 		const signing = bunnyStream({ ...fake.providerOptions, ...fake.localSigningOptions() })
 		const { assetId } = fake.addAsset()
-		const asset = must(await signing.getAsset({ assetId }))
+		const asset = defined(await signing.getAsset({ assetId }))
 		const stored = { assetId, duration: 80, providerData: asset.providerData, signedPlayback: true }
 		const result = await signing.playback(stored, {
 			allowNetwork: false,
 			expiresIn: 120,
 			sign: true,
 		})
-		const urls = must(result.urls)
-		const cues = parseStoryboardVtt(must(signing.storyboardVtt(stored, urls.thumbnail)))
+		const urls = defined(result.urls)
+		const cues = parseStoryboardVtt(defined(signing.storyboardVtt(stored, urls.thumbnail)))
 		expect(cues).toHaveLength(40)
-		const first = must(cues[0])
-		const last = must(cues[39])
+		const first = defined(cues[0])
+		const last = defined(cues[39])
 		expect(new URL(first.url).pathname).toBe(`/cdn/${assetId}/seek/_0.jpg`)
 		expect(new URL(last.url).pathname).toBe(`/cdn/${assetId}/seek/_1.jpg`)
 		expect(new URL(first.url).searchParams.get('token')).toBe(
@@ -215,13 +215,13 @@ describe('playback', () => {
 	it('adds the MP4 fallback when the video has one', async () => {
 		fake.library.mp4Fallback = true
 		const { assetId } = fake.addAsset()
-		const asset = must(await provider.getAsset({ assetId }))
+		const asset = defined(await provider.getAsset({ assetId }))
 		const result = await provider.playback(
 			{ assetId, providerData: asset.providerData, signedPlayback: false },
 			{ allowNetwork: false, expiresIn: 60, sign: true },
 		)
-		const urls = must(result.urls)
+		const urls = defined(result.urls)
 		expect(urls.downloadMp4).toBe(`${fake.cdnBaseUrl}/${assetId}/play_720p.mp4`)
-		await expect(statusOf(must(urls.downloadMp4))).resolves.toBe(200)
+		await expect(statusOf(defined(urls.downloadMp4))).resolves.toBe(200)
 	})
 })
