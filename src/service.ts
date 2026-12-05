@@ -1286,10 +1286,13 @@ export class VideoService {
     const stats = await fetchStats(query)
     const fetchedAt = new Date().toISOString()
     if (ttl > 0) {
-      // Best effort, in the background: the response doesn't wait on a database write.
-      void req.payload.kv.set(key, { clamped, fetchedAt, stats } satisfies CachedStats).catch((err: unknown) => {
+      // Awaited (a background write can be cut off on serverless hosts, and the next request would miss
+      // the cache); a failed write still returns the stats.
+      try {
+        await req.payload.kv.set(key, { clamped, fetchedAt, stats } satisfies CachedStats)
+      } catch (err) {
         req.payload.logger.debug({ err, msg: `[${PKG}] could not cache stats` })
-      })
+      }
     }
     return { ...stats, cached: false, clamped, fetchedAt, provider: provider.id }
   }
