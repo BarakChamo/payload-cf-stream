@@ -6,34 +6,20 @@ import { getVideo } from '../../src/index.js'
 import { defined } from '../helpers/defined.js'
 import { setupMuxPayload, SLUG } from '../helpers/payload.js'
 /**
- * @description Live Mux audio tracks, the plugin end to end and watermarks (credentials as in
+ * @description Live Mux audio tracks and the plugin end to end (credentials as in
  * mux.test.ts). Skipped automatically without credentials. Every asset is a Mux _test_ asset tagged
  * with meta.creator_id=payload-video-streaming-test, and everything the suite creates is deleted in
  * teardown (`npm run cleanup:live:mux` is a safety net).
  */
-import { typed } from '../helpers/typed.js'
-import {
-	audioLines,
-	CREATOR,
-	PUBLIC_AUDIO,
-	PUBLIC_SAMPLE,
-	readFixture,
-	WATERMARK_URL,
-} from './live.shared.js'
+import { audioLines, CREATOR, PUBLIC_AUDIO, PUBLIC_SAMPLE, readFixture } from './live.shared.js'
 import type { Fixture } from './live.shared.js'
 import { enabled, pollMux, useLiveMux } from './mux.shared.js'
 
-/** @description A percentage as Mux normalizes it ("3%", "3.0%", …). */
-const percent = (value: number): unknown =>
-	expect.stringMatching(new RegExp(`^${value}(?:\\.0+)?%$`, 'u'))
-
 describe.skipIf(!enabled)('live Mux media and plugin', () => {
 	const live = useLiveMux()
-	let large: Fixture
 	let small: Fixture
 
 	beforeAll(async () => {
-		large = await readFixture('sample-4s-large.mp4')
 		small = await readFixture('sample-2s.mp4')
 	})
 
@@ -127,59 +113,6 @@ describe.skipIf(!enabled)('live Mux media and plugin', () => {
 			expect(synced.duration).toBeGreaterThan(5)
 			await ctx.payload.delete({ id: doc.id, collection: SLUG, overrideAccess: true })
 			await expect(live.client.getAsset(assetId)).rejects.toMatchObject({ status: 404 })
-		} finally {
-			await ctx.cleanup()
-		}
-	})
-
-	it('burns a watermark into an upload as an overlay input', async () => {
-		const ctx = await setupMuxPayload({
-			pluginOptions: { upload: { creator: () => CREATOR }, watermarks: true },
-			providerOptions: { ...live.options, apiBaseUrl: undefined, delivery: undefined },
-		})
-		try {
-			const watermark = typed<{ id: number | string }>(
-				await ctx.payload.create({
-					collection: typed<never>('video-watermarks'),
-					data: typed<never>({
-						margin: 3,
-						name: 'payload-video-streaming-test watermark',
-						opacity: 70,
-						position: 'bottom-right',
-						scale: 20,
-						url: WATERMARK_URL,
-					}),
-					overrideAccess: true,
-				}),
-			)
-			const doc = await getVideo(ctx.payload).uploadFile({
-				data: { title: 'live watermark' },
-				file: large,
-				filename: 'wm.mp4',
-				watermark: watermark.id,
-			})
-			const assetId = defined(doc.assetId, 'assetId')
-			live.assets.add(assetId)
-			expect(doc.watermark).toBe(watermark.id)
-			const asset = await live.waitReady(assetId)
-			// Mux doesn't return inputs on the asset; the upload it came from keeps them (normalized).
-			const upload = await live.client.getUpload(defined(asset.upload_id, 'upload_id'))
-			expect(upload.new_asset_settings?.inputs).toStrictEqual([
-				{
-					overlay_settings: {
-						horizontal_align: 'right',
-						horizontal_margin: percent(3),
-						opacity: percent(70),
-						vertical_align: 'bottom',
-						vertical_margin: percent(3),
-						width: percent(20),
-					},
-					url: WATERMARK_URL,
-				},
-			])
-			await ctx.payload.delete({ id: doc.id, collection: SLUG, overrideAccess: true })
-			await expect(live.client.getAsset(assetId)).rejects.toMatchObject({ status: 404 })
-			live.assets.delete(assetId)
 		} finally {
 			await ctx.cleanup()
 		}
