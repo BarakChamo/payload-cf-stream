@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 (2026-12-05)
+
 ### Added
 
 - **Extra audio tracks** ([#4](https://github.com/BarakChamo/payload-video-streaming/issues/4)): dubs, other languages and audio descriptions, on Cloudflare Stream and Mux. Each video's edit view has an "Audio tracks" panel to add a track from a URL (or, with `audioTracks.sourceCollection`, from a file uploaded to an upload collection), follow it to ready, rename it, choose the default (Cloudflare) and delete it. The provider downloads the file itself, so it never passes through Payload; `audioTracks.sourceUrl` returns a signed URL for private storage. REST: `GET`/`POST /:id/audio-tracks`, `PATCH`/`DELETE /:id/audio-tracks/:trackId`, with the same access as captions (`access.manage`); server API: `addAudioTrack()`, `syncAudioTracks()`, `updateAudioTrack()`, `deleteAudioTrack()`; `createPluginApi()` has the same. Tracks are part of the HLS stream, so players need no change. On by default; `audioTracks: false` turns it off. Bunny has no per-video audio API (its library setting plays the source file's audio streams). The fakes emulate both APIs. Custom providers implement `capabilities.audioTracks` and `audioTracks`. See [Audio tracks](./docs/audio-tracks.md).
