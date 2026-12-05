@@ -946,7 +946,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
         const entry = { percentComplete: 0, status: 'inprogress' as const, url: `${this.deliveryBaseUrl}/${video.uid}/downloads/${ext}` }
         video.downloads[type] = entry
         this.schedule(() => {
-          video.downloads[type] = { ...entry, percentComplete: 100, status: 'ready' }
+          // A download deleted (or replaced) before it finished must stay that way.
+          if (video.downloads[type] === entry) video.downloads[type] = { ...entry, percentComplete: 100, status: 'ready' }
         }, this.options.processingDelayMs)
         return json(res, 200, envelope({ [type]: entry }))
       }
