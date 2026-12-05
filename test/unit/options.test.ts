@@ -203,6 +203,38 @@ describe('videoField', () => {
   })
 })
 
+describe('audio track options', () => {
+  it('are on by default and can be turned off', () => {
+    expect(resolveOptions(base).audioTracks).toEqual({ enabled: true })
+    expect(resolveOptions({ ...base, audioTracks: false }).audioTracks).toEqual({ enabled: false })
+    const sourceUrl = () => 'https://cdn.example.com/a.mp3'
+    expect(resolveOptions({ ...base, audioTracks: { sourceCollection: 'media', sourceUrl } }).audioTracks).toEqual({
+      enabled: true,
+      sourceCollection: 'media',
+      sourceUrl,
+    })
+  })
+
+  it('rejects bad values', () => {
+    expect(() => resolveOptions({ ...base, audioTracks: true as never })).toThrow(/`audioTracks` must be `false` or an object/)
+    expect(() => resolveOptions({ ...base, audioTracks: { sourceCollection: 'bad slug!' } })).toThrow(/sourceCollection/)
+    expect(() => resolveOptions({ ...base, audioTracks: { sourceUrl: 'https://x' as never } })).toThrow(/sourceUrl/)
+  })
+
+  it('needs an existing upload collection, and mounts no endpoints when off', () => {
+    const plugin = (options: object, collections: Config['collections'] = []) =>
+      videoPlugin({ providers: [new StubProvider()], ...options })({ collections } as Config) as Config
+    expect(() => plugin({ audioTracks: { sourceCollection: 'media' } })).toThrow(/"media" isn't one/)
+    expect(() => plugin({ audioTracks: { sourceCollection: 'media' } }, [{ slug: 'media', fields: [] }])).toThrow(/upload collection/)
+    expect(() => plugin({ audioTracks: { sourceCollection: 'media' } }, [{ slug: 'media', fields: [], upload: true }])).not.toThrow()
+    const paths = (options: object) =>
+      (plugin(options).collections?.find((c) => c.slug === 'videos')?.endpoints || []).map((e) => (e as { path: string }).path)
+    expect(paths({})).toContain('/:id/audio-tracks')
+    expect(paths({ audioTracks: false })).not.toContain('/:id/audio-tracks')
+    expect(paths({ audioTracks: false })).not.toContain('/:id/audio-tracks/:trackId')
+  })
+})
+
 describe('stats options', () => {
   const stub = () => new StubProvider({ stats: true })
 

@@ -32,6 +32,11 @@ export const videoPlugin =
       )
     }
 
+    const sourceCollection = options.audioTracks.sourceCollection
+    if (enabled && sourceCollection && !collections.some((c) => c.slug === sourceCollection && c.upload)) {
+      throw new Error(`[payload-video-streaming] \`audioTracks.sourceCollection\` must be an upload collection, but "${sourceCollection}" isn't one`)
+    }
+
     let collection = buildVideosCollection(service, enabled)
     if (pluginOptions.collection?.access) {
       collection = { ...collection, access: { ...collection.access, ...pluginOptions.collection.access } }

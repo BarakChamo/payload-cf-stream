@@ -5,6 +5,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type {
   StoredPoster,
   AssetPatch,
+  AudioTrack,
   CaptionTrack,
   Downloads,
   DownloadType,
@@ -34,6 +35,7 @@ import { buildStoryboardVtt } from './core/storyboard.js'
 import { resolveStatsQuery } from './core/stats.js'
 import { SETTLED_STATUSES } from './core/status.js'
 import { createLocalRequest } from './utils/localReq.js'
+import { absoluteUrl } from './utils/request.js'
 
 const PKG = 'payload-video-streaming'
 
@@ -494,7 +496,7 @@ export class VideoService {
           // A previous upload that never produced an asset (two-step providers): cancel it.
           await provider.deleteAsset({ uploadId: existing.uploadId }).catch(() => undefined)
         }
-        doc = await this.updateDocSilently(existing.id, { ...docData, captions: [], downloads: {}, replacedAssetId }, req)
+        doc = await this.updateDocSilently(existing.id, { ...docData, audioTracks: [], captions: [], downloads: {}, replacedAssetId }, req)
       } else {
         doc = await this.createDocSilently(docData, req)
       }
@@ -1081,23 +1083,21 @@ export class VideoService {
     return provider.captions!
   }
 
-  private async storeCaptions(doc: VideoDoc, captions: CaptionTrack[], req: PayloadRequest): Promise<CaptionTrack[]> {
-    const next = captions.map((c) => ({
-      generated: Boolean(c.generated),
-      label: c.label ?? null,
-      language: c.language,
-      status: c.status ?? 'ready',
-    }))
-    const current = (doc.captions ?? []).map((c) => ({
-      generated: Boolean(c.generated),
-      label: c.label ?? null,
-      language: c.language,
-      status: c.status ?? 'ready',
-    }))
-    // Only write on changes: a write makes documents open in the admin look stale.
-    if (JSON.stringify(next) !== JSON.stringify(current)) {
-      await this.updateDocSilently(doc.id, { captions: next }, req)
+  /** Writes a provider-mirrored field, only on changes: a write makes documents open in the admin look stale. */
+  private async mirror(doc: VideoDoc, data: DocData, current: unknown, req: PayloadRequest): Promise<void> {
+    if (JSON.stringify(Object.values(data)[0]) !== JSON.stringify(current)) {
+      await this.updateDocSilently(doc.id, data, req)
     }
+  }
+
+  private async storeCaptions(doc: VideoDoc, captions: CaptionTrack[], req: PayloadRequest): Promise<CaptionTrack[]> {
+    const row = (c: CaptionTrack | NonNullable<VideoDoc['captions']>[number]) => ({
+      generated: Boolean(c.generated),
+      label: c.label ?? null,
+      language: c.language,
+      status: (c.status ?? 'ready') as string,
+    })
+    await this.mirror(doc, { captions: captions.map(row) }, (doc.captions ?? []).map(row), req)
     return captions
   }
 
@@ -1180,6 +1180,132 @@ export class VideoService {
     return this.syncCaptions(doc, req)
   }
 
+  // ---------------------------------------------------------------------------
+  // Audio tracks
+  // ---------------------------------------------------------------------------
+
+  /** Whether a provider's audio tracks are served (the provider has them and `audioTracks` isn't `false`). */
+  audioTracksEnabled(provider: VideoProvider): boolean {
+    return this.options.audioTracks.enabled && Boolean(provider.capabilities.audioTracks && provider.audioTracks)
+  }
+
+  private audioOf(doc: VideoDoc): NonNullable<VideoProvider['audioTracks']> {
+    const provider = this.providerFor(doc)
+    if (!this.options.audioTracks.enabled) {
+      throw httpError(404, 'Audio tracks are turned off (`audioTracks: false`)')
+    }
+    this.providers.require(provider, 'audio tracks', Boolean(provider.audioTracks))
+    return provider.audioTracks!
+  }
+
+  private async storeAudioTracks(doc: VideoDoc, tracks: AudioTrack[], req: PayloadRequest): Promise<AudioTrack[]> {
+    const row = (t: NonNullable<VideoDoc['audioTracks']>[number]) => ({
+      isDefault: Boolean(t.isDefault),
+      label: t.label ?? null,
+      language: t.language ?? null,
+      status: t.status ?? null,
+      trackId: t.trackId,
+    })
+    const next = tracks.map((t) => row({ isDefault: t.default, label: t.label, language: t.language, status: t.status, trackId: t.id }))
+    await this.mirror(doc, { audioTracks: next }, (doc.audioTracks ?? []).map(row), req)
+    return tracks
+  }
+
+  /** Lists a video's extra audio tracks and mirrors them onto its document. */
+  async syncAudioTracks(doc: VideoDoc, req: PayloadRequest): Promise<AudioTrack[]> {
+    return this.storeAudioTracks(doc, await this.audioOf(doc).list(refOf(doc)), req)
+  }
+
+  /** Validates a track name: 1–100 characters, unique on the video. */
+  private audioLabel(doc: VideoDoc, label: string | undefined, trackId?: string): string {
+    const value = label?.trim()
+    if (!value || value.length > 100) {
+      throw httpError(400, '`label` must be 1 to 100 characters')
+    }
+    if ((doc.audioTracks ?? []).some((t) => t.trackId !== trackId && t.label === value)) {
+      throw httpError(409, `This video already has an audio track named "${value}"`)
+    }
+    return value
+  }
+
+  /**
+   * Adds an audio track the provider downloads from `url`, or from a file of `audioTracks.sourceCollection`
+   * (`source`: its id). Resolves the new track and the video's full list.
+   */
+  async addAudioTrack(
+    doc: VideoDoc,
+    input: { label: string; language?: string; source?: number | string; url?: string },
+    req: PayloadRequest,
+  ): Promise<{ audioTrack: AudioTrack; audioTracks: AudioTrack[] }> {
+    const audio = this.audioOf(doc)
+    const label = this.audioLabel(doc, input.label)
+    const provider = this.providerFor(doc)
+    if ((provider.capabilities.audioTracks || { language: false }).language && !input.language) {
+      throw httpError(400, `${provider.label} needs a \`language\` for audio tracks`)
+    }
+    const url = input.source !== undefined && input.source !== '' ? await this.audioSourceUrl(input.source, req) : input.url
+    if (!url || !/^https?:\/\/\S+$/.test(url)) {
+      throw httpError(400, 'An http(s) `url` of the audio file (or a `source` file) is required')
+    }
+    const audioTrack = await audio.add(refOf(doc), { label, language: input.language || undefined, url })
+    return { audioTrack, audioTracks: await this.syncAudioTracks(doc, req) }
+  }
+
+  /** The URL the provider downloads a `sourceCollection` file from. The caller must be able to read the file. */
+  private async audioSourceUrl(id: number | string, req: PayloadRequest): Promise<string> {
+    const { sourceCollection, sourceUrl } = this.options.audioTracks
+    if (!sourceCollection) {
+      throw httpError(400, 'Set `audioTracks.sourceCollection` to add audio tracks from uploaded files')
+    }
+    const file = (await req.payload
+      // Editors may only use files they can read; server code without a user isn't limited.
+      .findByID({ id, collection: sourceCollection as never, depth: 0, overrideAccess: !req.user, req, ...(req.user ? { user: req.user } : {}) })
+      .catch(() => null)) as null | Record<string, unknown>
+    if (!file) {
+      throw httpError(404, 'Audio file not found')
+    }
+    const url = absoluteUrl((sourceUrl && (await sourceUrl({ doc: file, req }))) || String(file.url ?? ''), req)
+    if (!url) {
+      throw httpError(500, `[${PKG}] set \`serverURL\` in your Payload config: the provider downloads audio files from it`)
+    }
+    return url
+  }
+
+  /** Renames a track or makes it the default (it can't be unset, only moved), as far as the provider allows. */
+  async updateAudioTrack(
+    doc: VideoDoc,
+    trackId: string,
+    patch: { default?: true; label?: string },
+    req: PayloadRequest,
+  ): Promise<{ audioTrack: AudioTrack; audioTracks: AudioTrack[] }> {
+    const audio = this.audioOf(doc)
+    const provider = this.providerFor(doc)
+    const caps = provider.capabilities.audioTracks || { rename: false, setDefault: false }
+    const change: { default?: true; label?: string } = {}
+    if (patch.label !== undefined) {
+      this.providers.require(provider, 'renaming audio tracks', caps.rename)
+      change.label = this.audioLabel(doc, patch.label, trackId)
+    }
+    if (patch.default !== undefined) {
+      this.providers.require(provider, 'default audio tracks', caps.setDefault)
+      if (patch.default !== true) {
+        throw httpError(400, 'A default track can only be replaced: make another track the default')
+      }
+      change.default = true
+    }
+    if (!Object.keys(change).length) {
+      throw httpError(400, 'Nothing to change: pass `label` or `default`')
+    }
+    const audioTrack = await audio.update!(refOf(doc), trackId, change)
+    return { audioTrack, audioTracks: await this.syncAudioTracks(doc, req) }
+  }
+
+  /** Deletes an extra audio track. Resolves the video's remaining tracks. */
+  async deleteAudioTrack(doc: VideoDoc, trackId: string, req: PayloadRequest): Promise<AudioTrack[]> {
+    await this.audioOf(doc).remove(refOf(doc), trackId)
+    return this.syncAudioTracks(doc, req)
+  }
+
   private downloadsOf(doc: VideoDoc): NonNullable<VideoProvider['downloads']> {
     const provider = this.providerFor(doc)
     this.providers.require(provider, 'managing downloads', Boolean(provider.downloads))
@@ -1200,10 +1326,7 @@ export class VideoService {
       mp4: stored.mp4 ?? null,
       mp4Percent: stored.mp4Percent ?? null,
     }
-    // Only write on changes: a write makes documents open in the admin look stale.
-    if (JSON.stringify(next) !== JSON.stringify(current)) {
-      await this.updateDocSilently(doc.id, { downloads: next }, req)
-    }
+    await this.mirror(doc, { downloads: next }, current, req)
     return downloads
   }
 

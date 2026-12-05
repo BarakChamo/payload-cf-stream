@@ -40,6 +40,31 @@ export type CaptionTrack = {
   status?: 'error' | 'processing' | 'ready'
 }
 
+/**
+ * An extra audio track (a dub, another language, audio description). The video's own audio track is
+ * not listed.
+ */
+export type AudioTrack = {
+  /** Plays by default instead of the video's own audio (providers with `audioTracks.setDefault`). */
+  default?: boolean
+  /** The provider's track id. */
+  id: string
+  /** The name players show in their audio menu. */
+  label: string
+  /** BCP 47 language tag, for providers that store one (Mux). */
+  language?: null | string
+  status: 'error' | 'processing' | 'ready'
+}
+
+/** A new audio track: a file the provider downloads from `url`. */
+export type AudioTrackInput = {
+  label: string
+  /** BCP 47 language tag. Required by providers with `audioTracks.language`. */
+  language?: string
+  /** A public http(s) URL of the audio file (MP3, M4A, WAV…). */
+  url: string
+}
+
 /** A provider asset in neutral form, as returned by every read. */
 export type NeutralAsset = {
   allowedOrigins?: null | string[]
@@ -291,6 +316,12 @@ export type ProviderCapabilities = {
   adoptExisting: boolean
   /** Per-video embed allow-list (`allowedOrigins`). */
   allowedOrigins: boolean
+  /**
+   * Extra audio tracks added from a URL (requires `audioTracks`). `language`: a language tag is required.
+   * `rename`: labels can be changed. `setDefault`: a track can replace the video's audio as the default.
+   * Default: none.
+   */
+  audioTracks?: false | { language: boolean; rename: boolean; setDefault: boolean }
   /** Caption tracks: WebVTT upload and/or automatic generation. Requires `captions`. */
   captions: false | { generate: boolean; upload: boolean }
   /** Playback URLs include a DASH manifest. */
@@ -353,6 +384,17 @@ export type UploadResolution = {
 } & ProviderRef
 
 export interface VideoProvider {
+  /** Extra audio tracks. Present exactly when `capabilities.audioTracks` is set. */
+  audioTracks?: {
+    add(ref: ProviderRef, input: AudioTrackInput): Promise<AudioTrack>
+    list(ref: ProviderRef): Promise<AudioTrack[]>
+    remove(ref: ProviderRef, id: string): Promise<void>
+    /**
+     * Renames a track or makes it the default (unsetting the others), as far as the capability allows.
+     * A default can only be moved to another track, not unset (Cloudflare ignores `default: false`).
+     */
+    update?(ref: ProviderRef, id: string, patch: { default?: true; label?: string }): Promise<AudioTrack>
+  }
   /** Caption tracks. Present exactly when `capabilities.captions` is set. */
   captions?: {
     generate?(ref: ProviderRef, language: string): Promise<CaptionTrack>

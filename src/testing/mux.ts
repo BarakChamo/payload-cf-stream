@@ -37,8 +37,8 @@ export type FakeMuxProviderOptions = Pick<MuxVideoOptions, 'apiBaseUrl' | 'deliv
 
 type FakeUpload = MuxUpload & { received: number }
 
-/** Where a text track's file came from (`POST …/tracks` `url`), for assertions. */
-export type FakeMuxTrackSource = { assetId: string; language: string; trackId: string; url: string }
+/** Where a text or audio track's file came from (`POST …/tracks` `url`), for assertions. */
+export type FakeMuxTrackSource = { assetId: string; label?: string; language: string; trackId: string; type?: 'audio' | 'text'; url: string }
 
 const NEUTRAL_TO_MUX: Record<VideoStatus, MuxAsset['status']> = {
   error: 'errored',
@@ -107,8 +107,8 @@ const RENDITION_FILES: Partial<Record<MuxStaticRenditionResolution, NonNullable<
  * videoPlugin({ providers: [muxVideo(fake.providerOptions)] })
  * ```
  *
- * Text tracks are not fetched from their `url` (the fake usually can't reach your server); the URL is
- * recorded in `trackSources` and the track becomes ready after the processing delay.
+ * Text and audio tracks are not fetched from their `url` (the fake usually can't reach your server); the
+ * URL is recorded in `trackSources` and the track becomes ready after the processing delay.
  */
 export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
   /** The options `muxVideo()` needs to talk to a fake running at `url` (e.g. in another process). */
@@ -141,6 +141,10 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
   readonly tokenSecret: string
   /** Sources of the text tracks created through the API. */
   readonly trackSources: FakeMuxTrackSource[] = []
+  /** Sources of the alternate audio tracks (the audio entries of `trackSources`). */
+  get audioSources(): FakeMuxTrackSource[] {
+    return this.trackSources.filter((s) => s.type === 'audio')
+  }
   readonly uploads = new Map<string, FakeUpload>()
   /** Where the fake sends webhooks, if anywhere (see `setWebhook`). */
   webhook: { secret: string; url: string } | null = null
@@ -434,7 +438,7 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
     asset.aspect_ratio = '16:9'
     asset.resolution_tier = '720p'
     asset.max_stored_resolution = 'HD'
-    const others = (asset.tracks ?? []).filter((t) => t.type === 'text')
+    const others = (asset.tracks ?? []).filter((t) => t.type === 'text' || (t.type === 'audio' && !t.primary))
     asset.tracks = [
       { duration: asset.duration, id: `${asset.id}-video`, max_frame_rate: 30, max_height: 720, max_width: 1280, type: 'video' },
       { duration: asset.duration, id: `${asset.id}-audio`, language_code: 'en', primary: true, status: 'ready', type: 'audio' },
@@ -1047,11 +1051,22 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
 
     if (third === 'tracks') {
       if (!fourth && method === 'POST') {
-        if (typeof body.url !== 'string' || body.type !== 'text' || typeof body.language_code !== 'string') {
+        if (typeof body.url !== 'string' || (body.type !== 'text' && body.type !== 'audio') || typeof body.language_code !== 'string') {
           return json(res, 400, muxError('invalid_parameters', 'url, type and language_code are required'))
         }
         if (asset.status !== 'ready') {
           return json(res, 400, muxError('invalid_parameters', 'Asset is not ready'))
+        }
+        if (body.type === 'audio') {
+          const name = typeof body.name === 'string' && body.name ? body.name : body.language_code
+          if (asset.tracks?.some((t) => t.type === 'audio' && t.name === name)) {
+            return json(res, 400, muxError('invalid_parameters', `Track name '${name}' is not unique`))
+          }
+          const audio: MuxTrack = { id: newId(), language_code: body.language_code, name, status: 'preparing', type: 'audio' }
+          asset.tracks = [...(asset.tracks ?? []), audio]
+          this.trackSources.push({ assetId: asset.id, label: name, language: body.language_code, trackId: audio.id, type: 'audio', url: body.url })
+          this.schedule(() => (audio.status = 'ready'), this.options.processingDelayMs)
+          return json(res, 201, { data: audio })
         }
         const track: MuxTrack = {
           closed_captions: Boolean(body.closed_captions),
@@ -1074,7 +1089,17 @@ export class FakeMux implements FakeProviderServer<FakeMuxProviderOptions> {
       if (!track) {
         return json(res, 404, muxError('not_found', 'Track not found'))
       }
+      if (!fifth && method === 'PATCH') {
+        if (typeof body.name === 'string' && asset.tracks!.some((t) => t !== track && t.type === track.type && t.name === body.name)) {
+          return json(res, 400, muxError('invalid_parameters', `Track name '${body.name}' is not unique`))
+        }
+        Object.assign(track, typeof body.name === 'string' ? { name: body.name } : {}, typeof body.language_code === 'string' ? { language_code: body.language_code } : {})
+        return json(res, 200, { data: track })
+      }
       if (!fifth && method === 'DELETE') {
+        if (track.type === 'video' || track.primary) {
+          return json(res, 400, muxError('invalid_parameters', "Can't delete a primary audio track"))
+        }
         asset.tracks = asset.tracks!.filter((t) => t !== track)
         res.writeHead(204)
         res.end()

@@ -30,6 +30,10 @@ describe('createPluginApi (admin REST client)', () => {
   const api = createPluginApi('/api/', 'videos')
 
   it.each([
+    ['addAudioTrack', () => api.addAudioTrack(1, { label: 'Dub', url: 'https://x/a.m4a' }), 'POST', '/api/videos/1/audio-tracks'],
+    ['audioTracks', () => api.audioTracks(1), 'GET', '/api/videos/1/audio-tracks'],
+    ['deleteAudioTrack', () => api.deleteAudioTrack(1, 't 1'), 'DELETE', '/api/videos/1/audio-tracks/t%201'],
+    ['updateAudioTrack', () => api.updateAudioTrack(1, 't1', { default: true }), 'PATCH', '/api/videos/1/audio-tracks/t1'],
     ['captions', () => api.captions(1), 'GET', '/api/videos/1/captions'],
     ['createDownload', () => api.createDownload(1, 'audio'), 'POST', '/api/videos/1/downloads'],
     ['createUpload', () => api.createUpload({ filename: 'a.mp4', provider: 'cloudflare', size: 1 }), 'POST', '/api/videos/upload'],
@@ -61,6 +65,15 @@ describe('createPluginApi (admin REST client)', () => {
     expect(calls[0]).toMatchObject({ method: 'PUT', url: '/api/videos/1/captions/en' })
     expect(calls[0]!.body).toBeInstanceOf(FormData)
     expect(calls[0]!.headers['Content-Type']).toBeUndefined()
+  })
+
+  it('uploads files to an upload collection and resolves the new id', async () => {
+    const calls = mockFetch(201, { doc: { id: 7 } })
+    await expect(api.uploadToCollection('media', new File(['x'], 'dub.mp3', { type: 'audio/mpeg' }))).resolves.toBe(7)
+    expect(calls[0]).toMatchObject({ credentials: 'include', method: 'POST', url: '/api/media' })
+    expect(calls[0]!.body).toBeInstanceOf(FormData)
+    mockFetch(403, { errors: [{ message: 'Not allowed' }] })
+    await expect(api.uploadToCollection('media', new File(['x'], 'dub.mp3'))).rejects.toMatchObject({ message: 'Not allowed', status: 403 })
   })
 
   it('throws VideoApiError with the server message or a fallback', async () => {

@@ -12,6 +12,16 @@ export type VideoDoc = {
   assetKey?: null | string
   /** The provider's asset id (Cloudflare uid, Mux asset id, Bunny guid). */
   assetId?: null | string
+  /** Extra audio tracks, mirrored from the provider (the video's own audio isn't listed). */
+  audioTracks?: null | {
+    id?: null | string
+    isDefault?: boolean | null
+    label?: null | string
+    language?: null | string
+    status?: null | string
+    /** The provider's track id. */
+    trackId: string
+  }[]
   captions?: null | {
     generated?: boolean | null
     id?: null | string
@@ -143,7 +153,7 @@ export type VideoPluginOptions = {
    * these let you restrict plugin-specific actions further.
    */
   access?: {
-    /** Manage captions / downloads / sync. Default: collection `update` access. */
+    /** Manage captions / audio tracks / downloads / sync. Default: collection `update` access. */
     manage?: VideoAccess
     /**
      * Who may receive playback URLs (including signed tokens) via the playback endpoint.
@@ -158,6 +168,27 @@ export type VideoPluginOptions = {
     /** Create uploads / imports. Default: collection `create` access (or `update` when replacing). */
     upload?: VideoAccess
   }
+  /**
+   * Extra audio tracks (dubs, other languages, audio descriptions) for providers that support them:
+   * an "Audio tracks" panel and `/:id/audio-tracks` endpoints. On by default; `false` turns them off.
+   * The provider downloads each track from a URL, so the file never passes through Payload.
+   */
+  audioTracks?:
+    | false
+    | {
+        /**
+         * An upload collection (e.g. `media`) editors can upload audio files to from the panel, or pick
+         * by id through the API. The provider downloads the file from its URL, so the provider must be
+         * able to fetch it: make the files publicly readable, use a storage adapter with public URLs,
+         * or return a signed URL from `sourceUrl`. Without it, editors paste a public URL.
+         */
+        sourceCollection?: string
+        /**
+         * The URL the provider downloads a `sourceCollection` file from. Default: the file's `url`,
+         * made absolute with `serverURL`. Return a short-lived signed URL for private storage.
+         */
+        sourceUrl?: (args: { doc: Record<string, unknown>; req: PayloadRequest }) => Promise<string | undefined> | string | undefined
+      }
   /** Collection customisation. */
   collection?: {
     /**
@@ -364,6 +395,11 @@ export type VideoPluginOptions = {
 
 export type ResolvedVideoOptions = {
   access: NonNullable<VideoPluginOptions['access']>
+  audioTracks: {
+    enabled: boolean
+    sourceCollection?: string
+    sourceUrl?: Exclude<VideoPluginOptions['audioTracks'], false | undefined>['sourceUrl']
+  }
   collection: VideoPluginOptions['collection']
   collectionSlug: string
   defaultProvider?: string

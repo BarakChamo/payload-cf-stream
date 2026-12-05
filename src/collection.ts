@@ -11,13 +11,14 @@ import type {
 import type { VideoService } from './service.js'
 import type { ResolvedModeration, ResolvedOwnership, VideoDoc, VideoStatusChangeArgs } from './types.js'
 
-import type { ProviderCapabilities } from './core/provider.js'
+import type { ClientProviderInfo, ProviderCapabilities } from './core/provider.js'
 
 import { clientProviderInfo, posterCapabilities } from './core/provider.js'
 import { VIDEO_STATUSES } from './core/status.js'
 import { buildEndpoints } from './endpoints/index.js'
 import { SKIP_SYNC_CONTEXT_KEY } from './service.js'
 import { i18nLabel as l, type LooseT, STATUS_KEYS, translate } from './translations/index.js'
+import { absoluteUrl } from './utils/request.js'
 import { payloadMajorVersion } from './utils/version.js'
 
 const PKG = 'payload-video-streaming'
@@ -25,13 +26,20 @@ const PKG = 'payload-video-streaming'
 const readOnly = { readOnly: true } as const
 
 /** Props the admin components need: the collection and what each configured provider supports. */
-export const adminClientProps = (service: VideoService) => ({
+export const adminClientProps = (service: VideoService): { collectionSlug: string; defaultProvider?: string; providers: ClientProviderInfo[] } => ({
   collectionSlug: service.collectionSlug,
   defaultProvider: service.providers.defaultId,
-  // The admin sees stats only where they're served (`stats` options), not just where the provider has them.
+  // The admin sees stats and audio tracks only where they're served (plugin options), not just where the provider has them.
   providers: service.providers.all.map((p) => {
     const info = clientProviderInfo(p)
-    return service.statsEnabled(p) ? info : { ...info, capabilities: { ...info.capabilities, stats: false as const } }
+    return {
+      ...info,
+      capabilities: {
+        ...info.capabilities,
+        audioTracks: service.audioTracksEnabled(p) ? info.capabilities.audioTracks : (false as const),
+        stats: service.statsEnabled(p) ? info.capabilities.stats : (false as const),
+      },
+    }
   }),
 })
 
@@ -139,15 +147,7 @@ const resolvePosterImage = async (service: VideoService, poster: VideoDoc['poste
           ...(req.user ? { user: req.user } : {}),
         })
         .catch(() => null)) as null | { url?: null | string }
-  const url = media?.url
-  if (!url) {
-    return null
-  }
-  if (/^https?:\/\//.test(url)) {
-    return url
-  }
-  const base = req.payload.config.serverURL || (req.url ? new URL(req.url).origin : '')
-  return `${base.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}`
+  return media?.url ? (absoluteUrl(media.url, req) ?? media.url) : null
 }
 
 /** The provider's poster support for a document (the default provider for new documents). */
@@ -328,6 +328,24 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
         ] as Field[])
       : []),
     posterSection(service, enabled, clientProps),
+    // Audio tracks: an editing tool, so above the stats tables.
+    ...(enabled && service.options.audioTracks.enabled && service.providers.all.some((p) => service.audioTracksEnabled(p))
+      ? ([
+          {
+            name: 'audioTracksPanel',
+            type: 'ui',
+            admin: {
+              components: {
+                Field: {
+                  clientProps: { ...clientProps, sourceCollection: service.options.audioTracks.sourceCollection },
+                  path: `${PKG}/client#AudioTracksField`,
+                },
+              },
+              condition: (data) => Boolean(data?.assetId),
+            },
+          },
+        ] as Field[])
+      : []),
     // Viewing stats, after the editing tools: long tables shouldn't push them down the page.
     ...(enabled && service.options.stats.enabled && service.options.stats.admin
       ? ([
@@ -489,6 +507,18 @@ const buildFields = (service: VideoService, enabled: boolean): Field[] => {
         { name: 'language', type: 'text', required: true },
         { name: 'label', type: 'text' },
         { name: 'generated', type: 'checkbox' },
+        { name: 'status', type: 'text' },
+      ],
+    },
+    {
+      name: 'audioTracks',
+      type: 'array',
+      admin: { hidden: true },
+      fields: [
+        { name: 'trackId', type: 'text', required: true },
+        { name: 'label', type: 'text' },
+        { name: 'language', type: 'text' },
+        { name: 'isDefault', type: 'checkbox' },
         { name: 'status', type: 'text' },
       ],
     },

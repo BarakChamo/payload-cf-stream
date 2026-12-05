@@ -1,16 +1,15 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 
 import type { PluginApi } from './api.js'
 
-import { stateText } from './format.js'
+import { LANGUAGE_RE, stateText } from './format.js'
 import { Notice, PvsButton, StatusPill } from './ui.js'
+import { useTrackList } from './useTrackList.js'
 import { useT } from './useT.js'
 
 type Caption = { generated?: boolean | null; label?: null | string; language: string; status?: null | string }
-
-const LANGUAGE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
 
 /** Lists, uploads (.vtt), AI-generates and deletes caption tracks (as far as the provider supports). */
 export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; canUpload?: boolean; id: number | string }> = ({
@@ -20,52 +19,12 @@ export const CaptionsManager: React.FC<{ api: PluginApi; canGenerate?: boolean; 
   canUpload = true,
 }) => {
   const t = useT()
-  const [captions, setCaptions] = useState<Caption[] | null>(null)
   const [language, setLanguage] = useState('en')
-  const [busy, setBusy] = useState(false)
-  // Separate so a background refresh can't hide the error of an action the user just took.
-  const [loadError, setLoadError] = useState<null | string>(null)
-  const [actionError, setActionError] = useState<null | string>(null)
-  const error = actionError ?? loadError
   const fileRef = useRef<HTMLInputElement>(null)
-
-  const load = useCallback(async () => {
-    try {
-      const { captions: list } = await api.captions(id)
-      setCaptions(list)
-      setLoadError(null)
-      return list
-    } catch (err) {
-      setLoadError((err as Error).message)
-      return []
-    }
-  }, [api, id])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  // Poll while auto-generated captions are in progress.
-  useEffect(() => {
-    if (!captions?.some((c) => c.status === 'processing')) {
-      return
-    }
-    const timer = setTimeout(() => void load(), 3000)
-    return () => clearTimeout(timer)
-  }, [captions, load])
-
-  const run = async (fn: () => Promise<{ captions: unknown[] }>) => {
-    setBusy(true)
-    setActionError(null)
-    try {
-      const result = await fn()
-      setCaptions(result.captions as Caption[])
-    } catch (err) {
-      setActionError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { busy, error, items: captions, run: runList } = useTrackList<Caption>(
+    useCallback(async () => (await api.captions(id)).captions, [api, id]),
+  )
+  const run = (fn: () => Promise<{ captions: unknown[] }>) => runList(async () => (await fn()).captions as Caption[])
 
   const validLanguage = LANGUAGE_RE.test(language)
 

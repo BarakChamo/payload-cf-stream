@@ -8,6 +8,7 @@ import nodePath from 'node:path'
 import type { VideoStatus } from '../core/status.js'
 import type { CloudflareStreamOptions } from '../providers/cloudflare/options.js'
 import type {
+  StreamAudioTrack,
   StreamCaption,
   StreamDownloads,
   StreamVideo,
@@ -41,6 +42,7 @@ const NEUTRAL_TO_STATE: Record<VideoStatus, StreamVideoState> = {
 }
 
 type FakeVideo = StreamVideo & {
+  audio: StreamAudioTrack[]
   captions: StreamCaption[]
   downloads: StreamDownloads
   uploadLength?: number
@@ -106,6 +108,11 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
   readonly provider = 'cloudflare'
   readonly accountId: string
   readonly apiToken: string
+  /**
+   * Where each audio track's file came from (`POST …/audio/copy` `url`), for assertions. The fake
+   * doesn't download it: the track becomes ready after the processing delay.
+   */
+  readonly audioSources: { assetId: string; label: string; trackId: string; url: string }[] = []
   /** Every request received (for assertions). */
   readonly requests: FakeStreamRequestLog[] = []
   readonly videos = new Map<string, FakeVideo>()
@@ -201,6 +208,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 
   reset(): void {
     this.videos.clear()
+    this.audioSources.length = 0
     this.requests.length = 0
     this.webhook = null
     this.keys.clear()
@@ -357,6 +365,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
     const now = new Date().toISOString()
     const video: FakeVideo = {
       allowedOrigins: [],
+      audio: [],
       captions: [],
       created: now,
       creator: null,
@@ -448,7 +457,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
   }
 
   private publicVideo(video: FakeVideo): StreamVideo {
-    const { captions: _c, downloads: _d, uploadLength: _l, uploadOffset: _o, ...rest } = video
+    const { audio: _a, captions: _c, downloads: _d, uploadLength: _l, uploadOffset: _o, ...rest } = video
     return rest
   }
 
@@ -933,6 +942,43 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
       if (third && !fourth && method === 'DELETE') {
         video.captions = video.captions.filter((c) => c.language !== third)
         return json(res, 200, envelope(''))
+      }
+    }
+
+    // Like Cloudflare: labels needn't be unique, `default: false` is ignored and the default can't be deleted.
+    if (second === 'audio') {
+      const track = video.audio.find((t) => t.uid === third)
+      if (!third && method === 'GET') {
+        return json(res, 200, envelope({ audio: video.audio }))
+      }
+      if (third === 'copy' && method === 'POST') {
+        if (typeof body.label !== 'string' || !body.label || typeof body.url !== 'string') {
+          return json(res, 400, failure(10005, 'label and url are required'))
+        }
+        const added: StreamAudioTrack = { default: false, label: body.label, status: 'queued', uid: randomBytes(16).toString('hex') }
+        video.audio.push(added)
+        this.audioSources.push({ assetId: video.uid, label: body.label, trackId: added.uid, url: body.url })
+        this.schedule(() => (added.status = 'ready'), this.options.processingDelayMs)
+        return json(res, 200, envelope(added))
+      }
+      if (!track) {
+        return json(res, 404, failure(10003, 'Audio track not found'))
+      }
+      if (method === 'PATCH') {
+        if (typeof body.label === 'string' && body.label) {
+          track.label = body.label
+        }
+        if (body.default === true) {
+          video.audio.forEach((t) => (t.default = t === track))
+        }
+        return json(res, 200, envelope(track))
+      }
+      if (method === 'DELETE') {
+        if (track.default) {
+          return json(res, 400, failure(10005, 'Unable to delete default audio. Please assign another audio as default prior to deletion.'))
+        }
+        video.audio = video.audio.filter((t) => t !== track)
+        return json(res, 200, envelope('ok'))
       }
     }
 

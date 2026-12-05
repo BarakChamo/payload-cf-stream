@@ -23,7 +23,7 @@ import { CLOUDFLARE_GENERATED_CAPTION_LANGUAGES } from './types.js'
 
 import { CLOUDFLARE_STATS_CAPABILITY, StreamAnalytics } from './analytics.js'
 import { CloudflareStreamError, hasCustomMeta, StreamClient } from './client.js'
-import { captionToNeutral, downloadsToNeutral, secondsToPct, videoToAsset } from './mapping.js'
+import { audioTrackToNeutral, captionToNeutral, downloadsToNeutral, secondsToPct, videoToAsset } from './mapping.js'
 import { MAX_TOKEN_TTL_SECONDS, resolveCloudflareOptions } from './options.js'
 import { signStreamToken } from './signing.js'
 import {
@@ -39,6 +39,7 @@ import { verifyWebhookSignature, WEBHOOK_SIGNATURE_HEADER } from './webhook.js'
 export const CLOUDFLARE_CAPABILITIES: ProviderCapabilities = {
   adoptExisting: true,
   allowedOrigins: true,
+  audioTracks: { language: false, rename: true, setDefault: true },
   captions: { generate: true, upload: true },
   dash: true,
   downloads: { managed: 'video', types: ['default', 'audio'] },
@@ -70,6 +71,7 @@ const requireAssetId = (ref: ProviderRef): string => {
 
 /** The Cloudflare Stream provider. Create it with `cloudflareStream({ … })`. */
 export class CloudflareStreamProvider implements VideoProvider {
+  readonly audioTracks: NonNullable<VideoProvider['audioTracks']>
   readonly capabilities = CLOUDFLARE_CAPABILITIES
   readonly captions: NonNullable<VideoProvider['captions']>
   readonly client: StreamClient
@@ -127,6 +129,13 @@ export class CloudflareStreamProvider implements VideoProvider {
       list: async (ref) => (await this.client.listCaptions(requireAssetId(ref))).map(captionToNeutral),
       remove: async (ref, language) => this.client.deleteCaption(requireAssetId(ref), language),
       upload: async (ref, language, vtt) => captionToNeutral(await this.client.uploadCaption(requireAssetId(ref), language, vtt)),
+    }
+
+    this.audioTracks = {
+      add: async (ref, { label, url }) => audioTrackToNeutral(await this.client.copyAudioTrack(requireAssetId(ref), { label, url })),
+      list: async (ref) => (await this.client.listAudioTracks(requireAssetId(ref))).map(audioTrackToNeutral),
+      remove: (ref, id) => this.client.deleteAudioTrack(requireAssetId(ref), id),
+      update: async (ref, id, patch) => audioTrackToNeutral(await this.client.updateAudioTrack(requireAssetId(ref), id, patch)),
     }
 
     this.downloads = {

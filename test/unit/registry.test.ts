@@ -26,6 +26,7 @@ describe('validateProvider', () => {
     ['serverUpload', { serverUpload: true }],
     ['adoptExisting', { adoptExisting: true }],
     ['captions', { captions: { generate: false, upload: true } }],
+    ['audioTracks', { audioTracks: { language: false, rename: false, setDefault: false } }],
     ['downloads', { downloads: { managed: 'video', types: ['default'] } }],
   ] as const)('rejects a declared but missing %s capability', (name, caps) => {
     expect(() => validateProvider(withCaps(caps as never))).toThrow(new RegExp(`declares the ${name}.*does not implement`))
@@ -41,6 +42,17 @@ describe('validateProvider', () => {
     expect(() => validateProvider(withCaps({ webhooks: false }, { webhook: { handle: async () => ({ events: [], ok: true }) } }))).toThrow(
       /webhooks capability/,
     )
+  })
+
+  it('checks audio track actions against the implementation', () => {
+    const audioTracks = { add: async () => ({}) as never, list: async () => [], remove: async () => undefined }
+    const caps = { language: false, rename: false, setDefault: false }
+    expect(() => validateProvider(withCaps({ audioTracks: caps }, { audioTracks }))).not.toThrow()
+    expect(() => validateProvider(withCaps({ audioTracks: { ...caps, rename: true } }, { audioTracks }))).toThrow(/audioTracks.update/)
+    expect(() => validateProvider(withCaps({ audioTracks: caps }, { audioTracks: { ...audioTracks, update: async () => ({}) as never } }))).toThrow(
+      /audioTracks.update/,
+    )
+    expect(() => validateProvider(withCaps({}, { audioTracks }))).toThrow(/does not declare the audioTracks capability/)
   })
 
   it('checks stats against the implementation, including library stats', () => {

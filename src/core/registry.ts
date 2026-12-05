@@ -26,6 +26,7 @@ export const validateProvider = (provider: VideoProvider): void => {
     ['serverUpload', caps.serverUpload, typeof provider.uploadFile === 'function'],
     ['adoptExisting', caps.adoptExisting, typeof provider.listAssets === 'function'],
     ['captions', Boolean(caps.captions), Boolean(provider.captions)],
+    ['audioTracks', Boolean(caps.audioTracks), Boolean(provider.audioTracks)],
     ['downloads (managed per video)', caps.downloads !== false && caps.downloads.managed === 'video', Boolean(provider.downloads)],
     ['stats', Boolean(caps.stats), Boolean(provider.stats)],
   ]
@@ -41,6 +42,10 @@ export const validateProvider = (provider: VideoProvider): void => {
   }
   if (caps.captions && caps.captions.generate !== (typeof provider.captions?.generate === 'function')) {
     fail(`provider "${id}": \`capabilities.captions.generate\` must match \`captions.generate\``)
+  }
+  const audio = caps.audioTracks
+  if (audio && (audio.rename || audio.setDefault) !== (typeof provider.audioTracks?.update === 'function')) {
+    fail(`provider "${id}": \`audioTracks.update\` must exist exactly when \`capabilities.audioTracks\` allows \`rename\` or \`setDefault\``)
   }
   if (caps.stats && caps.stats.library !== (typeof provider.stats?.library === 'function')) {
     fail(`provider "${id}": \`capabilities.stats.library\` must match \`stats.library\``)

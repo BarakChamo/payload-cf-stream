@@ -1,4 +1,4 @@
-import type { CaptionTrack, Downloads, DownloadState, DownloadType, NeutralAsset } from '../../core/provider.js'
+import type { AudioTrack, CaptionTrack, Downloads, DownloadState, DownloadType, NeutralAsset } from '../../core/provider.js'
 import type { VideoStatus } from '../../core/status.js'
 import type { MuxAsset, MuxAssetStatus, MuxMp4Support, MuxPlaybackId, MuxStaticRendition, MuxTrack, MuxUpload, MuxUploadStatus } from './types.js'
 
@@ -87,6 +87,18 @@ export const muxAssetToNeutral = (asset: MuxAsset): NeutralAsset => {
     width: positive(video?.max_width),
   }
 }
+
+/** Alternate audio tracks → neutral audio tracks. The primary track (the video's own audio) is left out. */
+export const muxTracksToAudio = (tracks: MuxTrack[] | undefined): AudioTrack[] =>
+  (tracks ?? [])
+    .filter((t) => t.type === 'audio' && !t.primary && t.status !== 'deleted' && t.status !== 'skipped')
+    .map((t) => ({
+      default: false,
+      id: t.id,
+      label: t.name ?? t.language_code ?? t.id,
+      language: t.language_code ?? null,
+      status: t.status === 'ready' ? 'ready' : t.status === 'errored' ? 'error' : 'processing',
+    }))
 
 /** Text tracks → neutral caption tracks. Deleted and skipped tracks are left out. */
 export const muxTracksToCaptions = (tracks: MuxTrack[] | undefined): CaptionTrack[] =>

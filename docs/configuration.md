@@ -86,7 +86,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `collection.override` | (none) | `(collection) => collection`: last chance to change the generated collection (access, fields, hooks…) |
 | `access.upload` | collection `create` (or `update` when replacing) | Extra check for creating uploads and imports |
 | `access.playback` | collection `read` | Extra check before handing out signed playback tokens |
-| `access.manage` | collection `update` | Extra check for captions, downloads and sync |
+| `access.manage` | collection `update` | Extra check for captions, audio tracks, downloads and sync |
 | `access.stats` | collection `update` (library stats: unrestricted `update`) | Who may read viewing stats. See [Viewing stats](./stats.md) |
 | `upload.signedPlayback` | `false` | Signed playback for providers that don't set their own `signedPlayback`. See [Signed videos](./rendering.md#signed-private-videos) |
 | `upload.thumbnailTime` | (none) | Default poster frame, in seconds |
@@ -107,6 +107,9 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `stats.admin` | on | The "Viewing stats" panel on each video: `{ sections, collapsed }`, or `false` for no panel. See [Viewing stats](./stats.md#in-the-admin) |
 | `stats.defaultRange` | `30d` | Range used when a request names none (`7d`, `30d`, `90d`) |
 | `stats.providers` | all | Only these providers (ids) serve stats |
+| `audioTracks` | on | Extra audio tracks (dubs, other languages) on providers that have them. `false` turns them off (no endpoints, no panel). See [Audio tracks](./audio-tracks.md) |
+| `audioTracks.sourceCollection` | (none) | An upload collection (e.g. `media`) editors can upload audio files to from the panel. The provider downloads each file from its URL, so it must be reachable from the internet. See [Audio tracks](./audio-tracks.md#from-an-upload-collection) |
+| `audioTracks.sourceUrl` | the file's `url`, made absolute with `serverURL` | `({ doc, req }) => string \| undefined`: the URL the provider downloads a `sourceCollection` file from, e.g. a short-lived signed URL for private storage |
 | `poster.imageCollection` | (none) | An upload collection (e.g. `media`) editors can pick poster images from. Without it, posters are frames or animated clips. See [Posters](./rendering.md#posters) |
 | `playback.embeddedFields` | `[]` | More fields visitors get on embedded videos, besides those a player needs (`EMBEDDED_VIDEO_FIELDS`). See [Rendering videos](./rendering.md#who-can-watch) |
 | `playback.embedded` | `true` | Visitors who can read a document can watch the videos it embeds (video fields, blocks, rich text), even without read access to the videos collection. Restricted videos are excluded: signed playback, unapproved ones with `moderation`, and those `access.playback` denies. See [Rendering videos](./rendering.md#who-can-watch) |

@@ -11,6 +11,9 @@ export const statusTone = (status?: null | string): 'error' | 'muted' | 'success
 export const statusText = (t: VideoT, status?: null | string): string =>
   isVideoStatus(status) ? t(STATUS_KEYS[status]) : (status ?? t('payload-video-streaming:statusUnknown'))
 
+/** A BCP 47 language tag such as `en` or `pt-BR`. */
+export const LANGUAGE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
+
 const STATE_KEYS = {
   error: 'payload-video-streaming:stateError',
   processing: 'payload-video-streaming:stateProcessing',

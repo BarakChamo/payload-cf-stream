@@ -73,6 +73,8 @@ const memberUploads = {
   },
   // Editors can use images from the media collection as posters.
   poster: { imageCollection: 'media' },
+  // Editors can upload dubs to the media collection (public, so the provider can download them).
+  audioTracks: { sourceCollection: 'media' },
 } satisfies Partial<VideoPluginOptions>
 
 // Lets the E2E suite force resumable (tus) uploads with small files.
@@ -128,7 +130,7 @@ export default buildConfig({
   collections: [
     { slug: 'users', auth: true, fields: [] },
     {
-      // Images, e.g. video posters (`poster.imageCollection`).
+      // Images and audio files: video posters (`poster.imageCollection`) and dubs (`audioTracks.sourceCollection`).
       slug: 'media',
       access: { read: () => true },
       fields: [{ name: 'alt', type: 'text' }],

@@ -1,6 +1,6 @@
 'use client'
 
-import type { CaptionTrack, Downloads, DownloadType } from '../core/provider.js'
+import type { AudioTrack, CaptionTrack, Downloads, DownloadType } from '../core/provider.js'
 import type { StatsOptions, VideoStatsResult } from '../core/stats.js'
 import type { CreateUploadResult, VideoDoc, VideoPlayback, WebhookStatus } from '../types.js'
 
@@ -64,7 +64,28 @@ export const createPluginApi = (apiBase: string, collectionSlug: string) => {
     return request
   }
 
+  type AudioResult = { audioTrack: AudioTrack; audioTracks: AudioTrack[] }
+  const track = (id: number | string, trackId: string) => `/${id}/audio-tracks/${encodeURIComponent(trackId)}`
+
   return {
+    /** Adds an audio track from a public `url`, or from a `source` file (id) of `audioTracks.sourceCollection`. */
+    addAudioTrack: (id: number | string, body: { label: string; language?: string; source?: number | string; url?: string }) =>
+      call<AudioResult>(`/${id}/audio-tracks`, { body: JSON.stringify(body), method: 'POST' }),
+    audioTracks: (id: number | string) => call<{ audioTracks: AudioTrack[] }>(`/${id}/audio-tracks`),
+    deleteAudioTrack: (id: number | string, trackId: string) => call<{ audioTracks: AudioTrack[] }>(track(id, trackId), { method: 'DELETE' }),
+    updateAudioTrack: (id: number | string, trackId: string, patch: { default?: true; label?: string }) =>
+      call<AudioResult>(track(id, trackId), { body: JSON.stringify(patch), method: 'PATCH' }),
+    /** Uploads a file to an upload collection (Payload's REST API), resolving the new document's id. */
+    uploadToCollection: async (collection: string, file: File): Promise<number | string> => {
+      const form = new FormData()
+      form.append('file', file, file.name)
+      const res = await fetch(`${apiBase.replace(/\/+$/, '')}/${collection}`, { body: form, credentials: 'include', method: 'POST' })
+      const json = (await res.json().catch(() => ({}))) as { doc?: { id: number | string }; errors?: { message?: string }[] }
+      if (!res.ok || !json.doc) {
+        throw new VideoApiError(json.errors?.[0]?.message ?? `Upload failed (HTTP ${res.status})`, res.status)
+      }
+      return json.doc.id
+    },
     captions: (id: number | string) => call<{ captions: CaptionTrack[] }>(`/${id}/captions`),
     createDownload: (id: number | string, type: DownloadType) =>
       call<{ downloads: Downloads }>(`/${id}/downloads`, { body: JSON.stringify({ type }), method: 'POST' }),

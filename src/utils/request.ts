@@ -10,6 +10,15 @@ export const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =
 export const errorResponse = (status: number, message: string, extra: Record<string, unknown> = {}): Response =>
   Response.json({ errors: [{ message }], ...extra }, { status })
 
+/** A URL made absolute with `serverURL` (or the request's origin); `null` when neither is an http(s) address. */
+export const absoluteUrl = (url: string, req: PayloadRequest): null | string => {
+  if (/^https?:\/\//.test(url)) {
+    return url
+  }
+  const base = req.payload.config.serverURL || (req.url ? new URL(req.url).origin : '')
+  return /^https?:\/\//.test(base) ? `${base.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}` : null
+}
+
 /** Reads the raw request body as text (needed for webhook signature verification). */
 export const readRawBody = async (req: PayloadRequest): Promise<string> => {
   const r = req as unknown as { text?: () => Promise<string> }

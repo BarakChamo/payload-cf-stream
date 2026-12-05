@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { cloudflareOptionsFromEnv } from '../../../src/providers/cloudflare/env.js'
-import { cloudflareStatus, pctToSeconds, secondsToPct, videoToAsset } from '../../../src/providers/cloudflare/mapping.js'
+import { audioTrackToNeutral, cloudflareStatus, pctToSeconds, secondsToPct, videoToAsset } from '../../../src/providers/cloudflare/mapping.js'
 import { resolveCloudflareOptions } from '../../../src/providers/cloudflare/options.js'
 import { CLOUDFLARE_CAPABILITIES, cloudflareStream } from '../../../src/providers/cloudflare/provider.js'
 import { validateProvider } from '../../../src/core/registry.js'
@@ -97,6 +97,12 @@ describe('cloudflareOptionsFromEnv', () => {
 })
 
 describe('mapping', () => {
+  it('maps audio tracks: queued is processing', () => {
+    expect(audioTrackToNeutral({ label: 'Dub', status: 'queued', uid: 'a' })).toEqual({ default: false, id: 'a', label: 'Dub', status: 'processing' })
+    expect(audioTrackToNeutral({ default: true, label: 'Dub', status: 'ready', uid: 'a' })).toMatchObject({ default: true, status: 'ready' })
+    expect(audioTrackToNeutral({ label: 'Dub', status: 'error', uid: 'a' }).status).toBe('error')
+  })
+
   it('maps a Cloudflare video, ignoring -1 placeholders', () => {
     const asset = videoToAsset({
       duration: -1,

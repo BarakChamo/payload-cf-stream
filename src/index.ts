@@ -6,6 +6,8 @@ export { clientProviderInfo } from './core/provider.js'
 export type {
   AssetPatch,
   AssetSettings,
+  AudioTrack,
+  AudioTrackInput,
   CaptionTrack,
   ClientProviderInfo,
   DirectUpload,

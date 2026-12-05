@@ -22,7 +22,7 @@
 
 - **One `videos` collection, any provider.** Cloudflare Stream, Mux and Bunny Stream behind the same fields, admin and API. Configure one or several.
 - **Uploads skip your server.** Files go from the browser straight to the provider, large ones resume after interruptions, and editors can upload many at once.
-- **A real admin for video.** Upload, processing status, preview, replace, import from URL, a poster picker (any frame, an animated clip or an image), captions (uploaded or AI) and downloads. It's built from Payload's own components and design tokens, so it fits the admin in light and dark themes on Payload 3 and 4. Editors can also upload straight from any video field.
+- **A real admin for video.** Upload, processing status, preview, replace, import from URL, a poster picker (any frame, an animated clip or an image), captions (uploaded or AI), extra audio tracks (dubs and other languages) and downloads. It's built from Payload's own components and design tokens, so it fits the admin in light and dark themes on Payload 3 and 4. Editors can also upload straight from any video field.
 - **Play it anywhere.** React components for video fields, blocks and rich text, with the provider's player or yours (hls.js, Video.js, Vidstack, Mux Player…).
 - **Public or private.** Visitors watch the videos your pages embed. Signed playback and access hooks decide who sees private ones.
 - **Member uploads.** Let your site's users upload, with ownership, review before publishing, limits and a drop-in form.
@@ -121,6 +121,7 @@ The admin shows only what a video's provider can do, and endpoints for anything 
 | Poster | any frame, GIF clip, image | any frame, WebP clip, image | 1 of 5 thumbnails, preview, image |
 | Seek previews (storyboard) | ✓ (generated) | ✓ | ✓ (generated) |
 | Captions | upload, AI (12 languages) | upload, AI (22 languages + auto) | upload, AI transcription |
+| Extra audio tracks (from a URL) | ✓, rename, choose the default | ✓ (with a language), rename | — (from the source file only) |
 | Downloads | MP4 and audio, per video | MP4 and audio, per video | MP4, library-wide |
 | HLS / DASH | ✓ / ✓ | ✓ / — | ✓ / — |
 | Webhooks | ✓ | ✓ | ✓ |
@@ -268,6 +269,7 @@ await videos.getPlayback(doc, { expiresIn: 600 })
 | [Rendering videos](./docs/rendering.md) | Components, players, your own blocks, who can watch, signed videos, caching |
 | [Member uploads](./docs/member-uploads.md) | Ownership, moderation, upload rules, `VideoUploader` |
 | [Webhooks](./docs/webhooks.md) | Setup per provider, the CLI, local tunnels, troubleshooting |
+| [Audio tracks](./docs/audio-tracks.md) | Dubs and other languages: adding from a URL or an upload collection, defaults |
 | [Viewing stats](./docs/stats.md) | Views, watch time, countries and retention from each provider |
 | [Translations](./docs/i18n.md) | The admin UI's strings: overriding them and adding languages |
 | [API reference](./docs/api.md) | Statuses, REST endpoints, server API, frontend exports, writing a provider |
