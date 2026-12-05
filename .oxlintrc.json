@@ -245,6 +245,9 @@
 		],
 		// Off: the automatic JSX runtime makes the React import unnecessary (React 17+).
 		"react/react-in-jsx-scope": "off",
+		// payload-video-streaming: React components are PascalCase and modules camelCase (as the
+		// package was written); kebab-case stays allowed. Renaming would change every import path.
+		"unicorn/filename-case": ["error", { "cases": { "camelCase": true, "kebabCase": true, "pascalCase": true } }],
 		"typescript/consistent-type-imports": "error",
 		"typescript/no-floating-promises": "error"
 	},
