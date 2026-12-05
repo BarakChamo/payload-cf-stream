@@ -67,6 +67,8 @@ export type NeutralAsset = {
   /** The provider-side name of the asset (Cloudflare `meta.name`), used as the title when adopting. */
   title?: null | string
   uploadedAt?: null | string
+  /** The upload the asset came from, for two-step providers (Mux), so documents still pending match it. */
+  uploadId?: null | string
   width?: null | number
 }
 
@@ -250,6 +252,8 @@ export type PlaybackUrls = {
 export type PlaybackResult = {
   /** ISO timestamp when the signed token expires. */
   expiresAt?: string
+  /** Mux Data environment key (public) for players that report to Mux Data with `mux-embed`. */
+  muxDataEnvKey?: string
   /** True when the URLs contain a signed token. */
   signed: boolean
   token?: string

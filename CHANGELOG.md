@@ -9,6 +9,14 @@
   - **Mux:** the watermark is sent as an `overlay_settings` input with each new asset. The fake checks overlay inputs and records them (`FakeMux.overlays`).
   - **Bunny:** watermarks are a library-wide setting in Bunny's dashboard, so Bunny videos get no per-video choice.
   - Custom providers declare `capabilities.watermarks` (`'overlay'` or `'profiles'` with `watermarks.createProfile()` / `deleteProfile()`) and read `watermark` from the asset settings.
+- **Orphan cleanup.** Finds provider videos that no document references (by asset id, `replacedAssetId` or, for Mux, a pending upload id) and deletes them after a review: `npx payload-video-streaming orphans` (a dry run; `--delete` deletes), `getVideo(payload).cleanupOrphans({ dryRun, olderThanDays, creator, provider })` (dry run unless `dryRun: false`), and an opt-in jobs task (`orphans.task`, report-only unless `dryRun: false`). Videos newer than `orphans.olderThanDays` (default 7) are skipped, and `orphans.creator` (default: a constant `upload.creator`) keeps other apps' videos in a shared account out. Works for Cloudflare Stream, Mux and Bunny Stream. See [Orphan cleanup](./docs/orphans.md).
+- **Failed provider deletes are retried by the cleanup.** When deleting a document's provider video fails (or a replaced video's), the plugin records it in Payload's KV store instead of only logging it; the next cleanup deletes it whatever its age or creator, then forgets it.
+- `NeutralAsset.uploadId`: the upload a Mux asset came from.
+- **Mux Data in your own player.** `monitorMuxData(mux, video, source, { hls, Hls })` from `payload-video-streaming/react` starts `mux-embed` (which you install and pass in; the plugin doesn't depend on it) on a native or hls.js player and returns a function that stops it, so plays count in Mux Data and the plugin's viewing stats. `muxDataMetadata()` returns the metadata (Payload document id, title, duration, player name) for other Mux Data SDKs. The Mux provider's new `data.envKey` option (`MUX_DATA_ENV_KEY`) adds the public environment key to playback (`muxDataEnvKey`, also on `VideoSource`). Example: `examples/players/MuxDataHlsJsPlayer.tsx`. See [the Mux guide](./docs/providers/mux.md#your-own-player-with-mux-data).
+
+### Changed
+
+- The `migrate-cf-stream` and `orphans` commands share one Payload config loader (`--config`, `PAYLOAD_CONFIG_PATH` or Payload's usual locations).
 
 ## 0.5.0 (2026-12-05)
 

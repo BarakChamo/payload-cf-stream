@@ -15,6 +15,8 @@ import type {
 } from './core/provider.js'
 import type {
   AdoptExistingResult,
+  CleanupOrphansResult,
+  OrphanVideo,
   WebhookHealth,
   WebhookStatus,
   CreateUploadResult,
@@ -52,6 +54,12 @@ const WEBHOOK_STATUS_KV_PREFIX = 'payload-video-streaming:webhook:'
 /** KV key prefix of cached viewing stats. */
 const STATS_KV_PREFIX = 'payload-video-streaming:stats:'
 type CachedStats = { clamped: boolean; fetchedAt: string; stats: VideoStats }
+/** KV key prefix of provider videos whose delete failed, for the next `cleanupOrphans()` run. */
+const FAILED_DELETE_KV_PREFIX = `${PKG}:failed-delete:`
+type FailedDelete = { assetId: string; at: string; error: string; provider: string }
+const DAY_MS = 24 * 60 * 60 * 1000
+/** Asset ids per reference query in `cleanupOrphans()`. */
+const ORPHAN_QUERY_CHUNK = 100
 
 /** Height of generated storyboard thumbnails, in pixels. */
 const STORYBOARD_HEIGHT = 90
@@ -498,7 +506,7 @@ export class VideoService {
         const replacedAssetId = changed && existing.status === 'ready' ? previousId! : (existing.replacedAssetId ?? null)
         if (changed && previousId !== replacedAssetId) {
           // The previous upload never became ready – nothing worth keeping.
-          await provider.deleteAsset({ assetId: previousId }).catch(() => undefined)
+          await provider.deleteAsset({ assetId: previousId }).catch((err: unknown) => this.recordFailedDelete(provider, previousId!, err, req))
         } else if (!previousId && existing.uploadId && existing.uploadId !== ref.uploadId) {
           // A previous upload that never produced an asset (two-step providers): cancel it.
           await provider.deleteAsset({ uploadId: existing.uploadId }).catch(() => undefined)
@@ -697,6 +705,7 @@ export class VideoService {
       if (this.options.deleteFromProvider) {
         await provider.deleteAsset({ assetId: target.replacedAssetId }).catch((err: unknown) => {
           req.payload.logger.warn({ err, msg: `[${PKG}] failed to delete replaced video ${target.replacedAssetId}` })
+          return this.recordFailedDelete(provider, target.replacedAssetId!, err, req)
         })
       }
       data.replacedAssetId = null
@@ -852,6 +861,233 @@ export class VideoService {
       }
       cursor = page.next
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Orphan cleanup
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Remembers a provider video whose delete failed (Payload's KV store), so the next `cleanupOrphans()`
+   * run deletes it, instead of retrying inside the request that deleted its document.
+   */
+  async recordFailedDelete(provider: VideoProvider, assetId: string, err: unknown, req: PayloadRequest): Promise<void> {
+    try {
+      const entry: FailedDelete = { assetId, at: new Date().toISOString(), error: String((err as Error)?.message ?? err), provider: provider.id }
+      await req.payload.kv.set(`${FAILED_DELETE_KV_PREFIX}${provider.id}:${assetId}`, entry)
+    } catch (kvErr) {
+      req.payload.logger.warn({ err: kvErr, msg: `[${PKG}] could not record the failed delete of ${provider.label} video ${assetId}` })
+    }
+  }
+
+  /**
+   * The default creator filter of `cleanupOrphans()`: `orphans.creator`, else what `upload.creator`
+   * returns for a request without a user (a constant creator for this site), else none.
+   */
+  async orphanCreator(reqArg?: PayloadRequest): Promise<string | undefined> {
+    const configured = this.options.orphans.creator
+    if (configured !== undefined) {
+      return configured || undefined
+    }
+    if (!this.options.upload.creator) {
+      return undefined
+    }
+    try {
+      const req = await this.resolveReq(reqArg)
+      const value = this.options.upload.creator(await createLocalRequest(req.payload))
+      return typeof value === 'string' && value ? value.slice(0, 64) : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Asset ids among `ids` (or upload ids among `uploadIds`) that a document references. */
+  private async referencedIds(ids: string[], uploadIds: string[], req: PayloadRequest): Promise<Set<string>> {
+    const referenced = new Set<string>()
+    for (let i = 0; i < Math.max(ids.length, uploadIds.length); i += ORPHAN_QUERY_CHUNK) {
+      const assetChunk = ids.slice(i, i + ORPHAN_QUERY_CHUNK)
+      const uploadChunk = uploadIds.slice(i, i + ORPHAN_QUERY_CHUNK)
+      const or: Where[] = [
+        ...(assetChunk.length ? [{ assetId: { in: assetChunk } }, { replacedAssetId: { in: assetChunk } }] : []),
+        ...(uploadChunk.length ? [{ uploadId: { in: uploadChunk } }] : []),
+      ]
+      // Any provider: an id another provider's document holds is never deleted.
+      const { docs } = await req.payload.find({
+        collection: this.collectionSlug as never,
+        depth: 0,
+        overrideAccess: true,
+        pagination: false,
+        req,
+        select: { assetId: true, replacedAssetId: true, uploadId: true } as never,
+        where: { or },
+      })
+      for (const doc of docs as unknown as VideoDoc[]) {
+        for (const id of [doc.assetId, doc.replacedAssetId, doc.uploadId]) {
+          if (id) {
+            referenced.add(id)
+          }
+        }
+      }
+    }
+    return referenced
+  }
+
+  /**
+   * Finds provider videos no document references (by asset id, `replacedAssetId` or, for Mux, upload
+   * id), and deletes them with `dryRun: false`. By default it only reports.
+   *
+   * - `creator`: only videos with this creator (default: `orphans.creator`, see `orphanCreator()`);
+   *   `null` considers every video.
+   * - `olderThanDays`: skip videos newer than this (default `orphans.olderThanDays`, 7), so uploads in
+   *   progress are kept.
+   * - `provider`: one provider (default: every provider that can list its videos).
+   *
+   * Videos whose delete failed when their document was deleted are included whatever their age or
+   * creator, and forgotten once deleted (or gone).
+   */
+  async cleanupOrphans({
+    creator: creatorArg,
+    dryRun = true,
+    olderThanDays = this.options.orphans.olderThanDays,
+    provider: providerId,
+    req: reqArg,
+  }: {
+    creator?: null | string
+    dryRun?: boolean
+    olderThanDays?: number
+    provider?: string
+    req?: PayloadRequest
+  } = {}): Promise<CleanupOrphansResult> {
+    if (!(Number.isFinite(olderThanDays) && olderThanDays >= 0)) {
+      throw httpError(400, 'olderThanDays must be a number of days (0 or more)')
+    }
+    const req = await this.resolveReq(reqArg)
+    const creator = creatorArg === null ? undefined : (creatorArg ?? (await this.orphanCreator(req)))
+    let providers = this.providers.all
+    if (providerId) {
+      const one = this.provider(providerId)
+      this.providers.require(one, 'listing videos', Boolean(one.listAssets))
+      providers = [one]
+    }
+    const cutoff = Date.now() - olderThanDays * DAY_MS
+    const kv = req.payload.kv
+    const failedKeys = (await kv.keys().catch(() => [] as string[])).filter((k) => k.startsWith(FAILED_DELETE_KV_PREFIX))
+    const result: CleanupOrphansResult = {
+      creator: creator ?? null,
+      deleted: 0,
+      dryRun,
+      failed: 0,
+      olderThanDays,
+      orphans: [],
+      providers: providers.map((p) => p.id),
+      recent: 0,
+      scanned: 0,
+    }
+
+    for (const provider of providers) {
+      const found = new Map<string, { asset: NeutralAsset; reason: OrphanVideo['reason'] }>()
+      if (provider.listAssets) {
+        // List everything before deleting anything: deleting while paging would shift page-numbered lists (Bunny).
+        let cursor: string | undefined
+        for (;;) {
+          const page = await provider.listAssets({ creator, cursor })
+          result.scanned += page.assets.length
+          const referenced = await this.referencedIds(
+            page.assets.map((a) => a.assetId),
+            page.assets.flatMap((a) => (a.uploadId ? [a.uploadId] : [])),
+            req,
+          )
+          for (const asset of page.assets) {
+            if (referenced.has(asset.assetId) || (asset.uploadId && referenced.has(asset.uploadId))) {
+              continue
+            }
+            const created = asset.createdAt ? Date.parse(asset.createdAt) : Number.NaN
+            if (!(created <= cutoff)) {
+              result.recent++
+              continue
+            }
+            found.set(asset.assetId, { asset, reason: 'unreferenced' })
+          }
+          if (!page.next || page.next === cursor) {
+            break
+          }
+          cursor = page.next
+        }
+      }
+
+      // Failed deletes: the plugin's own videos, so whatever their age or creator.
+      const recorded = new Map<string, string>()
+      for (const key of failedKeys) {
+        const entry = await kv.get<FailedDelete>(key).catch(() => null)
+        if (entry?.provider === provider.id && entry.assetId) {
+          recorded.set(entry.assetId, key)
+        }
+      }
+      const forget = async (key: string | undefined) => {
+        if (key && !dryRun) {
+          await kv.delete(key).catch(() => undefined)
+        }
+      }
+      const pending = [...recorded.keys()].filter((id) => !found.has(id))
+      const stillReferenced = await this.referencedIds(pending, [], req)
+      for (const assetId of recorded.keys()) {
+        const listed = found.get(assetId)
+        if (listed) {
+          listed.reason = 'failedDelete'
+          continue
+        }
+        if (stillReferenced.has(assetId)) {
+          await forget(recorded.get(assetId))
+          continue
+        }
+        let asset: NeutralAsset | null
+        try {
+          asset = await provider.getAsset({ assetId })
+        } catch {
+          asset = { assetId, readyToStream: false, status: 'error' }
+        }
+        if (!asset) {
+          await forget(recorded.get(assetId))
+          continue
+        }
+        found.set(assetId, { asset, reason: 'failedDelete' })
+      }
+
+      for (const { asset, reason } of found.values()) {
+        const orphan: OrphanVideo = {
+          assetId: asset.assetId,
+          createdAt: asset.createdAt ?? null,
+          creator: asset.creator ?? null,
+          deleted: false,
+          duration: asset.duration ?? null,
+          provider: provider.id,
+          reason,
+          size: asset.size ?? null,
+          status: asset.status ?? null,
+          title: asset.title ?? null,
+        }
+        result.orphans.push(orphan)
+        if (dryRun) {
+          continue
+        }
+        // A document may have been created for it meanwhile (e.g. `adoptExisting()`).
+        if ((await this.referencedIds([asset.assetId], asset.uploadId ? [asset.uploadId] : [], req)).size) {
+          result.orphans.pop()
+          continue
+        }
+        try {
+          await provider.deleteAsset({ assetId: asset.assetId })
+          orphan.deleted = true
+          result.deleted++
+          await forget(recorded.get(asset.assetId))
+        } catch (err) {
+          orphan.deleteError = String((err as Error)?.message ?? err)
+          result.failed++
+          req.payload.logger.warn({ err, msg: `[${PKG}] could not delete orphaned ${provider.label} video ${asset.assetId}` })
+        }
+      }
+    }
+    return result
   }
 
   /** Pushes editable settings from a document to its provider. */

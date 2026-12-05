@@ -11,6 +11,14 @@ export type MuxVideoOptions = {
   /** Defaults to `https://api.mux.com`. Override for tests or proxies. */
   apiBaseUrl?: string
   /**
+   * Mux Data for players you bring yourself (hls.js, Video.js…, with `mux-embed`). The environment key
+   * is a public, browser-side key (Mux dashboard → Settings → Environments): it is added to each Mux
+   * video's playback data as `muxDataEnvKey`, and `monitorMuxData()` passes it to `mux-embed`. Not
+   * needed for the Mux Player iframe the plugin embeds, which reports to Mux Data by itself.
+   * Env: `MUX_DATA_ENV_KEY`.
+   */
+  data?: { envKey?: string }
+  /**
    * Delivery hosts, e.g. for a Mux custom domain (`{ stream: 'https://stream.example.com', image:
    * 'https://image.example.com' }`) or a fake. Default: `stream.mux.com`, `image.mux.com`, `player.mux.com`.
    */
@@ -78,6 +86,7 @@ export type MuxVideoOptions = {
 
 export type ResolvedMuxVideoOptions = {
   apiBaseUrl?: string
+  data: { envKey?: string }
   delivery: MuxDeliveryBaseUrls
   fetch?: typeof fetch
   id: string
@@ -155,6 +164,7 @@ export const resolveMuxOptions = (options: MuxVideoOptions): ResolvedMuxVideoOpt
   const trim = (url: string | undefined) => url?.trim().replace(/\/+$/, '') || undefined
   return {
     apiBaseUrl: trim(options.apiBaseUrl),
+    data: { envKey: options.data?.envKey?.trim() || undefined },
     delivery: {
       image: trim(options.delivery?.image) ?? MUX_DELIVERY_BASE_URLS.image,
       player: trim(options.delivery?.player) ?? MUX_DELIVERY_BASE_URLS.player,

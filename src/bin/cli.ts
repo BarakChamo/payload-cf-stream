@@ -14,6 +14,11 @@ if (command === 'webhooks') {
   }
   const { runWebhooks } = await import('./webhooks.js')
   process.exitCode = await runWebhooks(rest)
+} else if (command === 'orphans') {
+  const { runOrphans } = await import('./orphans.js')
+  process.exitCode = await runOrphans(rest)
+  // Payload can leave timers running (e.g. jobs autoRun crons); this is a one-off command.
+  process.exit()
 } else if (command === 'migrate-cf-stream') {
   const { runMigrateCfStream } = await import('./migrate.js')
   process.exitCode = await runMigrateCfStream(rest)

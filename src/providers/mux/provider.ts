@@ -492,12 +492,20 @@ export class MuxVideoProvider implements VideoProvider {
       const final = posterUrl ? buildMuxPlaybackUrls(playbackId, { ...base, poster: posterUrl, tokens }) : urls
       return { ...final, poster: posterUrl ?? final.thumbnail }
     }
+    const envKey = this.options.data.envKey
+    const data = envKey ? { muxDataEnvKey: envKey } : {}
     if (!asset.signedPlayback) {
-      return { signed: false, urls: withPoster(buildMuxPlaybackUrls(playbackId, base)) }
+      return { ...data, signed: false, urls: withPoster(buildMuxPlaybackUrls(playbackId, base)) }
     }
     const expiresAt = new Date((Math.floor(Date.now() / 1000) + options.expiresIn) * 1000).toISOString()
     const tokens = this.signTokens(playbackId, options.expiresIn, { animated: clip })
-    return { expiresAt, signed: true, token: tokens.video, urls: withPoster(buildMuxPlaybackUrls(playbackId, { ...base, tokens }), tokens) }
+    return {
+      ...data,
+      expiresAt,
+      signed: true,
+      token: tokens.video,
+      urls: withPoster(buildMuxPlaybackUrls(playbackId, { ...base, tokens }), tokens),
+    }
   }
 
   // ---------------------------------------------------------------------------

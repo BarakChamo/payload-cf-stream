@@ -51,6 +51,7 @@ Or let `videoOptionsFromEnv()` read the variables below. A complete config is in
 | `MUX_UPLOAD_TIMEOUT_SECONDS` | `upload.timeoutSeconds` |
 | `MUX_TEST_ASSETS` (`1`, `true`) | `upload.test` (free, watermarked test assets that Mux deletes after 24 hours) |
 | `MUX_PLAYBACK_RESTRICTION_ID` | `playback.playbackRestrictionId` |
+| `MUX_DATA_ENV_KEY` | `data.envKey` (public Mux Data environment key, for `monitorMuxData`) |
 
 The first five are the names Mux's own SDKs read.
 
@@ -71,6 +72,7 @@ The first five are the names Mux's own SDKs read.
 | `playback.thumbnail` | none | `{ time, width, height, fit_mode }` for posters |
 | `playback.animated` | none | `{ start, end, width, height, fps }` for animated previews |
 | `playback.playbackRestrictionId` | none | added to every signed token |
+| `data.envKey` | none | Mux Data environment key (public), added to playback as `muxDataEnvKey` for [`monitorMuxData`](#your-own-player-with-mux-data) |
 | `delivery` | Mux hosts | `{ stream, image, player }` base URLs, e.g. a Mux custom domain |
 | `apiBaseUrl` | `https://api.mux.com` | |
 | `id`, `label` | `mux`, `Mux` | set `id` when you configure two Mux environments |
@@ -178,9 +180,24 @@ Library totals are the same metrics without the asset filter, and without retent
 
 **History:** Mux Data keeps 100 days; longer ranges are shortened (`clamped: true`). Mux snaps ranges to its buckets, so ranges are whole UTC days or hours.
 
-**Views only exist when the player reports them.** Mux Data counts what a [Mux Data SDK](https://www.mux.com/docs/guides/track-your-video-performance) in the player sends, not what Mux delivers. [Mux Player](https://www.mux.com/docs/guides/mux-player-web) and the player.mux.com iframe the plugin embeds have it built in (`disable-mux-data` turns it off). If you play the HLS URL with hls.js, Video.js or a native player, add [`mux-embed`](https://www.mux.com/docs/guides/monitor-hls-js) (or the SDK for your player) with your environment key, or those plays are not counted. Retention needs a recent SDK version ([the list](https://www.mux.com/docs/guides/engagement-hotspots-and-heatmaps#sdk-version-requirements)).
+**Views only exist when the player reports them.** Mux Data counts what a [Mux Data SDK](https://www.mux.com/docs/guides/track-your-video-performance) in the player sends, not what Mux delivers. [Mux Player](https://www.mux.com/docs/guides/mux-player-web) and the player.mux.com iframe the plugin embeds have it built in (`disable-mux-data` turns it off). If you play the HLS URL with hls.js or a native `<video>`, start [`mux-embed`](https://www.mux.com/docs/guides/monitor-hls-js) with `monitorMuxData` ([below](#your-own-player-with-mux-data)); for Video.js and other players, use Mux's SDK for that player. Otherwise those plays are not counted. Retention needs a recent SDK version ([the list](https://www.mux.com/docs/guides/engagement-hotspots-and-heatmaps#sdk-version-requirements)).
 
 **Token permission:** the access token needs **Mux Data** read access as well as Mux Video. Mux can't add permissions to an existing token: create a new one in *Settings → Access Tokens* with both, and replace `MUX_TOKEN_ID` and `MUX_TOKEN_SECRET`. Without it, Mux answers `401`/`403` and the stats endpoint answers `502` with a message saying so.
+
+### Your own player with Mux Data
+
+`monitorMuxData` from `payload-video-streaming/react` starts [`mux-embed`](https://www.mux.com/docs/guides/monitor-hls-js) on a `<video>` element, played natively or with hls.js, and returns a function that stops it. The plugin doesn't depend on `mux-embed`: install it (`npm install mux-embed`) and pass it in, so apps that don't use it never bundle it.
+
+```tsx
+import mux from 'mux-embed'
+import { monitorMuxData } from 'payload-video-streaming/react'
+
+// in your player's effect, after hls.attachMedia(video):
+const stop = monitorMuxData(mux, video, source, { hls, Hls, playerName: 'Site player' })
+return () => { stop(); hls.destroy() }
+```
+
+It reports `video_id` (the Payload document id), `video_title`, `video_duration`, `player_name` and `player_init_time`; add more with `data` (`video_series`, `custom_1`…) and `viewerUserId` (anonymous ids only). The environment key comes from `data.envKey` (`MUX_DATA_ENV_KEY`) through `source.muxDataEnvKey`, or the `envKey` option. It is a public, browser-side key (Mux dashboard → Settings → Environments). Mux videos don't need it: Mux Data files their plays under the environment of their playback ID (checked live, below). Set one to report plays of Cloudflare or Bunny videos to your Mux Data environment. `muxDataMetadata(source, options)` returns the same metadata for other Mux Data SDKs. A complete player: [`examples/players/MuxDataHlsJsPlayer.tsx`](../../examples/players/MuxDataHlsJsPlayer.tsx).
 
 ## Limits
 
@@ -200,7 +217,9 @@ The integration was built from Mux's documentation and OpenAPI spec (read on 202
 - Posters and storyboards (2026-12-04, `test/live/posters.test.ts`): `animated.webp` clips by start and end, frames by `time`, `storyboard.vtt` with sprite tiles, and a `poster` parameter on the player URL.
 - Webhooks (2026-12-04, `test/live/webhook-delivery-mux.test.ts`): a webhook registered in the dashboard, verified with its signing secret (`Mux-Signature`), moved a direct upload to `ready` through `video.upload.asset_created` and `video.asset.ready` alone, about 10 seconds after the upload.
 - Watermarks (2026-12-05, `test/live/mux.test.ts`): a server upload with an overlay input in `new_asset_settings.inputs` (no video input, since the upload is the video) became a ready asset. Mux doesn't return inputs on the asset; the upload keeps them, with numbers normalized to six decimals (`"3.000000%"`).
+- Orphan cleanup (2026-12-05, `test/live/orphans-mux.test.ts`): paging the environment's assets filtered by `meta.creator_id` found only the run's own videos; the dry run listed the unreferenced one and kept the tracked one; `dryRun: false` deleted it; a delete that failed when its document was deleted was retried by the next run. Mux's asset list can keep showing a deleted asset for a little while after `GET /assets/{id}` returns 404, so a run right after a delete may list it again (deleting it again is harmless).
 - Viewing stats (2026-12-04, `npm run live:stats`): three ~35-second sessions in the Mux Player iframe (`player.mux.com`, which reports to Mux Data) showed up within minutes as 2 views, 2 unique viewers and 66 seconds of playing time, with the country and a 100-point retention heatmap. The third view wasn't in yet: Mux records a view about a minute after it ends.
+- Mux Data from your own player (2026-12-05, `npm run live:stats -- mux --mux-embed`): three ~35-second sessions with hls.js and `mux-embed` 5.19, started like `monitorMuxData` does and **without an environment key**, showed up for the new asset in `stats()` within about two minutes as 2 views, 2 unique viewers and 64 seconds, with the country and the retention heatmap (the third view wasn't in yet). Mux Data attributes plays of Mux videos to their environment by playback ID.
 
 - Viewing stats (2026-12-04, read-only `GET /data/v1/…` calls with the library's token, last 30 and 100 days): the token had Mux Data access; `overall` answers `{ data: { value, total_views, total_playing_time, total_watch_time, global_value }, meta: { granularity, aggregation: 'view_start' }, timeframe }`, `timeseries` rows are `[ISO time, value, views]` with `null` for empty buckets, `breakdown` is a list of rows (`field`, `views`, `value`, `total_playing_time`, …), and the heatmap is `data.heatmap` (all zeros for an asset without views). Mux extends the end of a timeframe to the end of its bucket (so the plugin passes the second before `to`), and refuses timeframes older than 100 days (`invalid_timeframe`). The environment had no views, so the numbers were all zero.
 

@@ -610,7 +610,7 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
     }
     const provider = service.providerFor(video)
     if (video.replacedAssetId) {
-      await provider.deleteAsset({ assetId: video.replacedAssetId }).catch(() => undefined)
+      await provider.deleteAsset({ assetId: video.replacedAssetId }).catch((err: unknown) => service.recordFailedDelete(provider, video.replacedAssetId!, err, req))
     }
     if (!video.assetId) {
       // An upload that never became an asset (two-step providers such as Mux): cancel it.
@@ -634,7 +634,9 @@ export const buildVideosCollection = (service: VideoService, enabled: boolean): 
     try {
       await provider.deleteAsset({ assetId: video.assetId, playbackId: video.playbackId, uploadId: video.uploadId })
     } catch (err) {
-      req.payload.logger.error({ err, msg: `[${PKG}] failed to delete ${provider.label} video ${video.assetId}` })
+      // Not retried here: the next `cleanupOrphans()` run deletes it.
+      req.payload.logger.error({ err, msg: `[${PKG}] failed to delete ${provider.label} video ${video.assetId}; the next orphan cleanup deletes it` })
+      await service.recordFailedDelete(provider, video.assetId, err, req)
     }
     return doc
   }

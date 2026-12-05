@@ -59,6 +59,7 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `MUX_UPLOAD_TIMEOUT_SECONDS` | `upload.timeoutSeconds` |
 | `MUX_TEST_ASSETS` (`1`/`true`) | `upload.test` |
 | `MUX_PLAYBACK_RESTRICTION_ID` | `playback.playbackRestrictionId` |
+| `MUX_DATA_ENV_KEY` | `data.envKey` (public Mux Data environment key, for `monitorMuxData`) |
 
 **Bunny Stream** (configured when `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` are set; `bunnyOptionsFromEnv()` from `payload-video-streaming/bunny`):
 
@@ -122,7 +123,10 @@ Everything `videoPlugin()` and the provider factories accept, and the environmen
 | `syncPendingTask.autoRun` | `true` with `cron` | Set `false` if you run jobs yourself (a worker or `/api/payload-jobs/run`) |
 | `syncPendingTask.schedule` | (none) | Full Payload jobs `schedule` array; overrides `cron`/`queue` |
 | `syncPendingTask.batchSize` / `.slug` | `50` / `videoSyncPending` | Documents per run / task slug |
-| `deleteFromProvider` | `true` | Delete the provider asset when its document is deleted |
+| `deleteFromProvider` | `true` | Delete the provider asset when its document is deleted. When that fails, the next [orphan cleanup](./orphans.md) deletes it |
+| `orphans.creator` | `upload.creator`'s value without a user, if constant; else every video | Orphan cleanup only considers provider videos with this creator, so other apps' videos in a shared account are never touched. `false`: every video. See [Orphan cleanup](./orphans.md#shared-accounts-the-creator-filter) |
+| `orphans.olderThanDays` | `7` | Orphan cleanup skips videos newer than this, so uploads in progress are kept |
+| `orphans.task` | `false` | `true` (or `{ cron, queue, schedule, autoRun, slug, dryRun }`, as for `syncPendingTask`) registers the `videoCleanupOrphans` jobs task. It only reports unless `dryRun: false`. See [Orphan cleanup](./orphans.md#on-a-schedule) |
 | `disabled` | `false` | Keeps the schema but turns off endpoints, hooks and UI. `providers` may be empty |
 
 The admin UI's text comes from Payload's `i18n.translations`, under the `payload-video-streaming` namespace. See [Translations](./i18n.md) to change strings or add languages.

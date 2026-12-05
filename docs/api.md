@@ -131,6 +131,7 @@ await videos.createUpload({ size, filename, provider: 'cloudflare' })   // a bro
 await videos.sync(id)                           // refresh from the provider
 await videos.syncPending({ limit: 50 })         // refresh everything still processing → { checked, missing, failed }
 await videos.adoptExisting({ creator })         // create documents for untracked assets → { created, skipped }
+await videos.cleanupOrphans({ olderThanDays: 7 }) // provider videos no document references (dry run; dryRun: false deletes), see Orphan cleanup
 await videos.applySigning()                     // after changing a provider's signedPlayback → { updated, failed }
 await videos.webhookStatus(req, 'https://example.com') // per provider: URL to register, setup, last delivery/rejection
 await videos.stats(id, { range: '30d' })       // viewing stats from the provider (cached), see Viewing stats
