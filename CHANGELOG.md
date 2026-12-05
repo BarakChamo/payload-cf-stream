@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0 (2026-12-05)
+
 ### Added
 
 - **Viewing stats in the admin.** Each video's edit view has a "Viewing stats" panel below the poster section, with tables: totals, by day, by country and audience retention, for the last 7, 30 or 90 days, with what the provider's numbers mean. It loads when opened, refreshes on demand, and is shown to users with `access.stats`. Configure it with `stats.admin` (`sections`, `collapsed`, or `false`). `VideoStatsPanel` and `VideoStatsField` are exported from `payload-video-streaming/client`. See [Viewing stats](./docs/stats.md#in-the-admin).
