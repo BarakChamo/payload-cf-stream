@@ -259,6 +259,17 @@ await videos.getPlayback(doc, { expiresIn: 600 })
 
 → [API reference](./docs/api.md): REST endpoints, the server API, frontend exports and writing a provider.
 
+### Orphan cleanup
+
+Find provider videos no document references (a failed delete, `deleteFromProvider: false`, uploads made elsewhere) and delete them after a review:
+
+```bash
+npx payload-video-streaming orphans            # dry run: what would be deleted
+npx payload-video-streaming orphans --delete
+```
+
+Videos from the last 7 days are skipped, and `orphans.creator` keeps other apps' videos in a shared account out. Also as `getVideo(payload).cleanupOrphans()` and an opt-in jobs task. → [Orphan cleanup](./docs/orphans.md)
+
 ## Documentation
 
 | Guide | What's in it |
@@ -269,6 +280,7 @@ await videos.getPlayback(doc, { expiresIn: 600 })
 | [Member uploads](./docs/member-uploads.md) | Ownership, moderation, upload rules, `VideoUploader` |
 | [Webhooks](./docs/webhooks.md) | Setup per provider, the CLI, local tunnels, troubleshooting |
 | [Viewing stats](./docs/stats.md) | Views, watch time, countries and retention from each provider |
+| [Orphan cleanup](./docs/orphans.md) | Finding and deleting provider videos no document references |
 | [Translations](./docs/i18n.md) | The admin UI's strings: overriding them and adding languages |
 | [API reference](./docs/api.md) | Statuses, REST endpoints, server API, frontend exports, writing a provider |
 | Providers | [Cloudflare Stream](./docs/providers/cloudflare.md), [Mux](./docs/providers/mux.md), [Bunny Stream](./docs/providers/bunny.md) |

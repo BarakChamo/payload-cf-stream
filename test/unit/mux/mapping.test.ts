@@ -52,6 +52,7 @@ describe('muxAssetToNeutral', () => {
         { id: 'v', max_height: 1080, max_width: 1920, type: 'video' },
         { id: 'au', type: 'audio' },
       ],
+      upload_id: 'up1',
     })
     expect(muxAssetToNeutral(raw)).toEqual({
       assetId: 'a1',
@@ -68,6 +69,7 @@ describe('muxAssetToNeutral', () => {
       status: 'ready',
       thumbnailTime: 2,
       title: 'Launch',
+      uploadId: 'up1',
       width: 1920,
     })
   })

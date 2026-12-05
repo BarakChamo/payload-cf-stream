@@ -1,3 +1,5 @@
+import type { TaskConfig } from 'payload'
+
 import type { ResolvedVideoOptions, VideoPluginOptions } from './types.js'
 import { STATS_ADMIN_SECTIONS, STATS_RANGES } from './core/stats.js'
 
@@ -13,6 +15,24 @@ const fail = (message: string): never => {
 }
 
 const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i
+
+type TaskOption = { autoRun?: boolean; cron?: string; queue?: string; schedule?: TaskConfig['schedule']; slug?: string }
+
+/** The schedule settings shared by the plugin's jobs tasks (`syncPendingTask`, `orphans.task`). */
+const resolveTask = (name: string, config: TaskOption, defaultSlug: string) => {
+  const cron = config.cron?.trim() || undefined
+  if (cron && ![5, 6].includes(cron.split(/\s+/).length)) {
+    fail(`\`${name}.cron\` must be a cron expression with 5 fields (or 6 with seconds)`)
+  }
+  const queue = config.queue?.trim() || 'videos'
+  return {
+    autoRun: Boolean(cron) && config.autoRun !== false,
+    cron,
+    queue,
+    schedule: config.schedule ?? (cron ? [{ cron, queue }] : undefined),
+    slug: config.slug || defaultSlug,
+  }
+}
 
 /**
  * Validates options and fills defaults. Throws descriptive errors for misconfiguration.
@@ -92,21 +112,26 @@ export const resolveOptions = (
   if (taskOption && !(Number.isInteger(batchSize) && batchSize >= 1)) {
     fail('`syncPendingTask.batchSize` must be a positive integer')
   }
-  const cron = taskConfig.cron?.trim() || undefined
-  if (taskOption && cron && ![5, 6].includes(cron.split(/\s+/).length)) {
-    fail('`syncPendingTask.cron` must be a cron expression with 5 fields (or 6 with seconds)')
+  const syncPendingTask = taskOption ? { ...resolveTask('syncPendingTask', taskConfig, 'videoSyncPending'), batchSize } : undefined
+
+  const orphanOptions = options.orphans ?? {}
+  const olderThanDays = orphanOptions.olderThanDays ?? 7
+  if (!(Number.isFinite(olderThanDays) && olderThanDays >= 0)) {
+    fail('`orphans.olderThanDays` must be a number of days (0 or more)')
   }
-  const queue = taskConfig.queue?.trim() || 'videos'
-  const syncPendingTask = taskOption
-    ? {
-        autoRun: Boolean(cron) && taskConfig.autoRun !== false,
-        batchSize,
-        cron,
-        queue,
-        schedule: taskConfig.schedule ?? (cron ? [{ cron, queue }] : undefined),
-        slug: taskConfig.slug || 'videoSyncPending',
-      }
-    : undefined
+  const orphanCreator = orphanOptions.creator
+  if (orphanCreator !== undefined && orphanCreator !== false && (typeof orphanCreator !== 'string' || !orphanCreator.trim())) {
+    fail('`orphans.creator` must be a non-empty string, or `false` to consider every video')
+  }
+  const orphanTaskOption = orphanOptions.task
+  const orphanTaskConfig = typeof orphanTaskOption === 'object' ? orphanTaskOption : {}
+  const orphans: ResolvedVideoOptions['orphans'] = {
+    ...(orphanCreator !== undefined ? { creator: orphanCreator } : {}),
+    olderThanDays,
+    ...(orphanTaskOption
+      ? { task: { ...resolveTask('orphans.task', orphanTaskConfig, 'videoCleanupOrphans'), dryRun: orphanTaskConfig.dryRun !== false } }
+      : {}),
+  }
 
   const adminUserSlug = context.adminUserSlug || 'users'
   const isAdminUser = ({ req }: { req: { user?: null | { collection?: string } } }) =>
@@ -182,6 +207,7 @@ export const resolveOptions = (
       ...(statsOptions?.providers ? { providers: statsOptions.providers } : {}),
     },
     moderation,
+    orphans,
     ownership,
     playback: {
       coverDuration,
