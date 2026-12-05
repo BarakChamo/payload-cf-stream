@@ -110,6 +110,8 @@ A player is any component that receives `{ source, options, title }`:
 
 Players that use browser APIs (hls.js, Video.js…) must be Client Components (`'use client'`). The page around them can stay a Server Component.
 
+For Mux viewing stats from your own player, start `mux-embed` with `monitorMuxData` ([Mux guide](./providers/mux.md#your-own-player-with-mux-data)).
+
 Ready-made players and snippets: [examples/players](../examples/players), covering hls.js, native `<video>`, Video.js, Vidstack, Shaka, dash.js, Mux Player, Bunny's player controlled with player.js, and mobile apps.
 
 ## Posters

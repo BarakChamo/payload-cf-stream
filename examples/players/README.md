@@ -52,6 +52,10 @@ See [`HlsJsPlayer.tsx`](./HlsJsPlayer.tsx). It's type-checked with the plugin, a
 
 When the video has a storyboard, it adds [`StoryboardSeekBar`](./StoryboardSeekBar.tsx) under the video: a seek bar with thumbnail previews built on `useStoryboard`. Reuse it with any player that has no built-in seek previews.
 
+### hls.js with Mux Data
+
+See [`MuxDataHlsJsPlayer.tsx`](./MuxDataHlsJsPlayer.tsx) (`npm install hls.js mux-embed`): the hls.js player with `monitorMuxData`, so plays count in Mux Data and the plugin's viewing stats for Mux videos. See [the Mux guide](../../docs/providers/mux.md#your-own-player-with-mux-data).
+
 ### Native `<video>` (Safari, iOS)
 
 ```tsx

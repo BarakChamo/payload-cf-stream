@@ -4,10 +4,13 @@
  * counts any player, so it plays the HLS URL), then polls `getVideo(payload).stats()` until numbers
  * appear (up to 30 minutes). The documents and provider videos are deleted afterwards.
  *
- * Usage: npm run live:stats [-- cloudflare mux bunny]
+ * Usage: npm run live:stats [-- cloudflare mux bunny] [--mux-embed]
+ * `--mux-embed` plays Mux videos with hls.js and `mux-embed` (started by `monitorMuxData`, with the
+ * environment key from MUX_DATA_ENV_KEY if set) instead of the Mux Player iframe.
  * Needs Playwright's WebKit (`npx playwright install webkit`): unlike Playwright's Chromium, it plays H.264.
  */
 import { webkit } from '@playwright/test'
+import { createRequire } from 'node:module'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -21,6 +24,9 @@ process.env.DEV_AUTOLOGIN = '0'
 
 const { default: config } = await import('../dev/payload.config.js')
 const { getVideo } = await import('../src/index.js')
+const { getVideoSource } = await import('../src/frontend/source.js')
+const { muxDataMetadata } = await import('../src/frontend/muxData.js')
+const require = createRequire(import.meta.url)
 
 const SAMPLE = 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
 const SESSIONS = 3
@@ -30,7 +36,8 @@ const POLL_MINUTES = 30
 const payload = await getPayload({ config })
 const videos = getVideo(payload)
 const log = (...args: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...args)
-const wanted = process.argv.slice(2)
+const useMuxEmbed = process.argv.includes('--mux-embed')
+const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
 const providers = videos.providers.all.map((p) => p.id).filter((id) => (wanted.length ? wanted.includes(id) : true))
 log('providers:', providers.join(', ') || '(none configured)')
 
@@ -55,10 +62,30 @@ try {
     if (doc.status !== 'ready') {
       continue
     }
-    const { urls } = await videos.getPlayback(doc, { sign: true })
+    const playback = await videos.getPlayback(doc, { sign: true })
+    const { urls } = playback
     for (let session = 1; session <= SESSIONS; session++) {
       const page = await browser.newPage()
-      if (provider === 'cloudflare' || !urls?.iframe) {
+      if (provider === 'mux' && useMuxEmbed) {
+        // hls.js + mux-embed, as monitorMuxData sets them up in examples/players/MuxDataHlsJsPlayer.tsx.
+        const source = getVideoSource({ ...doc, playback })!
+        await page.goto('https://example.com/')
+        await page.setContent('<video muted playsinline autoplay loop style="width:640px"></video>')
+        await page.addScriptTag({ path: require.resolve('hls.js/dist/hls.min.js') })
+        await page.addScriptTag({ path: path.join(path.dirname(require.resolve('mux-embed')), 'mux.js') }) // the UMD build (not exported)
+        const data = muxDataMetadata(source, { playerName: 'live-stats mux-embed' })
+        await page.evaluate(
+          ([hlsUrl, metadata]) => {
+            const w = window as unknown as { Hls: any; mux: any }
+            const video = document.querySelector('video')!
+            const hls = new w.Hls()
+            hls.loadSource(hlsUrl)
+            hls.attachMedia(video)
+            w.mux.monitor(video, { data: { ...metadata, player_init_time: w.mux.utils.now() }, debug: false, Hls: w.Hls, hlsjs: hls })
+          },
+          [source.hls, data] as const,
+        )
+      } else if (provider === 'cloudflare' || !urls?.iframe) {
         await page.setContent(`<video muted playsinline autoplay loop src="${urls?.hls}"></video>`)
       } else {
         const src = new URL(urls.iframe)
@@ -102,6 +129,9 @@ try {
     log(`✘ no data after ${POLL_MINUTES} min:`, [...pending].join(', '))
     process.exitCode = 1
   }
+} catch (err) {
+  log('failed:', err)
+  process.exitCode = 1
 } finally {
   for (const [provider, doc] of docs) {
     await payload

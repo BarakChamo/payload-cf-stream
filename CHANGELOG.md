@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Mux Data in your own player.** `monitorMuxData(mux, video, source, { hls, Hls })` from `payload-video-streaming/react` starts `mux-embed` (which you install and pass in; the plugin doesn't depend on it) on a native or hls.js player and returns a function that stops it, so plays count in Mux Data and the plugin's viewing stats. `muxDataMetadata()` returns the metadata (Payload document id, title, duration, player name) for other Mux Data SDKs. The Mux provider's new `data.envKey` option (`MUX_DATA_ENV_KEY`) adds the public environment key to playback (`muxDataEnvKey`, also on `VideoSource`). Example: `examples/players/MuxDataHlsJsPlayer.tsx`. See [the Mux guide](./docs/providers/mux.md#your-own-player-with-mux-data).
+
 ## 0.5.0 (2026-12-05)
 
 ### Added
