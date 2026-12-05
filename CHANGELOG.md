@@ -4,6 +4,8 @@
 
 ## 0.6.1 (2026-12-05)
 
+New development tooling and a codebase that passes it. The public API is unchanged, and the package is smaller (1.05 MB unpacked, from 1.18 MB).
+
 ### Development
 
 - Tooling from the shared boilerplate: [oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats the code (tabs, 100 columns, sorted imports), [oxlint](https://oxc.rs/docs/guide/usage/linter) replaces ESLint with every rule category as an error and type-aware rules, [knip](https://knip.dev) finds unused files, exports and dependencies, and [rumdl](https://github.com/rvben/rumdl) lints Markdown. `npm run check` runs them all with the typecheck and the unit and integration tests; CI runs them in a new `quality` job. The code was restructured to pass it (large modules split behind the same entry points); the public API is unchanged.
