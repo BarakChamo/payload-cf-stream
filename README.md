@@ -122,6 +122,7 @@ The admin shows only what a video's provider can do, and endpoints for anything 
 | Seek previews (storyboard) | ✓ (generated) | ✓ | ✓ (generated) |
 | Captions | upload, AI (12 languages) | upload, AI (22 languages + auto) | upload, AI transcription |
 | Downloads | MP4 and audio, per video | MP4 and audio, per video | MP4, library-wide |
+| Watermarks ([`watermarks`](./docs/watermarks.md)) | profiles, per video | overlay, per video | library-wide, in Bunny's dashboard |
 | HLS / DASH | ✓ / ✓ | ✓ / — | ✓ / — |
 | Webhooks | ✓ | ✓ | ✓ |
 
@@ -140,6 +141,7 @@ Every upload goes straight from the browser to the provider.
 - **Any video field:** "Upload new video" next to the picker uploads and selects the new video without leaving the page.
 - **Import from a URL:** the provider fetches the file.
 - **Replace:** the original keeps playing until the replacement is ready.
+- **Watermarks:** editors manage watermark profiles and choose one per upload, with a default in the options (Cloudflare, Mux; opt in with `watermarks`). See [Watermarks](./docs/watermarks.md).
 
 Building your own upload UI? `useVideoUpload`, `useUploadQueue` and `uploadVideoFile` handle every provider's protocol ([API reference](./docs/api.md#uploading-from-your-own-frontend)).
 
@@ -269,6 +271,7 @@ await videos.getPlayback(doc, { expiresIn: 600 })
 | [Member uploads](./docs/member-uploads.md) | Ownership, moderation, upload rules, `VideoUploader` |
 | [Webhooks](./docs/webhooks.md) | Setup per provider, the CLI, local tunnels, troubleshooting |
 | [Viewing stats](./docs/stats.md) | Views, watch time, countries and retention from each provider |
+| [Watermarks](./docs/watermarks.md) | Watermark profiles, choosing one per upload, provider support |
 | [Translations](./docs/i18n.md) | The admin UI's strings: overriding them and adding languages |
 | [API reference](./docs/api.md) | Statuses, REST endpoints, server API, frontend exports, writing a provider |
 | Providers | [Cloudflare Stream](./docs/providers/cloudflare.md), [Mux](./docs/providers/mux.md), [Bunny Stream](./docs/providers/bunny.md) |

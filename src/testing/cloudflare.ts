@@ -12,11 +12,12 @@ import type {
   StreamDownloads,
   StreamVideo,
   StreamVideoState,
+  StreamWatermark,
 } from '../providers/cloudflare/types.js'
 import type { FakeAssetInput, FakeProviderServer, FakeRequestLog, FakeServerOptions } from './types.js'
 
 import { decodeTusMetadata, TUS_CHUNK_MULTIPLE } from '../providers/cloudflare/tus.js'
-import { STREAM_VIDEO_STATES } from '../providers/cloudflare/types.js'
+import { STREAM_VIDEO_STATES, STREAM_WATERMARK_POSITIONS } from '../providers/cloudflare/types.js'
 import { createWebhookSignatureHeader, WEBHOOK_SIGNATURE_HEADER } from '../providers/cloudflare/webhook.js'
 
 export type FakeCloudflareStreamOptions = {
@@ -109,6 +110,8 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
   /** Every request received (for assertions). */
   readonly requests: FakeStreamRequestLog[] = []
   readonly videos = new Map<string, FakeVideo>()
+  /** Watermark profiles (`/stream/watermarks`). */
+  readonly watermarks = new Map<string, StreamWatermark>()
   webhook: { notificationUrl: string; secret: string } | null = null
   /** Viewing data `POST /client/v4/graphql` answers from (see `addMinutesViewed`). */
   readonly minutesViewed: FakeMinutesViewed[] = []
@@ -201,6 +204,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 
   reset(): void {
     this.videos.clear()
+    this.watermarks.clear()
     this.requests.length = 0
     this.webhook = null
     this.keys.clear()
@@ -476,9 +480,42 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
     }
     const watermark = body.watermark as undefined | { uid?: unknown }
     if (watermark && typeof watermark.uid === 'string') {
-      video.watermark = { uid: watermark.uid }
+      video.watermark = this.watermarkFor(watermark.uid)
     }
     video.modified = new Date().toISOString()
+  }
+
+  /** A video's `watermark`: the whole profile, as Cloudflare returns it (just the uid for unknown ones). */
+  private watermarkFor(uid: string): StreamVideo['watermark'] {
+    return { ...this.watermarks.get(uid), uid }
+  }
+
+  /** `POST /stream/watermarks` from a URL, with Cloudflare's checks. */
+  private createWatermark(body: Record<string, unknown>): StreamWatermark | string {
+    if (typeof body.url !== 'string' || !/^https?:\/\//.test(body.url)) {
+      return 'url must be an http(s) URL'
+    }
+    // The fake doesn't download the image: a URL that doesn't name a PNG stands for one that isn't.
+    if (!/\.png$/i.test(new URL(body.url).pathname)) {
+      return 'Only PNG images are supported'
+    }
+    const settings: Record<string, number> = { opacity: 1, padding: 0.05, scale: 0.15 }
+    for (const key of Object.keys(settings)) {
+      const value = body[key] ?? settings[key]
+      if (typeof value !== 'number' || !(value >= 0 && value <= 1)) {
+        return `${key} must be between 0 and 1`
+      }
+      settings[key] = value
+    }
+    const position = (body.position as string | undefined) ?? 'upperRight'
+    if (!(STREAM_WATERMARK_POSITIONS as readonly string[]).includes(position)) {
+      return `position must be one of ${STREAM_WATERMARK_POSITIONS.join(', ')}`
+    }
+    const uid = randomBytes(16).toString('hex')
+    const name = typeof body.name === 'string' ? body.name : ''
+    const watermark = { ...settings, created: new Date().toISOString(), downloadedFrom: body.url, height: 100, name, position, size: 1000, uid, width: 100 }
+    this.watermarks.set(uid, watermark as StreamWatermark)
+    return watermark as StreamWatermark
   }
 
   /** Verifies a delivery id (uid or JWT) and returns the video, or an HTTP status on failure. */
@@ -755,7 +792,7 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
           ...(typeof meta.expiry === 'string' ? { uploadExpiry: meta.expiry } : {}),
           ...(typeof meta.scheduleddeletion === 'string' ? { scheduledDeletion: meta.scheduleddeletion } : {}),
           ...(typeof meta.thumbnailtimestamppct === 'string' ? { thumbnailTimestampPct: Number(meta.thumbnailtimestamppct) } : {}),
-          ...(typeof meta.watermark === 'string' ? { watermark: { uid: meta.watermark } } : {}),
+          ...(typeof meta.watermark === 'string' ? { watermark: this.watermarkFor(meta.watermark) } : {}),
         })
         video.uploadLength = length
         res.writeHead(201, {
@@ -812,6 +849,24 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
       this.applySettings(video, body)
       this.schedule(() => this.videos.has(video.uid) && this.onUploaded(video), 10)
       return json(res, 200, envelope(this.publicVideo(video)))
+    }
+
+    if (first === 'watermarks') {
+      if (method === 'POST' && !second) {
+        const created = this.createWatermark(body)
+        return typeof created === 'string' ? json(res, 400, failure(10005, created)) : json(res, 200, envelope(created))
+      }
+      const watermark = second ? this.watermarks.get(second) : undefined
+      if (!watermark) {
+        return json(res, 404, failure(10003, 'Not Found'))
+      }
+      if (method === 'GET') {
+        return json(res, 200, envelope(watermark))
+      }
+      if (method === 'DELETE') {
+        this.watermarks.delete(watermark.uid)
+        return json(res, 200, envelope(''))
+      }
     }
 
     if (first === 'keys') {

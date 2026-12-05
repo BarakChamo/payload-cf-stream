@@ -55,9 +55,36 @@ export type StreamVideo = {
   uid: string
   uploaded?: null | string
   uploadExpiry?: null | string
-  /** The watermark profile applied while encoding, if any. */
-  watermark?: null | { uid: string }
+  /** The watermark profile applied while encoding, if any (Cloudflare returns the whole profile). */
+  watermark?: null | ({ uid: string } & Partial<StreamWatermark>)
 }
+
+export const STREAM_WATERMARK_POSITIONS = ['upperRight', 'upperLeft', 'lowerLeft', 'lowerRight', 'center'] as const
+export type StreamWatermarkPosition = (typeof STREAM_WATERMARK_POSITIONS)[number]
+
+/** Settings of a watermark profile (`POST /stream/watermarks`). Profiles can't be changed after creation. */
+export type StreamWatermarkSettings = {
+  name?: string
+  /** 0 (transparent) to 1 (opaque). Default 1. */
+  opacity?: number
+  /** Space between the image and the video's edges, 0 to 1. Default 0.05. Ignored for `center`. */
+  padding?: number
+  /** Default `upperRight`. */
+  position?: StreamWatermarkPosition
+  /** The image's size relative to the video, 0 to 1. Default 0.15. */
+  scale?: number
+}
+
+/** A watermark profile. */
+export type StreamWatermark = {
+  created?: string
+  /** The URL the image was downloaded from, for profiles created from a URL. */
+  downloadedFrom?: null | string
+  height?: number
+  size?: number
+  uid: string
+  width?: number
+} & StreamWatermarkSettings
 
 export type StreamApiMessage = { code: number; message: string }
 

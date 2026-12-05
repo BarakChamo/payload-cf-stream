@@ -1,6 +1,14 @@
-import type { CaptionTrack, Downloads, DownloadState, NeutralAsset } from '../../core/provider.js'
+import type { CaptionTrack, Downloads, DownloadState, NeutralAsset, WatermarkPosition, WatermarkSpec } from '../../core/provider.js'
 import type { VideoStatus } from '../../core/status.js'
-import type { StreamCaption, StreamDownloads, StreamDownloadStatus, StreamVideo, StreamVideoState } from './types.js'
+import type {
+  StreamCaption,
+  StreamDownloads,
+  StreamDownloadStatus,
+  StreamVideo,
+  StreamVideoState,
+  StreamWatermarkPosition,
+  StreamWatermarkSettings,
+} from './types.js'
 
 import { normalizeVideoError } from './webhook.js'
 
@@ -103,4 +111,23 @@ export const captionToNeutral = (caption: StreamCaption): CaptionTrack => ({
   label: caption.label ?? null,
   language: caption.language,
   status: caption.status === 'inprogress' ? 'processing' : (caption.status ?? 'ready'),
+})
+
+const WATERMARK_POSITIONS: Record<WatermarkPosition, StreamWatermarkPosition> = {
+  'bottom-left': 'lowerLeft',
+  'bottom-right': 'lowerRight',
+  center: 'center',
+  'top-left': 'upperLeft',
+  'top-right': 'upperRight',
+}
+
+const fraction = (percent: number) => Math.round(Math.min(Math.max(percent, 0), 100) * 100) / 10_000
+
+/** A neutral watermark as a Cloudflare profile's settings (percentages become fractions). */
+export const watermarkSettings = (spec: WatermarkSpec): StreamWatermarkSettings => ({
+  name: spec.name.slice(0, 255),
+  opacity: fraction(spec.opacity),
+  padding: fraction(spec.margin),
+  position: WATERMARK_POSITIONS[spec.position] ?? 'upperRight',
+  scale: fraction(spec.scale),
 })

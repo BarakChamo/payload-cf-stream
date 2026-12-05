@@ -8,7 +8,6 @@ Sizes are rough: **S** is about a day, **M** a few days, **L** a week or more. E
 
 Cloudflare Stream, Mux and Bunny Stream are supported (see the README's feature table and [docs/providers](./docs/providers)). Items below were first written for Cloudflare; each one notes where Mux and Bunny differ, and work on any of them covers every provider that supports the feature:
 
-- **Watermarks:** Cloudflare watermark profiles, Mux `overlay_settings` per asset, Bunny library-wide watermark settings.
 - **Extra audio tracks:** Cloudflare audio tracks API, Mux audio `tracks`, Bunny library-level multi-audio.
 - **Clipping:** Cloudflare `/stream/clip`, Mux clips from `mux://assets/{id}` with start/end times; Bunny has none.
 - **Viewing stats:** Cloudflare GraphQL analytics, Bunny statistics endpoints (`/library/{id}/statistics?videoGuid=`, `/videos/{id}/heatmap`), Mux Data API engagement per asset.
@@ -30,7 +29,6 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | [Orphan cleanup](#orphan-cleanup) | Platform | S–M | Finds and deletes provider videos no document references |
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
 | [Extra audio tracks](#extra-audio-tracks) | Editing | M | Dubs and other languages ([#4](https://github.com/BarakChamo/payload-video-streaming/issues/4)) |
-| [Watermark profiles](#watermark-profiles) | Editing | M | Today only a watermark ID can be passed at upload ([#3](https://github.com/BarakChamo/payload-video-streaming/issues/3)) |
 | [Localized captions](#localized-captions) | Content | M | Map Payload locales to caption languages |
 | [Live video](#stream-live) | Live video | L | Live inputs, recordings, restreaming, across all three providers |
 | [Multi-tenant provider selection](#multi-tenant-provider-selection) | Platform | M | Several accounts can be configured already; this picks one per tenant |
@@ -72,12 +70,6 @@ Upload dubbed or alternative-language audio for a video and choose the default t
 - **Cloudflare:** `GET /stream/{id}/audio`, `POST /stream/{id}/audio/copy` (add a track from a URL), and `PATCH`/`DELETE /stream/{id}/audio/{audioId}`. Tracks have `label`, `default` and `status`.
 - **Plugin:** an "Audio tracks" panel like the existing captions panel. The request body for `audio/copy` still needs checking against the docs.
 
-### Watermark profiles
-
-Manage watermark profiles (image, opacity, padding, scale, position) in the admin, choose one per upload, and set a default in the plugin options.
-- **Cloudflare:** `GET`/`POST /stream/watermarks` and `GET`/`DELETE /stream/watermarks/{id}`. It's unconfirmed whether profiles can be created from a URL as well as by file upload.
-- **Plugin:** a small `video-watermarks` collection, or a field in the plugin settings.
-
 ## Content and frontend
 
 ### Localized captions
@@ -109,6 +101,7 @@ Several providers (including two Cloudflare accounts, with different `id`s) can 
 
 ## Done
 
+- **Watermark profiles** ([#3](https://github.com/BarakChamo/payload-video-streaming/issues/3)): a `video-watermarks` collection, a watermark choice per upload and a default (`watermarks`), as Cloudflare watermark profiles and Mux overlays; Bunny's watermark stays a library setting ([docs](./docs/watermarks.md)).
 - **Admin translations** (0.4.0): every admin string goes through Payload's i18n under the `payload-video-streaming` namespace; English ships, and your config's translations override it ([docs](./docs/i18n.md)).
 - **Review hardening** (0.3.0–0.4.0): signed playback as one setting per provider, the admin UI on Payload's design tokens and components, embedded videos limited to player fields, field access in endpoint responses, provider endpoint access, and fixes from a review against each provider's docs (see the [changelog](./CHANGELOG.md)).
 - **Posters and seek previews:** the poster picker (frames, animated clips, Bunny's thumbnails, images) and WebVTT storyboards for any player (Mux's own, generated for Cloudflare and, since 0.4.0, Bunny).

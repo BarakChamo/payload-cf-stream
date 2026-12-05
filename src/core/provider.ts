@@ -104,6 +104,20 @@ export type StoredAsset = {
   width?: null | number
 }
 
+/** Where a watermark sits on the video. */
+export type WatermarkPosition = 'bottom-left' | 'bottom-right' | 'center' | 'top-left' | 'top-right'
+
+export const WATERMARK_POSITIONS: readonly WatermarkPosition[] = ['top-right', 'top-left', 'bottom-right', 'bottom-left', 'center']
+
+/**
+ * An image burned into the video while it's encoded. `margin` and `scale` (the image's width) are
+ * percentages of the video's width, `opacity` 0–100. `imageUrl` is fetched by the provider.
+ */
+export type WatermarkSpec = { imageUrl: string; margin: number; name: string; opacity: number; position: WatermarkPosition; scale: number }
+
+/** A new asset's watermark, with this provider's profile id when it keeps profiles. */
+export type WatermarkInput = { profileId?: string } & WatermarkSpec
+
 /** Settings shared by every way of creating an asset. */
 export type AssetSettings = {
   /** Embed allow-list. Omit to use the provider's default. */
@@ -115,6 +129,11 @@ export type AssetSettings = {
   /** Poster frame position in seconds, when the provider can apply it at creation. */
   thumbnailTime?: number
   title: string
+  /**
+   * The watermark to burn in, for providers with `capabilities.watermarks`. `null`: none, not even a
+   * watermark from the provider's own options. Undefined: the provider's own default, if any.
+   */
+  watermark?: null | WatermarkInput
 }
 
 export type UploadInput = {
@@ -330,6 +349,12 @@ export type ProviderCapabilities = {
   stats?: StatsCapability
   /** Protocols `createDirectUpload` may return. */
   uploadProtocols: readonly UploadProtocol[]
+  /**
+   * Watermarks burned in at encode time (`AssetSettings.watermark`). `profiles`: the provider keeps
+   * reusable profiles (`watermarks.createProfile()`), and new assets get the profile's id. `overlay`:
+   * the spec is sent with every new asset. Default: none.
+   */
+  watermarks?: 'overlay' | 'profiles' | false
   /** The provider can send signed webhooks (configured separately, see `webhook`). */
   webhooks: boolean
 }
@@ -417,6 +442,13 @@ export interface VideoProvider {
   posterChoices?(asset: StoredAsset): string[]
   /** Uploads a file from the server. Present when `capabilities.serverUpload`. */
   uploadFile?(input: ServerUploadInput): Promise<NeutralAsset>
+  /** Watermark profiles. Present exactly when `capabilities.watermarks` is `profiles`. */
+  readonly watermarks?: {
+    /** Creates a profile from a spec and resolves its id. Profiles can't be changed, only replaced. */
+    createProfile(spec: WatermarkSpec): Promise<string>
+    /** Deletes a profile. Videos already encoded with it keep their watermark. Resolves when it's gone already. */
+    deleteProfile(id: string): Promise<void>
+  }
   /** Webhook handling. Present when webhooks are supported *and* configured. */
   readonly webhook?: ProviderWebhook
   /** How to set up this provider's webhook (shown by the CLI, the admin and error messages). */

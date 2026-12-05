@@ -27,11 +27,14 @@ export type {
   UploadInput,
   UploadProtocol,
   VideoProvider,
+  WatermarkInput,
+  WatermarkPosition,
+  WatermarkSpec,
   WebhookEvent,
   WebhookResult,
   WebhookSetup,
 } from './core/provider.js'
-export { posterCapabilities } from './core/provider.js'
+export { posterCapabilities, WATERMARK_POSITIONS } from './core/provider.js'
 export { ProviderRegistry, validateProvider } from './core/registry.js'
 export { buildStoryboardVtt, formatVttTime, parseStoryboardVtt, storyboardCueAt, storyboardInterval } from './core/storyboard.js'
 export type { StoryboardCue } from './core/storyboard.js'
@@ -86,6 +89,8 @@ export type {
   VideoPluginOptions,
   VideoStatusChangeArgs,
   VideoUploadCheck,
+  WatermarkDoc,
   WebhookHealth,
   WebhookStatus,
 } from './types.js'
+export { DEFAULT_WATERMARKS_SLUG } from './types.js'

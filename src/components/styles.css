@@ -54,6 +54,10 @@
   min-width: 0;
 }
 
+.pvs-stack--tight {
+  gap: calc(var(--pvs-space) * 0.4);
+}
+
 .pvs-row {
   align-items: center;
   display: flex;

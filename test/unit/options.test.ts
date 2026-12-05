@@ -249,3 +249,63 @@ describe('stats options', () => {
     expect(paths({ stats: false })).not.toContain('/stats/library')
   })
 })
+
+describe('watermark options', () => {
+  const plugin = (options: object) => videoPlugin({ ...base, ...options })({} as Config) as Config
+  const collection = (config: Config, slug: string) => config.collections?.find((c) => c.slug === slug)
+  const names = (fields: { name?: string; type: string }[]) => fields.map((f) => f.name ?? f.type)
+  const paths = (config: Config) => (collection(config, 'videos')!.endpoints || []).map((e) => e.path)
+
+  it('are off by default: no collection, field or endpoint', () => {
+    expect(resolveOptions(base).watermarks).toBeUndefined()
+    const config = plugin({})
+    expect(collection(config, 'video-watermarks')).toBeUndefined()
+    expect(names(collection(config, 'videos')!.fields as never)).not.toContain('watermark')
+    expect(paths(config)).not.toContain('/watermarks/options')
+  })
+
+  it('fill defaults from the rest of the options', () => {
+    expect(resolveOptions({ ...base, watermarks: true }).watermarks).toEqual({ slug: 'video-watermarks' })
+    expect(
+      resolveOptions({ ...base, collection: { adminGroup: 'Media' }, poster: { imageCollection: 'media' }, watermarks: { default: ' Brand ' } }).watermarks,
+    ).toEqual({ adminGroup: 'Media', default: 'Brand', imageCollection: 'media', slug: 'video-watermarks' })
+  })
+
+  it('add the collection, the read-only video field and the options endpoint', () => {
+    const config = plugin({ watermarks: { access: { read: () => true }, slug: 'logos' } })
+    const watermarks = collection(config, 'logos')!
+    expect(names(watermarks.fields as never)).toEqual(['name', 'url', 'position', 'row', 'imageUrl', 'profiles'])
+    expect(Object.keys(watermarks.access!).sort()).toEqual(['create', 'delete', 'read', 'update'])
+    expect(watermarks.access!.read!({} as never)).toBe(true)
+    const field = collection(config, 'videos')!.fields.find((f) => 'name' in f && f.name === 'watermark') as unknown as {
+      access: { update: () => boolean }
+      relationTo: string
+    }
+    expect(field.relationTo).toBe('logos')
+    expect(field.access.update()).toBe(false)
+    expect(paths(config)).toContain('/watermarks/options')
+  })
+
+  it('take an image collection and an override', () => {
+    const config = plugin({ watermarks: { imageCollection: 'media', override: (c: object) => ({ ...c, custom: { yes: true } }) } })
+    const watermarks = collection(config, 'video-watermarks')!
+    expect(names(watermarks.fields as never)).toContain('image')
+    expect(watermarks.custom).toEqual({ yes: true })
+  })
+
+  it('keep the collection when the plugin is disabled, without hooks', () => {
+    expect(collection(plugin({ disabled: true, watermarks: true }), 'video-watermarks')!.hooks).toEqual({})
+  })
+
+  it('reject bad values and clashing slugs', () => {
+    expect(() => resolveOptions({ ...base, watermarks: { slug: 'bad slug' } })).toThrow(/watermarks.slug/)
+    expect(() => resolveOptions({ ...base, watermarks: { slug: 'videos' } })).toThrow(/must differ/)
+    expect(() => resolveOptions({ ...base, watermarks: { default: '' } })).toThrow(/watermarks.default/)
+    expect(() => resolveOptions({ ...base, watermarks: { imageCollection: '' } })).toThrow(/imageCollection/)
+    expect(() => resolveOptions({ ...base, watermarks: { override: 'x' as never } })).toThrow(/override/)
+    expect(() => resolveOptions({ ...base, watermarks: 'yes' as never })).toThrow(/true, false or an object/)
+    expect(() => videoPlugin({ ...base, watermarks: true })({ collections: [{ slug: 'video-watermarks', fields: [] }] } as unknown as Config)).toThrow(
+      /"video-watermarks" already exists/,
+    )
+  })
+})

@@ -10,6 +10,7 @@ import { embeddedVideoIds } from './fields.js'
 import { resolveOptions } from './options.js'
 import { SERVICE_KEY, VideoService } from './service.js'
 import { translations } from './translations/index.js'
+import { buildWatermarksCollection } from './watermarks.js'
 
 /**
  * Video streaming for Payload CMS (v3 and v4).
@@ -43,6 +44,15 @@ export const videoPlugin =
       collection = withEmbeddedReads(collection, options)
     }
     collections.push(collection)
+    // Registered even when disabled, like the videos collection: it's part of the schema.
+    if (options.watermarks) {
+      if (collections.some((c) => c.slug === options.watermarks!.slug)) {
+        throw new Error(
+          `[payload-video-streaming] a collection with slug "${options.watermarks.slug}" already exists. Set \`watermarks.slug\` to use a different slug.`,
+        )
+      }
+      collections.push(buildWatermarksCollection(service, options.watermarks, enabled))
+    }
     config.collections = collections
 
     if (pluginOptions.videoBlock) {

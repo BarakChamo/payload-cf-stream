@@ -13,6 +13,8 @@ export type VideoUploadOptions = {
   /** Provider id for a new document. Default: the plugin's default provider. */
   provider?: string
   title?: string
+  /** With `watermarks`: a watermark id, or `null` for none. Default: the plugin's default watermark. */
+  watermark?: null | number | string
 }
 
 export type VideoUploadCallbacks = {
@@ -59,6 +61,7 @@ export const uploadVideoFile = (
       size: file.size,
       title: options.title,
       type: file.type || undefined,
+      ...(options.watermark !== undefined ? { watermark: options.watermark } : {}),
     })
     if (isCancelled) {
       throw cancelled()

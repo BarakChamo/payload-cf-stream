@@ -34,6 +34,7 @@ import { buildStoryboardVtt } from './core/storyboard.js'
 import { resolveStatsQuery } from './core/stats.js'
 import { SETTLED_STATUSES } from './core/status.js'
 import { createLocalRequest } from './utils/localReq.js'
+import { findDefaultWatermark, resolveWatermark } from './watermarks.js'
 
 const PKG = 'payload-video-streaming'
 
@@ -422,6 +423,11 @@ export class VideoService {
     req?: PayloadRequest
     signedPlayback?: boolean
     size: number
+    /**
+     * With `watermarks`: the watermark to burn in (its id), `null` for none, or undefined for
+     * `watermarks.default`. Ignored by providers without watermarks unless an id is given.
+     */
+    watermark?: null | number | string
   }): Promise<CreateUploadResult> {
     const { id, size } = args
     const req = await this.resolveReq(args.req)
@@ -439,6 +445,7 @@ export class VideoService {
     const allowedOrigins = args.data?.allowedOrigins ?? existing?.allowedOrigins ?? undefined
     const thumbnailTime = args.data?.thumbnailTime ?? existing?.thumbnailTime ?? this.options.upload.thumbnailTime
     const creator = this.creatorFor(req)
+    const watermark = await resolveWatermark(this, provider.id, args.watermark, req)
 
     const upload = await provider.createDirectUpload({
       allowedOrigins: allowedOrigins ?? undefined,
@@ -452,6 +459,7 @@ export class VideoService {
       size,
       thumbnailTime: thumbnailTime ?? undefined,
       title,
+      ...(watermark ? { watermark: watermark.input } : {}),
     })
     const { ref } = upload
 
@@ -476,6 +484,7 @@ export class VideoService {
       title,
       uploadedAt: null,
       uploadId: ref.uploadId ?? null,
+      ...this.watermarkData(watermark),
       width: null,
     }
 
@@ -516,6 +525,8 @@ export class VideoService {
     req?: PayloadRequest
     signedPlayback?: boolean
     url: string
+    /** The watermark (see `createUpload`). */
+    watermark?: null | number | string
   }): Promise<VideoDoc> {
     const req = await this.resolveReq(args.req)
     let parsed: URL
@@ -535,6 +546,7 @@ export class VideoService {
       'Imported video'
     const signedPlayback = this.signedFor(provider, args.signedPlayback)
     const thumbnailTime = args.data?.thumbnailTime ?? this.options.upload.thumbnailTime
+    const watermark = await resolveWatermark(this, provider.id, args.watermark, req)
     const asset = await provider.importFromUrl!({
       allowedOrigins: args.data?.allowedOrigins ?? undefined,
       creator: this.creatorFor(req),
@@ -543,8 +555,9 @@ export class VideoService {
       thumbnailTime,
       title,
       url: parsed.toString(),
+      ...(watermark ? { watermark: watermark.input } : {}),
     })
-    return this.createDocForAsset(provider, asset, { ...args.data, thumbnailTime: thumbnailTime ?? null, title }, req)
+    return this.createDocForAsset(provider, asset, { ...args.data, thumbnailTime: thumbnailTime ?? null, title, ...this.watermarkData(watermark) }, req)
   }
 
   /** Uploads a file from the server (Buffer/Uint8Array/Blob) and creates a document for it. */
@@ -555,10 +568,13 @@ export class VideoService {
     provider?: string
     req?: PayloadRequest
     signedPlayback?: boolean
+    /** The watermark (see `createUpload`). */
+    watermark?: null | number | string
   }): Promise<VideoDoc> {
     const req = await this.resolveReq(args.req)
     const provider = this.provider(args.provider)
     this.providers.require(provider, 'server-side uploads', Boolean(provider.uploadFile))
+    const watermark = await resolveWatermark(this, provider.id, args.watermark, req)
     const title = args.data?.title || args.filename?.replace(/\.[^.]+$/, '') || 'Untitled video'
     const thumbnailTime = args.data?.thumbnailTime ?? this.options.upload.thumbnailTime
     const asset = await provider.uploadFile!({
@@ -570,8 +586,39 @@ export class VideoService {
       signedPlayback: this.signedFor(provider, args.signedPlayback),
       thumbnailTime,
       title,
+      ...(watermark ? { watermark: watermark.input } : {}),
     })
-    return this.createDocForAsset(provider, asset, { ...args.data, thumbnailTime: thumbnailTime ?? null, title }, req)
+    return this.createDocForAsset(provider, asset, { ...args.data, thumbnailTime: thumbnailTime ?? null, title, ...this.watermarkData(watermark) }, req)
+  }
+
+  /** The `watermark` field of a new video, when the collection has it (`watermarks`). */
+  private watermarkData(watermark: Awaited<ReturnType<typeof resolveWatermark>>): DocData {
+    return this.options.watermarks ? { watermark: watermark?.id ?? null } : {}
+  }
+
+  /**
+   * The watermarks an uploader may choose (those `req` may read), and the default's id, for providers
+   * with `capabilities.watermarks`. Empty when `watermarks` is off.
+   */
+  async listWatermarks(reqArg?: PayloadRequest): Promise<{ default: null | number | string; watermarks: { id: number | string; name: string }[] }> {
+    const req = await this.resolveReq(reqArg)
+    const options = this.options.watermarks
+    if (!options) {
+      return { default: null, watermarks: [] }
+    }
+    const { docs } = await req.payload.find({
+      collection: options.slug as never,
+      depth: 0,
+      limit: 200,
+      overrideAccess: !req.user,
+      pagination: false,
+      req,
+      sort: 'name',
+      ...(req.user ? { user: req.user } : {}),
+    })
+    const watermarks = (docs as unknown as { id: number | string; name: string }[]).map(({ id, name }) => ({ id, name }))
+    const fallback = await findDefaultWatermark(this, req)
+    return { default: fallback && watermarks.some((w) => w.id === fallback.id) ? fallback.id : null, watermarks }
   }
 
   private async createDocForAsset(
