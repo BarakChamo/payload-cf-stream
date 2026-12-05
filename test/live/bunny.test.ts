@@ -117,6 +117,33 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
     expect((await fetch(expired.urls!.iframe)).status).toBe(403)
   })
 
+  it.skipIf(!env?.cdnTokenKey)('enforces the CDN token: segments inherit the directory token, players may add parameters', async () => {
+    const page = { headers: { referer: 'https://example.com/watch' } }
+    const sign = (p: BunnyStreamProvider, expiresIn = 600) =>
+      p.playback({ assetId: readyId, signedPlayback: true }, { allowNetwork: true, expiresIn, sign: true })
+    const { urls } = await sign(provider)
+    const master = await fetch(urls!.hls, page)
+    expect(master.status).toBe(200)
+    // Relative playlist and segment URLs keep the token in the path.
+    const variant = new URL((await master.text()).split('\n').find((l) => l && !l.startsWith('#'))!, urls!.hls).toString()
+    const playlist = await fetch(variant, page)
+    expect(playlist.status).toBe(200)
+    const segment = new URL((await playlist.text()).split('\n').find((l) => l && !l.startsWith('#'))!, variant).toString()
+    expect((await fetch(segment, page)).status).toBe(200)
+    // token_ignore_params: parameters added by players (CMCD, cache busting) still pass.
+    expect((await fetch(`${segment}?CMCD=sid%3D%22x%22`, page)).status).toBe(200)
+    // Unsigned and expired URLs are refused.
+    const base = `https://${env!.cdnHostname}/${readyId}`
+    expect((await fetch(`${base}/playlist.m3u8`, page)).status).toBe(403)
+    expect((await fetch(`${base}/thumbnail.jpg`, page)).status).toBe(403)
+    expect((await fetch((await sign(provider, -60)).urls!.hls, page)).status).toBe(403)
+    // Strict signing (ignoreTokenParams: false) rejects parameters it didn't sign.
+    const strict = bunnyStream({ ...env!, playback: { ...env!.playback, ignoreTokenParams: false } })
+    const strictHls = (await sign(strict)).urls!.hls
+    expect((await fetch(strictHls, page)).status).toBe(200)
+    expect((await fetch(`${strictHls}?cb=1`, page)).status).toBe(403)
+  })
+
   it('uploads and deletes a caption track', async () => {
     // Bunny takes the caption file itself, so the public-URL context is never used.
     const context = { publicUrl: () => Promise.reject(new Error('not used by Bunny')) }
