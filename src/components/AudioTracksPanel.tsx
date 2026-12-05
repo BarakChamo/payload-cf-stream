@@ -28,7 +28,8 @@ export const AudioTracksPanel: React.FC<{
 }> = ({ id, api, caps, providerLabel, sourceCollection }) => {
   const t = useT()
   const [form, setForm] = useState(EMPTY)
-  const [renaming, setRenaming] = useState<null | { id: string; label: string }>(null)
+  // Renaming reuses the name field: the add buttons become Save and Cancel.
+  const [renaming, setRenaming] = useState<null | string>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const { busy, error, items: tracks, run: runList } = useTrackList<AudioTrack>(
     useCallback(async () => (await api.audioTracks(id)).audioTracks, [api, id]),
@@ -55,20 +56,37 @@ export const AudioTracksPanel: React.FC<{
   const languageOk = form.language ? LANGUAGE_RE.test(form.language) : !caps.language
   const canAdd = !busy && Boolean(label) && languageOk
   const add = (source: () => Promise<{ source?: number | string; url?: string }>) =>
-    run(async () => api.addAudioTrack(id, { label, language: form.language || undefined, ...(await source()) }), () => setForm(EMPTY))
+    run(async () => api.addAudioTrack(id, { label, language: form.language || undefined, ...(await source()) }), done)
 
-  const rowActions = (track: AudioTrack) =>
-    renaming?.id === track.id
-      ? [
-          button('payload-video-streaming:audioSave', () => run(() => api.updateAudioTrack(id, track.id, { label: renaming.label }), () => setRenaming(null)), busy || !renaming.label.trim()),
-          button('payload-video-streaming:cancel', () => setRenaming(null), false),
-        ]
-      : [
-          caps.rename && button('payload-video-streaming:audioRename', () => setRenaming({ id: track.id, label: track.label })),
-          caps.setDefault && !track.default && track.status === 'ready' && button('payload-video-streaming:audioMakeDefault', () => run(() => api.updateAudioTrack(id, track.id, { default: true }))),
-          // A default track can't be deleted until another one becomes the default.
-          !track.default && button('payload-video-streaming:delete', () => run(() => api.deleteAudioTrack(id, track.id))),
-        ]
+  const done = () => {
+    setForm(EMPTY)
+    setRenaming(null)
+  }
+
+  const row = (track: AudioTrack) => (
+    <li className="pvs-list__item" data-track={track.label} key={track.id}>
+      <span style={{ minWidth: 0 }}>
+        {track.label} {track.language && <code>{track.language}</code>}
+      </span>
+      <span className="pvs-actions">
+        <StatusPill status={track.status === 'processing' ? 'queued' : track.status}>{stateText(t, track.status)}</StatusPill>
+        {track.default && <StatusPill tone="success">{t('payload-video-streaming:audioDefault')}</StatusPill>}
+      </span>
+      <span className="pvs-actions pvs-actions--end">
+        {caps.rename &&
+          button('payload-video-streaming:audioRename', () => {
+            setRenaming(track.id)
+            setForm({ ...EMPTY, label: track.label })
+          })}
+        {caps.setDefault &&
+          !track.default &&
+          track.status === 'ready' &&
+          button('payload-video-streaming:audioMakeDefault', () => run(() => api.updateAudioTrack(id, track.id, { default: true })))}
+        {/* A default track can't be deleted until another one becomes the default. */}
+        {!track.default && button('payload-video-streaming:delete', () => run(() => api.deleteAudioTrack(id, track.id)))}
+      </span>
+    </li>
+  )
 
   return (
     <section className="pvs-section" data-testid="video-audio-tracks">
@@ -77,31 +95,25 @@ export const AudioTracksPanel: React.FC<{
         <span className="pvs-muted">{t(tracks ? 'payload-video-streaming:audioEmpty' : 'payload-video-streaming:loading')}</span>
       ) : (
         <ul className="pvs-list">
-          {tracks.map((track) => (
-            <li className="pvs-list__item" data-track={track.label} key={track.id}>
-              {renaming?.id === track.id ? (
-                <input aria-label={t('payload-video-streaming:audioLabel')} className="pvs-input" onChange={(e) => setRenaming({ ...renaming, label: e.target.value })} value={renaming.label} />
-              ) : (
-                <span style={{ minWidth: 0 }}>
-                  {track.label} {track.language && <code>{track.language}</code>}
-                </span>
-              )}
-              <span className="pvs-actions">
-                <StatusPill status={track.status === 'processing' ? 'queued' : track.status}>{stateText(t, track.status)}</StatusPill>
-                {track.default && <StatusPill tone="success">{t('payload-video-streaming:audioDefault')}</StatusPill>}
-              </span>
-              <span className="pvs-actions pvs-actions--end">{rowActions(track)}</span>
-            </li>
-          ))}
+          {tracks.map(row)}
         </ul>
       )}
       {tracks?.some((track) => track.default) && <span className="pvs-muted">{t('payload-video-streaming:audioDefaultNote', { provider: providerLabel })}</span>}
       <div className="pvs-actions">
         {input('label', t('payload-video-streaming:audioLabel'))}
-        {input('language', t('payload-video-streaming:audioLanguage'), { width: '9rem' })}
-        {input('url', t('payload-video-streaming:audioUrl'), { flex: '1 1 16rem' })}
-        {button('payload-video-streaming:audioAdd', () => add(async () => ({ url: form.url })), !canAdd || !/^https?:\/\/\S+$/.test(form.url), 'video-audio-add')}
-        {sourceCollection && button('payload-video-streaming:audioUpload', () => fileRef.current?.click(), !canAdd, 'video-audio-upload')}
+        {renaming ? (
+          <>
+            {button('payload-video-streaming:audioSave', () => run(() => api.updateAudioTrack(id, renaming, { label }), done), busy || !label)}
+            {button('payload-video-streaming:cancel', done, false)}
+          </>
+        ) : (
+          <>
+            {input('language', t('payload-video-streaming:audioLanguage'), { width: '9rem' })}
+            {input('url', t('payload-video-streaming:audioUrl'), { flex: '1 1 16rem' })}
+            {button('payload-video-streaming:audioAdd', () => add(async () => ({ url: form.url })), !canAdd || !/^https?:\/\/\S+$/.test(form.url), 'video-audio-add')}
+            {sourceCollection && button('payload-video-streaming:audioUpload', () => fileRef.current?.click(), !canAdd, 'video-audio-upload')}
+          </>
+        )}
       </div>
       {sourceCollection && (
         <input

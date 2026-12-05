@@ -168,25 +168,13 @@ export type VideoPluginOptions = {
     /** Create uploads / imports. Default: collection `create` access (or `update` when replacing). */
     upload?: VideoAccess
   }
-  /**
-   * Extra audio tracks (dubs, other languages, audio descriptions) for providers that support them:
-   * an "Audio tracks" panel and `/:id/audio-tracks` endpoints. On by default; `false` turns them off.
-   * The provider downloads each track from a URL, so the file never passes through Payload.
-   */
+  /** Extra audio tracks (dubs, other languages): a panel and `/:id/audio-tracks` endpoints. On by default; `false` turns them off. */
   audioTracks?:
     | false
     | {
-        /**
-         * An upload collection (e.g. `media`) editors can upload audio files to from the panel, or pick
-         * by id through the API. The provider downloads the file from its URL, so the provider must be
-         * able to fetch it: make the files publicly readable, use a storage adapter with public URLs,
-         * or return a signed URL from `sourceUrl`. Without it, editors paste a public URL.
-         */
+        /** An upload collection (e.g. `media`) for audio files. The provider downloads them from their URL, so it must reach them. */
         sourceCollection?: string
-        /**
-         * The URL the provider downloads a `sourceCollection` file from. Default: the file's `url`,
-         * made absolute with `serverURL`. Return a short-lived signed URL for private storage.
-         */
+        /** The URL the provider downloads a `sourceCollection` file from, e.g. a signed URL. Default: the file's absolute `url`. */
         sourceUrl?: (args: { doc: Record<string, unknown>; req: PayloadRequest }) => Promise<string | undefined> | string | undefined
       }
   /** Collection customisation. */

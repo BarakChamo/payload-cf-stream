@@ -3,10 +3,10 @@
 import { useConfig } from '@payloadcms/ui'
 import { useMemo } from 'react'
 
-import { createPluginApi } from './api.js'
+import { createPluginApi, type PluginApi } from './api.js'
 
 /** Resolves the REST API base from the Payload client config (works on v3 and v4). */
-export const usePluginApi = (collectionSlug: string) => {
+export const usePluginApi = (collectionSlug: string): { adminRoute: string; api: PluginApi } => {
   const { config } = useConfig()
   const serverURL = (config as { serverURL?: string }).serverURL ?? ''
   const apiRoute = config.routes?.api ?? '/api'

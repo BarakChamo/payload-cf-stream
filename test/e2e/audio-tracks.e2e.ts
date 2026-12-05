@@ -78,10 +78,13 @@ test.describe('Audio tracks panel', () => {
     await expect(row('Français')).toContainText(/ready/i, { timeout: 30_000 })
 
     // Rename.
+    // Rename: the name field takes the track's name, and Save replaces the add buttons.
     await row('Français').getByRole('button', { name: 'Rename' }).click()
-    await row('Français').getByRole('textbox').fill('Français (FR)')
-    await row('Français').getByRole('button', { name: 'Save' }).click()
+    await expect(panel.getByTestId('video-audio-label')).toHaveValue('Français')
+    await panel.getByTestId('video-audio-label').fill('Français (FR)')
+    await panel.getByRole('button', { name: 'Save' }).click()
     await expect(row('Français (FR)')).toBeVisible()
+    await expect(panel.getByTestId('video-audio-add')).toBeVisible()
 
     if (setsDefault) {
       await row('Español').getByRole('button', { name: 'Make default' }).click()

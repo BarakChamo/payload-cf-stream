@@ -163,10 +163,7 @@ export const resolveOptions = (
     }
   }
 
-  const audioOptions = options.audioTracks === false ? undefined : options.audioTracks
-  if (audioOptions !== undefined && (typeof audioOptions !== 'object' || audioOptions === null)) {
-    fail('`audioTracks` must be `false` or an object')
-  }
+  const audioOptions = options.audioTracks || undefined
   const sourceCollection = audioOptions?.sourceCollection
   if (sourceCollection !== undefined && (typeof sourceCollection !== 'string' || !/^[a-z0-9-_]+$/i.test(sourceCollection))) {
     fail('`audioTracks.sourceCollection` must be the slug of an upload collection, e.g. `media`')

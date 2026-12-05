@@ -216,7 +216,6 @@ describe('audio track options', () => {
   })
 
   it('rejects bad values', () => {
-    expect(() => resolveOptions({ ...base, audioTracks: true as never })).toThrow(/`audioTracks` must be `false` or an object/)
     expect(() => resolveOptions({ ...base, audioTracks: { sourceCollection: 'bad slug!' } })).toThrow(/sourceCollection/)
     expect(() => resolveOptions({ ...base, audioTracks: { sourceUrl: 'https://x' as never } })).toThrow(/sourceUrl/)
   })
