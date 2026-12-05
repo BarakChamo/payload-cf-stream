@@ -18,7 +18,13 @@ import type {
 	FakeBunnyStreamOptions,
 	FakeVideo,
 } from './bunny/types.js'
-import { errorMessage, normalizePublicUrl, trimTrailingSlashes } from './shared/http.js'
+import {
+	dispatchRoutes,
+	errorMessage,
+	normalizePublicUrl,
+	trimTrailingSlashes,
+} from './shared/http.js'
+import { FakeVideoStore } from './shared/videoStore.js'
 import type { FakeAssetInput, FakeProviderServer, FakeRequestLog } from './types.js'
 
 export { FAKE_BUNNY_WATCH_SECONDS } from './bunny/statistics.js'
@@ -38,19 +44,7 @@ const ROUTES: readonly BunnyHandler[] = [
 ]
 
 const route = async (state: BunnyState, req: IncomingMessage, res: ServerResponse) => {
-	const url = new URL(req.url ?? '/', state.baseUrl)
-	const method = (req.method ?? 'GET').toUpperCase()
-	state.requests.push({ method, path: `${url.pathname}${url.search}` })
-	if (method === 'OPTIONS') {
-		res.writeHead(204, { ...CORS, 'tus-resumable': '1.0.0' })
-		res.end()
-		return
-	}
-	for (const handler of ROUTES) {
-		if (await handler({ method, req, res, state, url })) {
-			return
-		}
-	}
+	await dispatchRoutes(ROUTES, CORS, state, req, res)
 }
 
 /**
@@ -64,16 +58,20 @@ const route = async (state: BunnyState, req: IncomingMessage, res: ServerRespons
  * videoPlugin({ providers: [bunnyStream(fake.providerOptions)] })
  * ```
  */
-export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOptions> {
+export class FakeBunnyStream
+	extends FakeVideoStore
+	implements FakeProviderServer<FakeBunnyProviderOptions>
+{
 	public readonly provider = 'bunny'
 	public readonly library: FakeBunnyLibrary
 	public readonly requests: FakeRequestLog[]
 	public readonly videos: Map<string, FakeVideo>
 	/** @description Webhooks the fake sent (for assertions). */
 	public readonly sentWebhooks: BunnyWebhookPayload[]
-	private readonly state: BunnyState
+	protected readonly state: BunnyState
 
 	public constructor(options: FakeBunnyStreamOptions = {}) {
+		super()
 		this.state = new BunnyState({
 			apiKey: options.apiKey ?? 'fake-bunny-api-key',
 			autoProcess: options.autoProcess ?? true,
@@ -230,27 +228,6 @@ export class FakeBunnyStream implements FakeProviderServer<FakeBunnyProviderOpti
 		})
 		// `signedPlayback` is a library setting on Bunny: see `library.tokenAuth`.
 		this.state.setStatus(video.guid, input.status ?? 'ready')
-		return { assetId: video.guid }
-	}
-
-	public assetIds(): string[] {
-		return [...this.state.videos.keys()]
-	}
-
-	public hasAsset(assetId: string): boolean {
-		return this.state.videos.has(assetId)
-	}
-
-	public removeAsset(assetId: string): void {
-		this.state.videos.delete(assetId)
-	}
-
-	public simulateUpload(ref: { assetId?: null | string }): { assetId: string } {
-		const video = this.state.mustGet(ref.assetId ?? '')
-		if (video.status === BUNNY_VIDEO_STATUS.Created) {
-			video.storageSize = video.upload?.length ?? 1
-			this.state.onUploaded(video)
-		}
 		return { assetId: video.guid }
 	}
 

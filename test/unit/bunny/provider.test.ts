@@ -4,28 +4,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { DirectUpload } from '../../../src/core/provider.js'
 import { bunnyStream } from '../../../src/providers/bunny/provider.js'
 import type { BunnyStreamProvider } from '../../../src/providers/bunny/provider.js'
-import { FakeBunnyStream } from '../../../src/testing/bunny.js'
+import type { FakeBunnyStream } from '../../../src/testing/bunny.js'
 /**
  * @description The provider against the in-process fake, without Payload: tus signing and captions.
  * Playback signing is in provider-playback.test.ts.
  */
 import { defined } from '../../helpers/defined.js'
-
-let fake: FakeBunnyStream
-let provider: BunnyStreamProvider
-
-beforeAll(async () => {
-	fake = await new FakeBunnyStream({ processingDelayMs: 20 }).start()
-})
-
-beforeEach(() => {
-	fake.reset()
-	provider = bunnyStream(fake.providerOptions)
-})
-
-afterAll(async () => {
-	await fake.stop()
-})
+import { resetFakeBunny, startFakeBunny } from './_helpers.js'
 
 const upload = async (
 	endpoint: string,
@@ -45,6 +30,21 @@ const upload = async (
 			retryDelays: [],
 		}).start()
 	})
+
+let fake: FakeBunnyStream
+let provider: BunnyStreamProvider
+
+beforeAll(async () => {
+	fake = await startFakeBunny()
+})
+
+beforeEach(() => {
+	provider = resetFakeBunny(fake)
+})
+
+afterAll(async () => {
+	await fake.stop()
+})
 
 /** @description The parts of a tus direct upload a client needs; fails the test if any is missing. */
 const tusTarget = (direct: DirectUpload) => {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Development
+
+- [jscpd](https://github.com/kucherenko/jscpd) checks for duplicated code (part of `npm run check`), and `npm run check:dependencies` audits production dependencies with `bun audit`; the CI `quality` job runs both. `devEngines` asks for Node 24.22.3 or later for development.
+
 ## 0.6.1 (2026-12-05)
 
 New development tooling and a codebase that passes it. The public API is unchanged, and the package is smaller (1.05 MB unpacked, from 1.18 MB).

@@ -7,6 +7,8 @@ import type { KeyPairKeyObjectResult } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 
+import type { FakeRequestLog } from '../types.js'
+
 /** @description A plain JSON object (not an array or `null`). */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -171,5 +173,40 @@ export class FakeServerHost {
 			fn()
 		}, delay)
 		this.timers.add(timer)
+	}
+}
+
+/** @description The context a fake's route handlers receive. */
+export interface RouteContext<State> {
+	method: string
+	req: IncomingMessage
+	res: ServerResponse
+	state: State
+	url: URL
+}
+
+/**
+ * @description Dispatches a request of a fake: logs it, answers CORS preflights, then tries each
+ * route in order until one answers.
+ */
+export const dispatchRoutes = async <State extends { baseUrl: string; requests: FakeRequestLog[] }>(
+	routes: readonly ((route: RouteContext<State>) => Promise<boolean>)[],
+	cors: Record<string, string>,
+	state: State,
+	req: IncomingMessage,
+	res: ServerResponse,
+): Promise<void> => {
+	const url = new URL(req.url ?? '/', state.baseUrl)
+	const method = (req.method ?? 'GET').toUpperCase()
+	state.requests.push({ method, path: `${url.pathname}${url.search}` })
+	if (method === 'OPTIONS') {
+		res.writeHead(204, { ...cors, 'tus-resumable': '1.0.0' })
+		res.end()
+		return
+	}
+	for (const handler of routes) {
+		if (await handler({ method, req, res, state, url })) {
+			return
+		}
 	}
 }

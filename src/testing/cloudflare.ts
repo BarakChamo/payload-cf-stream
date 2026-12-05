@@ -29,6 +29,7 @@ import {
 	sendJson,
 	trimTrailingSlashes,
 } from './shared/http.js'
+import { FakeVideoStore } from './shared/videoStore.js'
 import type { FakeAssetInput, FakeProviderServer, FakeRequestLog } from './types.js'
 
 export type {
@@ -56,7 +57,10 @@ const webhookOptions = (secret: string): Partial<FakeCloudflareProviderOptions> 
  * videoPlugin({ providers: [cloudflareStream(fake.providerOptions)] })
  * ```
  */
-export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflareProviderOptions> {
+export class FakeCloudflareStream
+	extends FakeVideoStore
+	implements FakeProviderServer<FakeCloudflareProviderOptions>
+{
 	public readonly provider = 'cloudflare'
 	/**
 	 * @description Where each audio track's file came from (`POST …/audio/copy` `url`), for assertions. The fake
@@ -72,9 +76,10 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 	public readonly minutesViewed: FakeMinutesViewed[]
 	/** @description Provider options that enable webhooks with `secret`. */
 	public readonly webhookOptions = webhookOptions
-	private readonly state: CloudflareState
+	protected readonly state: CloudflareState
 
 	public constructor(options: FakeCloudflareStreamOptions = {}) {
+		super()
 		this.state = new CloudflareState(
 			options.accountId ?? 'fake-account',
 			options.apiToken ?? 'fake-token',
@@ -241,28 +246,6 @@ export class FakeCloudflareStream implements FakeProviderServer<FakeCloudflarePr
 			requireSignedURLs: input.signedPlayback === true,
 			status: { state: NEUTRAL_TO_STATE[input.status ?? 'ready'] },
 		})
-		return { assetId: video.uid }
-	}
-
-	public assetIds(): string[] {
-		return [...this.state.videos.keys()]
-	}
-
-	public hasAsset(assetId: string): boolean {
-		return this.state.videos.has(assetId)
-	}
-
-	public removeAsset(assetId: string): void {
-		this.state.videos.delete(assetId)
-	}
-
-	public simulateUpload(ref: { assetId?: null | string }): { assetId: string } {
-		const video = this.state.mustGet(ref.assetId ?? '')
-		if (video.status?.state === 'pendingupload') {
-			video.size = video.uploadLength ?? 1
-			video.uploadOffset = video.size
-			this.state.onUploaded(video)
-		}
 		return { assetId: video.uid }
 	}
 

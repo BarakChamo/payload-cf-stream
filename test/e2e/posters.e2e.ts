@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { defined } from '../helpers/defined.js'
 import { login } from './auth.js'
 import { fetchJson, readJson, statusOf } from './http.js'
+import { importReadyVideo } from './importVideo.js'
 import { E2E_PROVIDER } from './providers.js'
 
 /**
@@ -25,28 +26,8 @@ interface Doc {
 	thumbnailTime?: number
 }
 
-const createReadyVideo = async (page: Page, title: string): Promise<Doc> => {
-	const res = await page.request.post('/api/videos/import', {
-		data: { title, url: 'https://example.com/clips/poster.mp4' },
-	})
-	expect(res.status()).toBe(201)
-	const { doc } = await readJson<{ doc: Doc }>(res)
-	await expect
-		.poll(
-			async () => {
-				const synced = await fetchJson<{ doc?: { status?: string } }>(
-					page.request.post(`/api/videos/${doc.id}/sync`),
-				)
-				return synced.doc?.status
-			},
-			{
-				intervals: [500],
-				timeout: 30_000,
-			},
-		)
-		.toBe('ready')
-	return doc
-}
+const createReadyVideo = async (page: Page, title: string): Promise<Doc> =>
+	importReadyVideo<Doc>(page, { title, url: 'https://example.com/clips/poster.mp4' })
 
 const getDoc = async (page: Page, id: number | string) =>
 	fetchJson<Doc>(page.request.get(`/api/videos/${id}`))

@@ -57,6 +57,30 @@ export const readDoc = async (ctx: { payload: Payload }, id: number | string): P
 /** @description Types a document returned by the Local API for the plugin's collection. */
 export const asDoc = (value: unknown): Doc => typed<Doc>(value)
 
+/**
+ * @description Deletes every video document (bypassing access control), with `context` on each
+ * delete (e.g. `SKIP_SYNC`).
+ */
+export const deleteAllDocs = async (
+	ctx: { payload: Payload },
+	context?: Record<string, unknown>,
+): Promise<void> => {
+	const { docs } = await ctx.payload.find({
+		collection: SLUG,
+		limit: 0,
+		overrideAccess: true,
+		pagination: false,
+	})
+	for (const doc of docs.map((d) => asDoc(d))) {
+		await ctx.payload.delete({
+			id: doc.id,
+			collection: SLUG,
+			overrideAccess: true,
+			...(context === undefined ? {} : { context }),
+		})
+	}
+}
+
 /** @description Cleans up a test context in `afterAll`, if `beforeAll` got as far as creating it. */
 export const cleanup = async (ctx: undefined | { cleanup: () => Promise<void> }): Promise<void> => {
 	await ctx?.cleanup()

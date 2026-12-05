@@ -1,12 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { login } from './auth.js'
-import {
-	bunny,
-	createFrontendPage,
-	createReadyVideo,
-	removeFrontendPage,
-} from './frontend.shared.js'
+import { bunny, createReadyVideo, registerFrontendPage } from './frontend.shared.js'
 import type { Doc } from './frontend.shared.js'
 import { readJson, statusOf } from './http.js'
 import { E2E_PROVIDER, expected } from './providers.js'
@@ -22,12 +17,8 @@ test.describe('Video blocks and players on the frontend: example pages', () => {
 	let video: Doc
 	let pageId: number | string
 
-	test.beforeAll(async ({ browser }) => {
-		;({ pageId, video } = await createFrontendPage(browser))
-	})
-
-	test.afterAll(async ({ browser }) => {
-		await removeFrontendPage(browser, { pageId, video })
+	registerFrontendPage((frontend) => {
+		;({ pageId, video } = frontend)
 	})
 
 	test('your own block with a video renders its own player (custom-block example)', async ({

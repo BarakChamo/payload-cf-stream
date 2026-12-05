@@ -10,31 +10,7 @@ import { setupCloudflarePayload, Users } from '../../helpers/payload.js'
  */
 import { untyped } from '../../helpers/typed.js'
 import { asDoc, cleanup } from '../_helpers.js'
-
-const LEGACY = 'cf-stream-videos'
-
-const legacyDoc = (n: number, extra: Record<string, unknown> = {}) => ({
-	allowedOrigins: ['example.com'],
-	captions: [{ generated: true, label: 'English', language: 'en', status: 'inprogress' }],
-	cloudflare: { status: { state: 'ready' }, uid: `uid${n}` },
-	creator: 'user-1',
-	downloads: { audio: null, mp4: 'ready', mp4Percent: 100 },
-	duration: 10,
-	encodingProgress: 100,
-	error: { code: null, message: null },
-	height: 720,
-	meta: { campaign: 'launch' },
-	readyToStream: true,
-	replacedStreamUID: null,
-	requireSignedURLs: n % 2 === 0,
-	size: 1234,
-	status: 'ready',
-	streamUID: `uid${n}`,
-	thumbnailTimestampPct: 0.25,
-	title: `Legacy ${n}`,
-	width: 1280,
-	...extra,
-})
+import { LEGACY, legacyDoc } from './_legacy.js'
 
 const withoutField = (fields: Field[], name: string): Field[] =>
 	fields.filter((f) => !('name' in f) || f.name !== name)

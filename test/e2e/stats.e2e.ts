@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
 import { login } from './auth.js'
-import { fetchJson, readJson } from './http.js'
+import { importReadyVideo } from './importVideo.js'
 import { E2E_PROVIDER } from './providers.js'
 
 const LIST = '/admin/collections/videos'
@@ -14,28 +14,8 @@ interface Doc {
 	id: number | string
 }
 
-const readyVideo = async (page: Page, title: string): Promise<Doc> => {
-	const res = await page.request.post('/api/videos/import', {
-		data: { title, url: 'https://example.com/clips/stats.mp4' },
-	})
-	expect(res.status()).toBe(201)
-	const { doc } = await readJson<{ doc: Doc }>(res)
-	await expect
-		.poll(
-			async () => {
-				const synced = await fetchJson<{ doc?: { status?: string } }>(
-					page.request.post(`/api/videos/${doc.id}/sync`),
-				)
-				return synced.doc?.status
-			},
-			{
-				intervals: [500],
-				timeout: 30_000,
-			},
-		)
-		.toBe('ready')
-	return doc
-}
+const readyVideo = async (page: Page, title: string): Promise<Doc> =>
+	importReadyVideo<Doc>(page, { title, url: 'https://example.com/clips/stats.mp4' })
 
 /**
  * @description Scrolls down to the panel: Payload renders fields once they come into view, and it

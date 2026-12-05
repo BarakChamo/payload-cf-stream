@@ -31,6 +31,10 @@ jobs:
         run: npm run lint:md
       - name: Unused files, exports and dependencies
         run: npm run knip
+      - name: Duplicated code
+        run: npm run lint:dup
+      - name: Audit production dependencies
+        run: npm run check:dependencies
       - name: Typecheck
         run: npm run typecheck
       - name: Unit tests

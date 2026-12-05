@@ -166,6 +166,16 @@ export class BunnyState {
 		video.encodeProgress = next.encodeProgress
 	}
 
+	/** @description Finishes the upload of a video still waiting for its bytes; returns its id. */
+	public simulateUpload(guid: string): string {
+		const video = this.mustGet(guid)
+		if (video.status === BUNNY_VIDEO_STATUS.Created) {
+			video.storageSize = video.upload?.length ?? 1
+			this.onUploaded(video)
+		}
+		return video.guid
+	}
+
 	public onUploaded(video: FakeVideo): void {
 		video.status = BUNNY_VIDEO_STATUS.Uploaded
 		video.encodeProgress = 0
