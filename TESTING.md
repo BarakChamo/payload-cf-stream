@@ -38,25 +38,25 @@ No database runs in a container: SQLite uses a temp file, MongoDB `mongodb-memor
 
 ## Latest verification run
 
-Run locally on 2026-12-04 after 0.4.0. Every provider-neutral integration and E2E suite ran against each provider's fake, on SQLite. CI runs the integration suites on SQLite, MongoDB and Postgres for every provider and both Payload versions, and they passed for the same code. Live rows give their own dates. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1. Every step passed (exit 0).
+Run locally on 2026-12-05 for 0.6.1 (the tooling change: oxfmt, oxlint with the full preset, knip, rumdl). Every provider-neutral integration and E2E suite ran against each provider's fake, on SQLite. CI runs the integration suites on SQLite, MongoDB and Postgres for every provider and both Payload versions, and they passed for the same code. Live rows give their own dates. Setup: macOS, Node 26.13.1, Bun 1.4.5 (installs only), Next 16.4.6 and React 19.3.1. Every step passed (exit 0).
 
 | Suite | Payload 4.0.0-beta.12 | Payload 3.94.2 |
 | --- | --- | --- |
-| Typecheck (`tsc --noEmit`, strict, includes `examples/`) | ✅ | ✅ |
-| Lint (typescript-eslint; oxlint since the tooling change) | ✅ | n/a |
-| Unit (Vitest) | ✅ 387/387 | ✅ 387/387 |
-| Integration, `TEST_PROVIDER=cloudflare` | ✅ 219 passed, 2 skipped | ✅ 219 passed, 2 skipped |
-| Integration, `TEST_PROVIDER=mux` | ✅ 219 passed, 2 skipped | CI ✅ |
-| Integration, `TEST_PROVIDER=bunny` | ✅ 216 passed, 5 skipped (provider-specific tests of the other providers) | CI ✅ |
-| E2E admin UI, upload flows and frontend pages, `VIDEO_PROVIDER=cloudflare` (logged-out visitors: no autoLogin) | ✅ 29 passed, 5 skipped (other providers' tests and the real-account playback tests) | ✅ 29 passed, 5 skipped |
-| E2E, `VIDEO_PROVIDER=mux` | ✅ 29 passed, 5 skipped | CI ✅ |
-| E2E, `VIDEO_PROVIDER=bunny` | ✅ 27 passed, 7 skipped | CI ✅ |
+| Typecheck (`tsc --noEmit`, strict, includes `examples/`; `src/` again with the build config) | ✅ | ✅ |
+| Format, lint, Markdown, unused code (`oxfmt --check`, `oxlint` type-aware, `rumdl`, `knip`) | ✅ | n/a |
+| Unit (Vitest) | ✅ 478 passed, 1 skipped | ✅ |
+| Integration, `TEST_PROVIDER=cloudflare` | ✅ 268 passed, 8 skipped | ✅ 268 passed, 8 skipped |
+| Integration, `TEST_PROVIDER=mux` | ✅ 265 passed, 11 skipped | CI ✅ |
+| Integration, `TEST_PROVIDER=bunny` | ✅ 255 passed, 21 skipped (provider-specific tests of the other providers) | CI ✅ |
+| E2E admin UI, upload flows and frontend pages, `VIDEO_PROVIDER=cloudflare` (logged-out visitors: no autoLogin) | ✅ 35 passed (other providers' tests and the real-account playback tests skipped) | ✅ 35 passed |
+| E2E, `VIDEO_PROVIDER=mux` | ✅ 35 passed | CI ✅ |
+| E2E, `VIDEO_PROVIDER=bunny` | ✅ 32 passed | CI ✅ |
 | E2E admin UI and real playback against **real Bunny Stream** (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=bunny`) | ✅ 11 passed, 10 skipped (fake-only controls) on 2026-12-04 | n/a |
 | E2E against **real Mux** (`E2E_REAL_PROVIDER=1 VIDEO_PROVIDER=mux`, test assets) | ✅ 10 passed, 11 skipped (fake-only controls, Bunny-only player) on 2026-12-04 | n/a |
 | E2E admin UI against **real Cloudflare** (`E2E_REAL_PROVIDER=1`) | not re-run since the rename (last: ✅ 8/8 as `payload-cf-stream`) | not re-run |
 | Live Cloudflare API (`test/live/live.test.ts`) | ✅ 14/14 on 2026-12-04 across two runs (the server-upload and tus `meta` tests, then the plugin end-to-end test after signing became a provider setting); cleanup left 0 videos | n/a |
 | Live Mux API (`test/live/mux.test.ts`, with `VIDEO_LIVE_VTT_URL` set) | ✅ 6/6 on 2026-12-03 (test assets; cleanup left 0 assets) | n/a |
-| Live Bunny API (`test/live/bunny.test.ts`, with `VIDEO_LIVE_DNS_OVER_HTTPS=true` on the test machine's network) | ✅ 7/7 on 2026-12-04 (Premium encoding on; cleanup left 0 videos) | n/a |
+| Live Bunny API (`test/live/bunny.test.ts`, with `VIDEO_LIVE_DNS_OVER_HTTPS=true` on the test machine's network) | ✅ 7/7 on 2026-12-04 (Premium encoding on; cleanup left 0 videos); ✅ 9/9 on 2026-12-05 with embed view and CDN token authentication on (signed player, playlist, segments and thumbnail; unsigned and expired URLs refused; `token_ignore_params`) | n/a |
 | Bulk upload from the videos list against **real** Cloudflare, Mux and Bunny (`E2E_REAL_PROVIDER=1 … -g "several files"`) | ✅ 1/1 each on 2026-12-04; all three accounts back to 0 videos afterwards | n/a |
 | Posters and storyboards against **real** Cloudflare, Mux and Bunny (`test/live/posters.test.ts`) | ✅ 3/3 on 2026-12-04 (GIF/WebP clips, frame URLs, poster parameters, Cloudflare's generated and Mux's own storyboards, Bunny thumbnail choice and image thumbnails); accounts back to 0 videos | n/a |
 | Real webhook delivery, **Cloudflare** (`test/live/webhook-delivery.test.ts`) | ✅ 1/1 on 2026-12-04 (account webhook restored to none afterwards) | n/a |
@@ -65,7 +65,7 @@ Run locally on 2026-12-04 after 0.4.0. Every provider-neutral integration and E2
 | Watermarks against **real** Cloudflare and Mux (`npm run test:live -- -t watermark`) | ✅ 2/2 on 2026-12-05: a Cloudflare profile created from an image URL and reported on the encoded video, a Mux overlay input kept on the upload and the asset ready; profiles and videos deleted afterwards. Bunny not run: its watermark is a library-wide setting the suite doesn't change | n/a |
 | Orphan cleanup against **real** Cloudflare, Mux and Bunny (`test/live/orphans-<provider>.test.ts`, filtered by a creator unique to the run) | ✅ 3/3 each on 2026-12-05 (dry run first found nothing; then the unreferenced video was listed, deleted, and a recorded failed delete retried); accounts left with 0 test videos | n/a |
 | Viewing stats end to end against **real** Cloudflare, Mux and Bunny (`npm run live:stats`: import, three WebKit playback sessions each, poll `stats()`) | ✅ on 2026-12-04: Cloudflare 60 s delivered; Bunny 3 views, 28 s; Mux 2 views, 2 unique viewers, 66 s, with retention; all within six minutes; test videos deleted | n/a |
-| Build (`tsc` declarations + SWC) and `npm run check:dist` | ✅ 942.5 kB unpacked without source maps (budget 1.1 MB); no `cloudflare` or `@mux/ts` reference in `dist/` | n/a |
+| Build (`tsc` declarations + SWC) and `npm run check:dist` | ✅ 1052.3 kB unpacked (budget 1.3 MB; JavaScript without comments or whitespace, names kept); no `cloudflare` or `@mux/ts` reference in `dist/` | n/a |
 
 No database ran in a container. Coverage was last measured before the multi-provider work (91% of statements, 85% of branches of the server code); the admin React components are covered by the E2E suite instead.
 
