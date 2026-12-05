@@ -1,3 +1,4 @@
+<!-- rumdl-disable-file MD041 -->
 ## What this changes
 
 <!-- What and why. Link the issue it fixes, e.g. "Fixes #12". -->

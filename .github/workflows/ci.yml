@@ -7,6 +7,35 @@ on:
   workflow_dispatch: # started by prepare-release.yml on release branches
 
 jobs:
+  quality:
+    name: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      # The dev app's generated types (gitignored), as `npm run dev` writes them locally. The library
+      # itself never uses them: `tsconfig.build.json` type-checks src/ without them.
+      - name: Generate Payload types
+        run: npm run generate:types
+        env:
+          VIDEO_FAKE: '1'
+      - name: Format
+        run: npm run format:check
+      - name: Lint (oxlint, type-aware)
+        run: npm run lint
+      - name: Markdown
+        run: npm run lint:md
+      - name: Unused files, exports and dependencies
+        run: npm run knip
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm run test:unit
+
   test:
     name: Payload ${{ matrix.payload }} · ${{ matrix.provider }} · ${{ matrix.db }}
     runs-on: ubuntu-latest
@@ -29,11 +58,7 @@ jobs:
         env:
           TEST_DB: ${{ matrix.db }}
           TEST_PROVIDER: ${{ matrix.provider }}
-        run: |
-          npm run typecheck
-          npm run lint
-          npm run test:unit
-          npm run test:int
+        run: npm run test:int
       - name: Payload 3
         if: matrix.payload == '3'
         env:

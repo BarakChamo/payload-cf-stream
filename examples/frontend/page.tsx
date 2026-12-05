@@ -1,6 +1,7 @@
 /**
- * Next.js App Router page (React Server Component) that renders a page's hero video – a
- * `videoField({ name: 'heroVideo' })` relationship. Place it at e.g. `app/(frontend)/[id]/page.tsx`.
+ * @description Next.js App Router page (React Server Component) that renders a page's hero video –
+ * a `videoField({ name: 'heroVideo' })` relationship. Place it at e.g.
+ * `app/(frontend)/[id]/page.tsx`.
  *
  * - `depth: 1` populates the relationship, and the plugin adds playback URLs to the video.
  * - `user` + `overrideAccess: false` apply access control (and `access.playback`) to the visitor.
@@ -14,27 +15,27 @@ import { getPayload } from 'payload'
 import { Video } from 'payload-video-streaming/react'
 
 export default async function VideoPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: await headers() })
+	const { id } = await params
+	const payload = await getPayload({ config })
+	const { user } = await payload.auth({ headers: await headers() })
 
-  const page = (await payload
-    .findByID({ id, collection: 'pages' as never, depth: 1, overrideAccess: false, user })
-    .catch(() => null)) as null | { heroVideo?: unknown; title: string }
-  if (!page) {
-    return notFound()
-  }
+	const page = await payload
+		.findByID({ id, collection: 'pages', depth: 1, overrideAccess: false, user })
+		.catch(() => null)
+	if (!page) {
+		return notFound()
+	}
 
-  return (
-    <article>
-      <h1>{page.title}</h1>
-      <Video video={page.heroVideo} />
-    </article>
-  )
+	return (
+		<article>
+			<h1>{page.title}</h1>
+			<Video video={page.heroVideo} />
+		</article>
+	)
 }
 
 /**
- * Signed URLs expire. With a `signingKey`, the server signs each video for at least its duration
+ * @description Signed URLs expire. With a `signingKey`, the server signs each video for at least its duration
  * (`playback.coverDuration`), so don't cache this page longer than `playback.expiresIn`:
  */
 export const revalidate = 0

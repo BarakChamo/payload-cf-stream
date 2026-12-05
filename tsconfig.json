@@ -1,33 +1,33 @@
 {
-  "compilerOptions": {
-    "lib": ["DOM", "DOM.Iterable", "ES2023"],
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "nodenext",
-    "jsx": "react-jsx",
-    "strict": true,
-    "skipLibCheck": true,
-    "esModuleInterop": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noUncheckedIndexedAccess": true,
-    "noFallthroughCasesInSwitch": true,
-    "noImplicitOverride": true,
-    "allowJs": true,
-    "noEmit": true,
-    "types": ["node"],
-    "paths": {
-      "@payload-config": ["./dev/payload.config.ts"],
-      "payload-video-streaming": ["./src/index.ts"],
-      "payload-video-streaming/client": ["./src/exports/client.ts"],
-      "payload-video-streaming/rsc": ["./src/exports/rsc.ts"],
-      "payload-video-streaming/react": ["./src/exports/react.ts"],
-      "payload-video-streaming/cloudflare": ["./src/exports/cloudflare.ts"],
-      "payload-video-streaming/bunny": ["./src/exports/bunny.ts"],
-      "payload-video-streaming/mux": ["./src/exports/mux.ts"],
-      "payload-video-streaming/testing": ["./src/exports/testing.ts"]
-    }
-  },
-  "include": ["src", "test", "dev", "scripts", "examples", "*.config.ts"],
-  "exclude": ["node_modules", "dist", "dev/.next", "matrix"]
+	"compilerOptions": {
+		"lib": ["DOM", "DOM.Iterable", "ES2023"],
+		"target": "ES2022",
+		"module": "NodeNext",
+		"moduleResolution": "nodenext",
+		"jsx": "react-jsx",
+		"strict": true,
+		"skipLibCheck": true,
+		"esModuleInterop": true,
+		"resolveJsonModule": true,
+		"isolatedModules": true,
+		"noUncheckedIndexedAccess": true,
+		"noFallthroughCasesInSwitch": true,
+		"noImplicitOverride": true,
+		"allowJs": true,
+		"noEmit": true,
+		"types": ["node"],
+		"paths": {
+			"@payload-config": ["./dev/payload.config.ts"],
+			"payload-video-streaming": ["./src/index.ts"],
+			"payload-video-streaming/client": ["./src/exports/client.ts"],
+			"payload-video-streaming/rsc": ["./src/exports/rsc.ts"],
+			"payload-video-streaming/react": ["./src/exports/react.ts"],
+			"payload-video-streaming/cloudflare": ["./src/exports/cloudflare.ts"],
+			"payload-video-streaming/bunny": ["./src/exports/bunny.ts"],
+			"payload-video-streaming/mux": ["./src/exports/mux.ts"],
+			"payload-video-streaming/testing": ["./src/exports/testing.ts"]
+		}
+	},
+	"include": ["src", "test", "dev", "scripts", "examples", "*.config.ts"],
+	"exclude": ["node_modules", "dist", "dev/.next", "matrix"]
 }

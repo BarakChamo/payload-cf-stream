@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Development
+
+- Tooling from the shared boilerplate: [oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats the code (tabs, 100 columns, sorted imports), [oxlint](https://oxc.rs/docs/guide/usage/linter) replaces ESLint with every rule category as an error and type-aware rules, [knip](https://knip.dev) finds unused files, exports and dependencies, and [rumdl](https://github.com/rvben/rumdl) lints Markdown. `npm run check` runs them all with the typecheck and the unit and integration tests; CI runs them in a new `quality` job. The code was restructured to pass it (large modules split behind the same entry points); the public API is unchanged.
+
+### Changed
+
+- `VideoApiError` (from `createPluginApi`) has `name` `'VideoApiError'` instead of `'Error'`.
+- Errors that aren't `Error` instances are shown with their text in the admin and in API messages, instead of `undefined` or `[object Object]`.
+- The fake providers (`payload-video-streaming/testing`) are stricter with malformed requests: a JSON body that isn't an object is read as `{}`, fields of the wrong type are ignored, and status lookups no longer accept prototype keys such as `toString`. Requests from the plugin and the providers' documented shapes behave as before.
+
 ## 0.6.0 (2026-12-05)
 
 Extra audio tracks, watermark profiles, orphan cleanup, and Mux Data in your own player.
@@ -224,7 +234,6 @@ This release includes everything from the 0.2.0-beta.0 and 0.2.0-beta.1 prerelea
   - your own block with a background video and a custom player ([custom-block](./examples/frontend/custom-block/));
   - a page per video with Open Graph metadata ([video-page](./examples/frontend/video-page/page.tsx));
   - a client-only player ([client-side](./examples/frontend/client-side/ClientOnlyVideo.tsx)).
-
 - **Member uploads:** let your site's users upload their own videos. See [docs/member-uploads.md](./docs/member-uploads.md).
   - `ownership` records each video's uploader in an `owner` relationship.
   - `moderation` holds uploads for review.
@@ -280,7 +289,6 @@ This release includes everything from the 0.2.0-beta.0 and 0.2.0-beta.1 prerelea
 
 - **E2E runs without the dev app's autoLogin,** so frontend pages are tested as real logged-out visitors (autoLogin had signed every visitor in as the admin). The admin tests sign in through the login API.
 - `useUploadQueue` has unit tests: concurrency, order, pause, cancel, retry, failures and StrictMode.
-
 - **Webhooks verified against real accounts for all three providers:** each provider's signed webhook alone moved a real upload to `ready`. The Cloudflare delivery test can now reuse an existing public URL (`VIDEO_LIVE_WEBHOOK_PUBLIC_URL`).
 - **Real webhook delivery for Mux and Bunny:** `test/live/webhook-delivery-mux.test.ts` and `webhook-delivery-bunny.test.ts` serves Payload on a fixed port behind a public URL (e.g. a cloudflared tunnel). It then checks that the provider's signed webhooks alone move an upload to `ready`.
 - `VIDEO_LIVE_DNS_OVER_HTTPS=true` resolves provider hosts over DNS-over-HTTPS in live tests, cleanup scripts and real-provider E2E runs, for networks whose DNS returns fake answers (some VPNs and proxies).

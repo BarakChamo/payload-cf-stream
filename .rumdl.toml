@@ -1,0 +1,19 @@
+# Markdown lint policy, from the boilerplate's shared config (config/src/rumdl.toml).
+# payload-video-streaming: prose lines aren't wrapped (MD013 off), so editing a paragraph doesn't
+# re-wrap it and diffs stay small; every other rule applies.
+[global]
+disable = ["MD013"]
+cache-dir = "node_modules/.cache/rumdl"
+exclude = [
+	".agents",
+	".claude",
+	".openhands",
+	".trail",
+	"graft",
+	"node_modules",
+	"dist",
+	"test-results",
+	"playwright-report",
+	"dev/.next",
+	"skills-lock.json",
+]

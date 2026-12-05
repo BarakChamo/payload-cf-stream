@@ -92,6 +92,7 @@ await start(file, { title: 'My video' })
 [`examples/custom-upload/vanilla-upload.ts`](../examples/custom-upload/vanilla-upload.ts) handles the protocols by hand, without the package's client code. A webhook, the sync-pending job or `POST /:id/sync` then moves the document to `ready`.
 
 The admin components are exported from `payload-video-streaming/client`:
+
 - **Uploading:** `Uploader`, `BulkUploader`, `ListUploader` and `VideoRelationshipField` (the `videoField()` input).
 - **The video panel:** `VideoField`, `CaptionsManager`, `DownloadsPanel`, `PosterPicker`, and `AudioTracksField` (the "Audio tracks" field, wrapping `AudioTracksPanel`).
 - **List cells and labels:** `ThumbnailCell`, `DurationCell` and `VideoBlockLabel`.
@@ -105,6 +106,7 @@ Their text is translated with Payload's `useTranslation`, under the `payload-vid
 The admin components use Payload's own `Button`, `Pill`, `CopyToClipboard` and `ShimmerEffect`, so they look like the rest of the admin.
 
 Everything else is styled by one stylesheet, `styles.css`, which ships with the components:
+
 - **Class names:** all start with `pvs-`.
 - **Colors and radii:** they come from the admin's design tokens. Payload 4's `--color-*` and `--radius-*` come first, then Payload 3's `--theme-*` and `--style-radius-*`. So light, dark and high-contrast themes apply on both versions.
 - **Plugin variables:** the tokens are mapped to `--pvs-*` variables (`--pvs-text`, `--pvs-bg-2`, `--pvs-border`, `--pvs-radius`…). Override them in your admin CSS to restyle the plugin.
@@ -154,6 +156,7 @@ The Cloudflare provider has its own helpers: `videos.provider<CloudflareStreamPr
 ## Frontend exports
 
 `payload-video-streaming/react`:
+
 - **Components:** `Video`, `VideoBlock`, `ClientVideo`, `VideoIframe`, `VideoFrame`, `VideoPlaceholder`.
 - **Rich text:** `videoJSXConverters`.
 - **Sources:** `useVideoSource`, `getVideoSource`, `isVideoSourceExpired`.
@@ -167,6 +170,7 @@ Each provider's iframe takes player options in its own format. The mapping is a 
 ## Writing a provider
 
 Providers implement the `VideoProvider` interface exported from the package root. It covers:
+
 - uploads, asset reads and updates, and playback URLs;
 - optional captions, audio tracks (`capabilities.audioTracks` with `audioTracks.add/list/remove`, and `update` when tracks can be renamed or made the default), downloads and webhooks. `webhookSetup` explains webhook setup to the CLI, the admin and error messages.
 - posters and seek previews:

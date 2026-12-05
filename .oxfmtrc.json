@@ -1,0 +1,34 @@
+{
+	"printWidth": 100,
+	"semi": false,
+	"tabWidth": 2,
+	"useTabs": true,
+	"singleQuote": true,
+	"trailingComma": "all",
+	"jsdoc": {
+		"descriptionTag": true,
+		"bracketSpacing": true,
+		"descriptionWithDot": true,
+		"lineWrappingStyle": "balance"
+	},
+	"sortPackageJson": true,
+	"sortImports": true,
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"ignorePatterns": [
+		".agents/**",
+		".claude/**",
+		".openhands/**",
+		".trail/**",
+		"graft/**",
+		"dist/**",
+		".tmp/**",
+		"dev/.next*/**",
+		"test-results/**",
+		"playwright-report/**",
+		"dev/payload-types.ts",
+		"dev/app/(payload)/**",
+		"src/providers/bunny/openapi.ts",
+		"CHANGELOG.md",
+		"**/*.md"
+	]
+}

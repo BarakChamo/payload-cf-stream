@@ -2,33 +2,50 @@
 
 import React from 'react'
 
-import type { VideoPlayback } from '../types.js'
-
+import { isRecord, stringOrUndefined } from './guards.js'
 import { sizedThumbnail, StatusPill } from './ui.js'
 
-/** List-view cell: the video's still thumbnail (from the virtual `playback` field), or its status. */
-export const ThumbnailCell: React.FC<{ rowData?: Record<string, unknown> }> = ({ rowData }) => {
-  const playback = rowData?.playback as null | undefined | VideoPlayback
-  const status = rowData?.status as string | undefined
-  const thumb = playback?.readyToStream ? playback.urls?.thumbnail : undefined
-  if (thumb) {
-    return (
-      <span className="pvs" style={{ display: 'inline-block' }}>
-        <img
-          alt=""
-          className="pvs-thumb pvs-cell-thumb"
-          decoding="async"
-          height={45}
-          loading="lazy"
-          src={sizedThumbnail(thumb, playback?.provider, 90)}
-          width={80}
-        />
-      </span>
-    )
-  }
-  return (
-    <span className="pvs">
-      <StatusPill status={status} />
-    </span>
-  )
+/** @description The still thumbnail of a list row's virtual `playback` field, once it can stream. */
+const rowThumbnail = (
+	playback: unknown,
+): { provider: string | undefined; thumb: string } | undefined => {
+	if (!isRecord(playback) || playback.readyToStream !== true || !isRecord(playback.urls)) {
+		return undefined
+	}
+	const thumb = stringOrUndefined(playback.urls.thumbnail)
+	return thumb === undefined || thumb === ''
+		? undefined
+		: { provider: stringOrUndefined(playback.provider), thumb }
+}
+
+/**
+ * @description List-view cell: the video's still thumbnail (from the virtual `playback` field), or
+ * its status.
+ */
+export function ThumbnailCell({
+	rowData,
+}: {
+	rowData?: Record<string, unknown>
+}): React.JSX.Element {
+	const found = rowThumbnail(rowData?.playback)
+	if (found !== undefined) {
+		return (
+			<span className="pvs" style={{ display: 'inline-block' }}>
+				<img
+					alt=""
+					className="pvs-thumb pvs-cell-thumb"
+					decoding="async"
+					height={45}
+					loading="lazy"
+					src={sizedThumbnail(found.thumb, found.provider, 90)}
+					width={80}
+				/>
+			</span>
+		)
+	}
+	return (
+		<span className="pvs">
+			<StatusPill status={stringOrUndefined(rowData?.status)} />
+		</span>
+	)
 }

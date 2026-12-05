@@ -1,20 +1,27 @@
 {
-  "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "noEmit": true,
-    "plugins": [{ "name": "next" }],
-    "paths": {
-      "@payload-config": ["./payload.config.ts"],
-      "payload-video-streaming": ["../src/index.ts"],
-      "payload-video-streaming/client": ["../src/exports/client.ts"],
-      "payload-video-streaming/rsc": ["../src/exports/rsc.ts"],
-      "payload-video-streaming/react": ["../src/exports/react.ts"],
-      "payload-video-streaming/cloudflare": ["../src/exports/cloudflare.ts"],
-      "payload-video-streaming/bunny": ["../src/exports/bunny.ts"],
-      "payload-video-streaming/mux": ["../src/exports/mux.ts"],
-      "payload-video-streaming/testing": ["../src/exports/testing.ts"]
-    }
-  },
-  "include": ["**/*.ts", "**/*.tsx", "../src/**/*.ts", "../src/**/*.tsx", "next-env.d.ts", ".next/types/**/*.ts"],
-  "exclude": ["node_modules"]
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"plugins": [{ "name": "next" }],
+		"paths": {
+			"@payload-config": ["./payload.config.ts"],
+			"payload-video-streaming": ["../src/index.ts"],
+			"payload-video-streaming/client": ["../src/exports/client.ts"],
+			"payload-video-streaming/rsc": ["../src/exports/rsc.ts"],
+			"payload-video-streaming/react": ["../src/exports/react.ts"],
+			"payload-video-streaming/cloudflare": ["../src/exports/cloudflare.ts"],
+			"payload-video-streaming/bunny": ["../src/exports/bunny.ts"],
+			"payload-video-streaming/mux": ["../src/exports/mux.ts"],
+			"payload-video-streaming/testing": ["../src/exports/testing.ts"]
+		}
+	},
+	"include": [
+		"**/*.ts",
+		"**/*.tsx",
+		"../src/**/*.ts",
+		"../src/**/*.tsx",
+		"next-env.d.ts",
+		".next/types/**/*.ts"
+	],
+	"exclude": ["node_modules"]
 }

@@ -43,7 +43,7 @@ Run locally on 2026-12-04 after 0.4.0. Every provider-neutral integration and E2
 | Suite | Payload 4.0.0-beta.12 | Payload 3.94.2 |
 | --- | --- | --- |
 | Typecheck (`tsc --noEmit`, strict, includes `examples/`) | ✅ | ✅ |
-| Lint (typescript-eslint) | ✅ | n/a |
+| Lint (typescript-eslint; oxlint since the tooling change) | ✅ | n/a |
 | Unit (Vitest) | ✅ 387/387 | ✅ 387/387 |
 | Integration, `TEST_PROVIDER=cloudflare` | ✅ 219 passed, 2 skipped | ✅ 219 passed, 2 skipped |
 | Integration, `TEST_PROVIDER=mux` | ✅ 219 passed, 2 skipped | CI ✅ |
@@ -70,6 +70,7 @@ Run locally on 2026-12-04 after 0.4.0. Every provider-neutral integration and E2
 No database ran in a container. Coverage was last measured before the multi-provider work (91% of statements, 85% of branches of the server code); the admin React components are covered by the E2E suite instead.
 
 **Real accounts, 2026-12-03/04.** The Mux and Bunny live suites and E2E runs found and fixed:
+
 - The admin could show "This document has no video yet" after a fast replacement (Mux).
 - `HlsJsPlayer` skipped hls.js in Chrome, which now reports native HLS support.
 - The Bunny player.js example could miss the player's one-time `ready` message.
@@ -81,6 +82,7 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 ## What each suite covers
 
 **Unit** (`test/unit`):
+
 - API client: auth, error unwrapping (including `messages` details), 429/5xx retry with `retry-after`, every endpoint wrapper, and chunked tus uploads.
 - tus metadata encoding and chunk-size normalisation.
 - RS256 token signing, verified against generated key pairs: PEM and JWK in plain and base64 forms, access rules, the 24-hour TTL cap and input validation.
@@ -100,6 +102,7 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 - The video block config, `videoBlockReferences` on the installed Payload version, the `videoBlock` and `collection.access` options, and duration-based token lifetimes (including the 24-hour cap).
 
 **Integration** (`test/int`) boots a real Payload instance through `handleEndpoints`, so routing, auth and access control are all real. It uses the fake of the selected provider and covers:
+
 - Video blocks: registration in `config.blocks`, slug references in a blocks field and Lexical, an inline block, and stored defaults. Playback URLs are populated inside blocks and rich text at `depth: 1` (Local API and REST), and signed tokens outlast the video. Real query results are rendered with `VideoBlock` and Lexical's `RichText`.
 - Webhook-free status sync: `syncPending()` (settles processing videos, marks vanished ones `error`, skips ready ones, survives API failures, respects `limit`), `POST /sync-pending` access control, the jobs task queued manually, and the `syncPendingTask.cron` shorthand running on its own schedule via the injected `jobs.autoRun`.
 - `adoptExisting()`: paginated, idempotent, `creator` filter, never deletes provider assets.
@@ -124,6 +127,7 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 - Access control on every endpoint, with unreadable videos returning 404 rather than 403.
 
 **E2E** (`test/e2e`) uses the dev app in a real browser:
+
 - The frontend example pages (`examples/frontend`, served under `/examples/…`):
   - Layout blocks render the provider's player with the editor's settings and caption.
   - Rich text renders video blocks through `videoJSXConverters`.
@@ -143,6 +147,7 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 - Posts that reference a video: `playback` URLs at `depth=1`, and the reference shown in the admin.
 
 **Live** (`test/live`) runs against a real Cloudflare account:
+
 - Basic browser upload until the HLS manifest and thumbnail are served.
 - tus upload.
 - Copy from a public URL until ready.
@@ -170,7 +175,6 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 ## Not covered or known limitations
 
 - Port and build-directory collisions with other local dev servers caused intermittent E2E hangs while this was being built. The E2E suite now picks free ports and its own Next.js build directory, and `npm run dev` runs through portless.
-
 - Webhook delivery runs only when opted in (`VIDEO_LIVE_WEBHOOK_TUNNEL=true`), because an account has a single webhook URL and the test needs `cloudflared`. Quick-tunnel provisioning is rate-limited (HTTP 429), so the test retries with backoff.
 - **AI caption quality** isn't asserted: the fixture audio is a sine tone, so the live test only checks that generation is accepted and finishes (`ready` or `error`).
 - **Live streaming (live inputs)** is out of scope for v1.

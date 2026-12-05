@@ -1,70 +1,41 @@
-import { spawn } from 'node:child_process'
-import path from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, test } from 'vitest'
 
-const root = path.resolve(import.meta.dirname, '../..')
+import { json } from './_helpers.js'
+import { bannerValue, startFake, stopFake } from './fakeProcess.js'
 
-it('payload-video-streaming-fake starts the Cloudflare fake, serves its API and shuts down on SIGTERM', async () => {
-  const child = spawn(process.execPath, ['--import', 'tsx', path.join(root, 'src/bin/fake.ts'), '--provider', 'cloudflare', '--port', '0', '--delay', '10'], {
-    cwd: root,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  try {
-    const apiBaseUrl = await new Promise<string>((resolve, reject) => {
-      let out = ''
-      const timer = setTimeout(() => reject(new Error(`fake did not start:\n${out}`)), 20_000)
-      child.stdout.on('data', (chunk: Buffer) => {
-        out += chunk.toString()
-        const match = /apiBaseUrl:\s+(\S+)/.exec(out)
-        if (match) {
-          clearTimeout(timer)
-          resolve(match[1]!)
-        }
-      })
-      child.on('exit', (code) => reject(new Error(`fake exited early (${code}):\n${out}`)))
-    })
-    const res = await fetch(`${apiBaseUrl}/accounts/fake-account/stream`, { headers: { authorization: 'Bearer fake-token' } })
-    expect(res.status).toBe(200)
-    expect(((await res.json()) as { success: boolean }).success).toBe(true)
-  } finally {
-    const exit = new Promise<null | number>((r) => child.on('exit', r))
-    child.kill('SIGTERM')
-    expect(await exit).toBe(0)
-  }
+test('payload-video-streaming-fake starts the Cloudflare fake, serves its API and shuts down on SIGTERM', async () => {
+	const { child, output } = await startFake('cloudflare', (out) => /apiBaseUrl:\s+\S+/u.test(out))
+	try {
+		const apiBaseUrl = bannerValue(output, 'apiBaseUrl')
+		const res = await fetch(`${apiBaseUrl}/accounts/fake-account/stream`, {
+			headers: { authorization: 'Bearer fake-token' },
+		})
+		expect(res.status).toBe(200)
+		const body = await json<{ success: boolean }>(res)
+		expect(body.success).toBe(true)
+	} finally {
+		await expect(stopFake(child)).resolves.toBe(0)
+	}
 }, 30_000)
 
-it('payload-video-streaming-fake --provider mux starts the Mux fake', async () => {
-  const child = spawn(process.execPath, ['--import', 'tsx', path.join(root, 'src/bin/fake.ts'), '--provider', 'mux', '--port', '0', '--delay', '10'], {
-    cwd: root,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  try {
-    const output = await new Promise<string>((resolve, reject) => {
-      let out = ''
-      const timer = setTimeout(() => reject(new Error(`fake did not start:\n${out}`)), 20_000)
-      child.stdout.on('data', (chunk: Buffer) => {
-        out += chunk.toString()
-        if (/tokenSecret:/.test(out)) {
-          clearTimeout(timer)
-          resolve(out)
-        }
-      })
-      child.on('exit', (code) => reject(new Error(`fake exited early (${code}):\n${out}`)))
-    })
-    const apiBaseUrl = /apiBaseUrl:\s+(\S+)/.exec(output)![1]!
-    expect(JSON.parse(/delivery:\s+(\{.*\})/.exec(output)![1]!)).toEqual({
-      image: `${apiBaseUrl}/image`,
-      player: `${apiBaseUrl}/player`,
-      stream: `${apiBaseUrl}/stream`,
-    })
-    const res = await fetch(`${apiBaseUrl}/video/v1/assets`, {
-      headers: { authorization: `Basic ${Buffer.from('fake-token-id:fake-token-secret').toString('base64')}` },
-    })
-    expect(res.status).toBe(200)
-    expect(((await res.json()) as { data: unknown[] }).data).toEqual([])
-  } finally {
-    const exit = new Promise<null | number>((r) => child.on('exit', r))
-    child.kill('SIGTERM')
-    expect(await exit).toBe(0)
-  }
+test('payload-video-streaming-fake --provider mux starts the Mux fake', async () => {
+	const { child, output } = await startFake('mux', (out) => out.includes('tokenSecret:'))
+	try {
+		const apiBaseUrl = bannerValue(output, 'apiBaseUrl')
+		expect(JSON.parse(bannerValue(output, 'delivery'))).toStrictEqual({
+			image: `${apiBaseUrl}/image`,
+			player: `${apiBaseUrl}/player`,
+			stream: `${apiBaseUrl}/stream`,
+		})
+		const res = await fetch(`${apiBaseUrl}/video/v1/assets`, {
+			headers: {
+				authorization: `Basic ${Buffer.from('fake-token-id:fake-token-secret').toString('base64')}`,
+			},
+		})
+		expect(res.status).toBe(200)
+		const body = await json<{ data: unknown[] }>(res)
+		expect(body.data).toStrictEqual([])
+	} finally {
+		await expect(stopFake(child)).resolves.toBe(0)
+	}
 }, 30_000)

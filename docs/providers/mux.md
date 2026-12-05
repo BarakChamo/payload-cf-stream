@@ -142,7 +142,7 @@ Mux has no API that creates tokens, so **without `signingKey`, signed videos get
 
 Mux adds subtitle tracks from a URL (`POST /video/v1/assets/:id/tracks`). When an editor uploads a `.vtt` file, the plugin stores it in Payload's key-value store (`payload.kv`) and passes Mux a URL like
 
-```
+```text
 https://cms.example.com/api/videos/caption-source/3f9c…e1.vtt?expires=1764770000&sig=…
 ```
 
@@ -222,7 +222,6 @@ The integration was built from Mux's documentation and OpenAPI spec (read on 202
 - Viewing stats (2026-12-04, `npm run live:stats`): three ~35-second sessions in the Mux Player iframe (`player.mux.com`, which reports to Mux Data) showed up within minutes as 2 views, 2 unique viewers and 66 seconds of playing time, with the country and a 100-point retention heatmap. The third view wasn't in yet: Mux records a view about a minute after it ends.
 - Mux Data from your own player (2026-12-05, `npm run live:stats -- mux --mux-embed`): three ~35-second sessions with hls.js and `mux-embed` 5.19, started like `monitorMuxData` does and **without an environment key**, showed up for the new asset in `stats()` within about two minutes as 2 views, 2 unique viewers and 64 seconds, with the country and the retention heatmap (the third view wasn't in yet). Mux Data attributes plays of Mux videos to their environment by playback ID.
 - Alternate audio tracks (2026-12-05, `test/live/mux.test.ts`): `POST …/tracks` with `type: audio`, `language_code` and `name` creates a `preparing` track, ready within seconds for an MP3 on GitHub; the HLS manifest then lists it with its name and language and without `DEFAULT=YES` (the primary track, named `Default` with language `und` when none was given at upload, keeps it). Names must be unique (`400 Track name '…' is not unique`). `PATCH …/tracks/{id}` with `name` renames it, and the manifest showed the new name within two minutes. The primary audio track can't be deleted (`400 Can't delete a primary audio track`).
-
 - Viewing stats (2026-12-04, read-only `GET /data/v1/…` calls with the library's token, last 30 and 100 days): the token had Mux Data access; `overall` answers `{ data: { value, total_views, total_playing_time, total_watch_time, global_value }, meta: { granularity, aggregation: 'view_start' }, timeframe }`, `timeseries` rows are `[ISO time, value, views]` with `null` for empty buckets, `breakdown` is a list of rows (`field`, `views`, `value`, `total_playing_time`, …), and the heatmap is `data.heatmap` (all zeros for an asset without views). Mux extends the end of a timeframe to the end of its bucket (so the plugin passes the second before `to`), and refuses timeframes older than 100 days (`invalid_timeframe`). The environment had no views, so the numbers were all zero.
 
 Still unverified (the suite doesn't reach them):

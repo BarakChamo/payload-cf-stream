@@ -14,6 +14,7 @@ Bunny Stream has no per-video audio track API: a library with **Multi-audio trac
 ## In the admin
 
 Once a video is ready, its edit view has an **Audio tracks** panel below the poster section. Payload renders fields when they scroll into view, so it appears as you scroll down.
+
 - **Add:** a name (shown in players' audio menus), a language tag (`es`, `pt-BR`; required on Mux) and the URL of the audio file (MP3, M4A, WAV…). With `audioTracks.sourceCollection`, editors can upload the file instead.
 - **Status:** the provider downloads and encodes the file; the panel shows `processing` until it's ready (usually seconds to a minute).
 - **Rename, make default, delete:** where the provider allows them.
@@ -40,6 +41,7 @@ videoPlugin({
 The panel gets an **Upload audio file** button: the file is uploaded to `media` (Payload's REST API, with the editor's access), then the provider downloads it from the file's URL. Editors can only use files they can read.
 
 The provider fetches the file without a Payload session, so it must be reachable from the internet:
+
 - **Storage adapters** (S3, R2, Vercel Blob…) with public URLs work as they are.
 - **Payload's local storage** serves `/api/media/file/…` through the collection's `read` access: make it public (`access: { read: () => true }`) and set `serverURL` to your public address. Against `localhost` the providers can't reach it (the fakes don't try).
 - **Private storage:** return a short-lived signed URL from `audioTracks.sourceUrl`:

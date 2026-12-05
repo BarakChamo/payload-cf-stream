@@ -1,269 +1,202 @@
+import { toBodyBytes } from '../http.js'
+import { BunnyStreamClientBase } from './clientBase.js'
+import { BunnyStreamError } from './errors.js'
 import type {
-  BunnyAddCaptionRequest,
-  BunnyCreateVideoRequest,
-  BunnyFetchVideoRequest,
-  BunnyHeatmap,
-  BunnyStatistics,
-  BunnyStatusModel,
-  BunnyTranscribeRequest,
-  BunnyUpdateVideoRequest,
-  BunnyVideo,
-  BunnyVideoList,
+	BunnyAddCaptionRequest,
+	BunnyCreateVideoRequest,
+	BunnyFetchVideoRequest,
+	BunnyHeatmap,
+	BunnyStatistics,
+	BunnyStatusModel,
+	BunnyTranscribeRequest,
+	BunnyUpdateVideoRequest,
+	BunnyVideo,
+	BunnyVideoList,
 } from './types.js'
 
-import { ProviderError } from '../../core/errors.js'
-
-export const BUNNY_API_BASE_URL = 'https://video.bunnycdn.com'
-
-export type BunnyStreamClientOptions = {
-  /** Override the API base URL (tests, proxies). Default https://video.bunnycdn.com */
-  apiBaseUrl?: string
-  /** The library's API key (Stream → library → API). */
-  apiKey: string
-  /** Custom fetch implementation. Defaults to global fetch. */
-  fetch?: typeof fetch
-  libraryId: number | string
-  /** How many times to retry 429 / 5xx responses. Default 3. */
-  maxRetries?: number
-  /** Base delay for exponential backoff in ms. Default 500. */
-  retryBaseDelayMs?: number
-}
-
-export class BunnyStreamError extends ProviderError {
-  constructor(message: string, status: number, details: unknown[] = []) {
-    super(message, { details, provider: 'bunny', status })
-    this.name = 'BunnyStreamError'
-  }
-}
-
-type RequestOptions = {
-  body?: BodyInit | null
-  headers?: Record<string, string>
-  json?: unknown
-  /** The path is relative to the library (`/library/{id}`), not to its videos. */
-  library?: boolean
-  method?: string
-  query?: Record<string, boolean | number | string | undefined>
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+export { BUNNY_API_BASE_URL } from './clientBase.js'
+export type { BunnyStreamClientOptions } from './clientBase.js'
+export { BunnyStreamError } from './errors.js'
 
 const toBase64 = async (value: Blob | string): Promise<string> =>
-  typeof value === 'string' ? Buffer.from(value, 'utf8').toString('base64') : Buffer.from(await value.arrayBuffer()).toString('base64')
+	typeof value === 'string'
+		? Buffer.from(value, 'utf8').toString('base64')
+		: Buffer.from(await value.arrayBuffer()).toString('base64')
 
 /**
- * Minimal, dependency-free client for the Bunny Stream API of one video library.
+ * @description Minimal, dependency-free client for the Bunny Stream API of one video library. The
+ * transport lives in the class it extends (`clientBase.ts`).
+ *
  * @see https://bunny.net/docs/stream/
  */
-export class BunnyStreamClient {
-  readonly apiBaseUrl: string
-  readonly libraryId: string
-  private readonly apiKey: string
-  private readonly fetchImpl: typeof fetch
-  private readonly maxRetries: number
-  private readonly retryBaseDelayMs: number
+export class BunnyStreamClient extends BunnyStreamClientBase {
+	// ---------------------------------------------------------------------------
+	// Videos
+	// ---------------------------------------------------------------------------
 
-  constructor(options: BunnyStreamClientOptions) {
-    if (options.libraryId === undefined || options.libraryId === null || options.libraryId === '') {
-      throw new Error('BunnyStreamClient: libraryId is required')
-    }
-    if (!options.apiKey) {
-      throw new Error('BunnyStreamClient: apiKey is required')
-    }
-    this.libraryId = String(options.libraryId)
-    this.apiKey = options.apiKey
-    this.apiBaseUrl = (options.apiBaseUrl || BUNNY_API_BASE_URL).replace(/\/+$/, '')
-    this.fetchImpl = options.fetch ?? ((...args) => globalThis.fetch(...args))
-    this.maxRetries = options.maxRetries ?? 3
-    this.retryBaseDelayMs = options.retryBaseDelayMs ?? 500
-  }
+	/**
+	 * @description Creates an empty video (`POST /videos`); upload the file with tus or
+	 * `uploadVideo`.
+	 */
+	public async createVideo(input: BunnyCreateVideoRequest): Promise<BunnyVideo> {
+		return this.request<BunnyVideo>('', { json: input, method: 'POST' })
+	}
 
-  /** Base URL of this library's endpoints. */
-  get libraryUrl(): string {
-    return `${this.apiBaseUrl}/library/${encodeURIComponent(this.libraryId)}`
-  }
+	public async getVideo(videoId: string): Promise<BunnyVideo> {
+		return this.request<BunnyVideo>(`/${encodeURIComponent(videoId)}`)
+	}
 
-  /** Base URL of this library's video endpoints. */
-  get videosUrl(): string {
-    return `${this.libraryUrl}/videos`
-  }
+	public async listVideos(
+		query: {
+			collection?: string
+			itemsPerPage?: number
+			orderBy?: string
+			page?: number
+			search?: string
+		} = {},
+	): Promise<BunnyVideoList> {
+		return this.request<BunnyVideoList>('', { query })
+	}
 
-  // ---------------------------------------------------------------------------
-  // Low-level request helper
-  // ---------------------------------------------------------------------------
+	/** @description Updates title, collection and meta tags (`POST /videos/{id}`). */
+	public async updateVideo(
+		videoId: string,
+		input: BunnyUpdateVideoRequest,
+	): Promise<BunnyStatusModel> {
+		return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}`, {
+			json: input,
+			method: 'POST',
+		})
+	}
 
-  async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    const url = new URL(`${options.library ? this.libraryUrl : this.videosUrl}${path}`)
-    for (const [key, value] of Object.entries(options.query ?? {})) {
-      if (value !== undefined) {
-        url.searchParams.set(key, String(value))
-      }
-    }
-    const headers: Record<string, string> = { accept: 'application/json', AccessKey: this.apiKey, ...options.headers }
-    let body = options.body
-    if (options.json !== undefined) {
-      headers['content-type'] = 'application/json'
-      body = JSON.stringify(options.json)
-    }
-    const method = (options.method ?? 'GET').toUpperCase()
-    // Network failures are retried only for idempotent requests (a retried POST could create duplicates).
-    const idempotent = ['DELETE', 'GET', 'HEAD', 'PUT'].includes(method)
-    let attempt = 0
-    while (true) {
-      let response: Response
-      try {
-        response = await this.fetchImpl(url, { body, headers, method })
-      } catch (err) {
-        if (idempotent && attempt < this.maxRetries) {
-          attempt++
-          await sleep(this.retryBaseDelayMs * 2 ** (attempt - 1))
-          continue
-        }
-        const cause = err as Error & { cause?: { code?: string; message?: string } }
-        const detail = cause.cause?.code ?? cause.cause?.message ?? cause.message
-        throw new BunnyStreamError(`Could not reach the Bunny Stream API (${method} ${url.pathname}): ${detail}`, 0)
-      }
-      // Bunny publishes no rate limits; back off on 429 and 5xx anyway.
-      if ((response.status === 429 || response.status >= 500) && attempt < this.maxRetries) {
-        attempt++
-        const retryAfter = Number(response.headers.get('retry-after'))
-        const delay =
-          Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30_000) : this.retryBaseDelayMs * 2 ** (attempt - 1)
-        await response.body?.cancel().catch(() => undefined)
-        await sleep(delay)
-        continue
-      }
-      const text = await response.text()
-      let parsed: unknown
-      try {
-        parsed = text ? JSON.parse(text) : undefined
-      } catch {
-        parsed = undefined
-      }
-      if (!response.ok) {
-        const status = parsed as BunnyStatusModel | undefined
-        const detail = status?.message ?? text.slice(0, 200)
-        throw new BunnyStreamError(
-          `Bunny Stream API error (HTTP ${response.status})${detail ? `: ${detail}` : ''}`,
-          response.status,
-          parsed !== undefined ? [parsed] : [],
-        )
-      }
-      const status = parsed as BunnyStatusModel | undefined
-      if (status && typeof status === 'object' && status.success === false) {
-        throw new BunnyStreamError(`Bunny Stream API error: ${status.message ?? 'request failed'}`, status.statusCode ?? 400, [status])
-      }
-      return parsed as T
-    }
-  }
+	/** @description Deletes a video. Resolves when it is already gone. */
+	public async deleteVideo(videoId: string): Promise<void> {
+		try {
+			await this.request(`/${encodeURIComponent(videoId)}`, { method: 'DELETE' })
+		} catch (error) {
+			if (error instanceof BunnyStreamError && error.isNotFound) {
+				return
+			}
+			throw error
+		}
+	}
 
-  // ---------------------------------------------------------------------------
-  // Videos
-  // ---------------------------------------------------------------------------
+	/**
+	 * @description Uploads the file of a created video in one request (`PUT /videos/{id}`, raw
+	 * bytes).
+	 */
+	public async uploadVideo(videoId: string, file: Blob | Uint8Array): Promise<BunnyStatusModel> {
+		return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}`, {
+			body: file instanceof Blob ? file : toBodyBytes(file),
+			headers: { 'content-type': 'application/octet-stream' },
+			method: 'PUT',
+		})
+	}
 
-  /** Creates an empty video (`POST /videos`); upload the file with tus or `uploadVideo`. */
-  createVideo(input: BunnyCreateVideoRequest): Promise<BunnyVideo> {
-    return this.request<BunnyVideo>('', { json: input, method: 'POST' })
-  }
+	/**
+	 * @description Has Bunny fetch a video from a URL (`POST /videos/fetch`). The documented response is a status
+	 * model; the new video's id is returned when Bunny includes it (`id`, `guid` or `videoId`).
+	 */
+	public async fetchVideo(
+		input: BunnyFetchVideoRequest,
+		query: { collectionId?: string; thumbnailTime?: number } = {},
+	): Promise<{ guid?: string } & BunnyStatusModel> {
+		// Provider JSON: an empty body resolves `undefined`.
+		const result = await this.request<undefined | (Record<string, unknown> & BunnyStatusModel)>(
+			'/fetch',
+			{ json: input, method: 'POST', query },
+		)
+		const guid = [result?.guid, result?.id, result?.videoId].find(
+			(v): v is string => typeof v === 'string' && v.length > 0,
+		)
+		return { ...result, ...(guid === undefined ? {} : { guid }) }
+	}
 
-  getVideo(videoId: string): Promise<BunnyVideo> {
-    return this.request<BunnyVideo>(`/${encodeURIComponent(videoId)}`)
-  }
+	/**
+	 * @description Sets the thumbnail from one of the generated ones (`thumbnail_1.jpg`…) or an image
+	 * URL.
+	 */
+	public async setThumbnail(videoId: string, thumbnailUrl: string): Promise<BunnyStatusModel> {
+		return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}/thumbnail`, {
+			method: 'POST',
+			query: { thumbnailUrl },
+		})
+	}
 
-  listVideos(
-    query: { collection?: string; itemsPerPage?: number; orderBy?: string; page?: number; search?: string } = {},
-  ): Promise<BunnyVideoList> {
-    return this.request<BunnyVideoList>('', { query })
-  }
+	// ---------------------------------------------------------------------------
+	// Statistics
+	// ---------------------------------------------------------------------------
 
-  /** Updates title, collection and meta tags (`POST /videos/{id}`). */
-  updateVideo(videoId: string, input: BunnyUpdateVideoRequest): Promise<BunnyStatusModel> {
-    return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}`, { json: input, method: 'POST' })
-  }
+	/**
+	 * @description Views and watch time of the library, or of one video (`videoGuid`), by UTC day or
+	 * hour.
+	 */
+	public async getStatistics(query: {
+		dateFrom: string
+		dateTo: string
+		hourly: boolean
+		videoGuid?: string
+	}): Promise<BunnyStatistics> {
+		return this.request<BunnyStatistics>('/statistics', { library: true, query })
+	}
 
-  /** Deletes a video. Resolves when it is already gone. */
-  async deleteVideo(videoId: string): Promise<void> {
-    try {
-      await this.request(`/${encodeURIComponent(videoId)}`, { method: 'DELETE' })
-    } catch (err) {
-      if (err instanceof BunnyStreamError && err.isNotFound) {
-        return
-      }
-      throw err
-    }
-  }
+	/**
+	 * @description A video's attention heatmap (segment index → 0–100, the most-watched segment is
+	 * 100).
+	 */
+	public async getHeatmap(videoId: string): Promise<BunnyHeatmap> {
+		return this.request<BunnyHeatmap>(`/${encodeURIComponent(videoId)}/heatmap`)
+	}
 
-  /** Uploads the file of a created video in one request (`PUT /videos/{id}`, raw bytes). */
-  uploadVideo(videoId: string, file: Blob | Uint8Array): Promise<BunnyStatusModel> {
-    return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}`, {
-      body: file as BodyInit,
-      headers: { 'content-type': 'application/octet-stream' },
-      method: 'PUT',
-    })
-  }
+	// ---------------------------------------------------------------------------
+	// Captions
+	// ---------------------------------------------------------------------------
 
-  /**
-   * Has Bunny fetch a video from a URL (`POST /videos/fetch`). The documented response is a status
-   * model; the new video's id is returned when Bunny includes it (`id`, `guid` or `videoId`).
-   */
-  async fetchVideo(
-    input: BunnyFetchVideoRequest,
-    query: { collectionId?: string; thumbnailTime?: number } = {},
-  ): Promise<{ guid?: string } & BunnyStatusModel> {
-    const result = await this.request<Record<string, unknown> & BunnyStatusModel>('/fetch', { json: input, method: 'POST', query })
-    const guid = [result?.guid, result?.id, result?.videoId].find((v): v is string => typeof v === 'string' && v.length > 0)
-    return { ...result, ...(guid ? { guid } : {}) }
-  }
+	/** @description Adds (or replaces) a caption track from a WebVTT/SRT file, sent base64-encoded. */
+	public async addCaption(
+		videoId: string,
+		srclang: string,
+		file: Blob | string,
+		label?: string,
+	): Promise<BunnyStatusModel> {
+		const body: BunnyAddCaptionRequest = {
+			captionsFile: await toBase64(file),
+			label: label ?? srclang,
+			srclang,
+		}
+		return this.request<BunnyStatusModel>(
+			`/${encodeURIComponent(videoId)}/captions/${encodeURIComponent(srclang)}`,
+			{
+				json: body,
+				method: 'POST',
+			},
+		)
+	}
 
-  /** Sets the thumbnail from one of the generated ones (`thumbnail_1.jpg`…) or an image URL. */
-  setThumbnail(videoId: string, thumbnailUrl: string): Promise<BunnyStatusModel> {
-    return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}/thumbnail`, { method: 'POST', query: { thumbnailUrl } })
-  }
+	public async deleteCaption(videoId: string, srclang: string): Promise<void> {
+		try {
+			await this.request(
+				`/${encodeURIComponent(videoId)}/captions/${encodeURIComponent(srclang)}`,
+				{ method: 'DELETE' },
+			)
+		} catch (error) {
+			if (error instanceof BunnyStreamError && error.isNotFound) {
+				return
+			}
+			throw error
+		}
+	}
 
-  // ---------------------------------------------------------------------------
-  // Statistics
-  // ---------------------------------------------------------------------------
-
-  /** Views and watch time of the library, or of one video (`videoGuid`), by UTC day or hour. */
-  getStatistics(query: { dateFrom: string; dateTo: string; hourly: boolean; videoGuid?: string }): Promise<BunnyStatistics> {
-    return this.request<BunnyStatistics>('/statistics', { library: true, query })
-  }
-
-  /** A video's attention heatmap (segment index → 0–100, the most-watched segment is 100). */
-  getHeatmap(videoId: string): Promise<BunnyHeatmap> {
-    return this.request<BunnyHeatmap>(`/${encodeURIComponent(videoId)}/heatmap`)
-  }
-
-  // ---------------------------------------------------------------------------
-  // Captions
-  // ---------------------------------------------------------------------------
-
-  /** Adds (or replaces) a caption track from a WebVTT/SRT file, sent base64-encoded. */
-  async addCaption(videoId: string, srclang: string, file: Blob | string, label?: string): Promise<BunnyStatusModel> {
-    const body: BunnyAddCaptionRequest = { captionsFile: await toBase64(file), label: label ?? srclang, srclang }
-    return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}/captions/${encodeURIComponent(srclang)}`, {
-      json: body,
-      method: 'POST',
-    })
-  }
-
-  async deleteCaption(videoId: string, srclang: string): Promise<void> {
-    try {
-      await this.request(`/${encodeURIComponent(videoId)}/captions/${encodeURIComponent(srclang)}`, { method: 'DELETE' })
-    } catch (err) {
-      if (err instanceof BunnyStreamError && err.isNotFound) {
-        return
-      }
-      throw err
-    }
-  }
-
-  /** Starts AI transcription into caption tracks. */
-  transcribe(videoId: string, settings: BunnyTranscribeRequest, { force = false } = {}): Promise<BunnyStatusModel> {
-    return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}/transcribe`, {
-      json: settings,
-      method: 'POST',
-      query: force ? { force: true } : {},
-    })
-  }
+	/** @description Starts AI transcription into caption tracks. */
+	public async transcribe(
+		videoId: string,
+		settings: BunnyTranscribeRequest,
+		{ force = false } = {},
+	): Promise<BunnyStatusModel> {
+		return this.request<BunnyStatusModel>(`/${encodeURIComponent(videoId)}/transcribe`, {
+			json: settings,
+			method: 'POST',
+			query: force ? { force: true } : {},
+		})
+	}
 }

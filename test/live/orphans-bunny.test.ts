@@ -1,3 +1,9 @@
-import { describeLiveOrphanCleanup } from './orphans.shared.js'
+import { describe } from 'vitest'
 
-describeLiveOrphanCleanup('bunny')
+import { liveOrphanCleanup } from './orphans.shared.js'
+
+const { enabled, suite, title } = liveOrphanCleanup('bunny')
+
+describe.skipIf(!enabled)(title, () => {
+	suite()
+})

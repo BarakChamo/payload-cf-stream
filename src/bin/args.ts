@@ -1,182 +1,204 @@
-/** Argument parsing for the CLIs, kept free of side effects so it can be unit tested. */
+/** @description Argument parsing for the CLIs, kept free of side effects so it can be unit tested. */
 import { parseArgs } from 'node:util'
 
-import { FAKE_PROVIDER_IDS, type FakeProviderId, isFakeProviderId } from '../testing/index.js'
+import { FAKE_PROVIDER_IDS, isFakeProviderId } from '../testing/index.js'
+import type { FakeProviderId } from '../testing/index.js'
+import { isNonEmptyString } from '../utils/guards.js'
 
-export type FakeCliOptions = {
-  delayMs: number
-  hlsFixtureDir?: string
-  port: number
-  provider: FakeProviderId
-  publicUrl?: string
+export interface FakeCliOptions {
+	delayMs: number
+	hlsFixtureDir?: string
+	port: number
+	provider: FakeProviderId
+	publicUrl?: string
 }
 
 /**
- * Options for `payload-video-streaming-fake` (and `payload-video-streaming fake`). Flags win over
+ * @description Options for `payload-video-streaming-fake` (and `payload-video-streaming fake`). Flags win over
  * environment variables: `VIDEO_PROVIDER`, `VIDEO_FAKE_PORT` (or `PORT`), `VIDEO_FAKE_DELAY_MS`,
  * `VIDEO_FAKE_PUBLIC_URL`, `VIDEO_FAKE_HLS_DIR`.
  */
-export const parseFakeArgs = (argv: string[], env: Record<string, string | undefined> = {}): FakeCliOptions => {
-  const { values } = parseArgs({
-    args: argv,
-    options: {
-      delay: { type: 'string' },
-      'hls-fixture': { type: 'string' },
-      port: { type: 'string' },
-      provider: { type: 'string' },
-      'public-url': { type: 'string' },
-    },
-    strict: true,
-  })
-  const provider = values.provider ?? env.VIDEO_PROVIDER ?? 'cloudflare'
-  if (!isFakeProviderId(provider)) {
-    throw new Error(`Unknown provider "${provider}". Available: ${FAKE_PROVIDER_IDS.join(', ')}`)
-  }
-  const port = Number(values.port ?? env.VIDEO_FAKE_PORT ?? env.PORT ?? 4870)
-  const delayMs = Number(values.delay ?? env.VIDEO_FAKE_DELAY_MS ?? 1500)
-  if (!Number.isInteger(port) || port < 0 || port > 65535) {
-    throw new Error(`Invalid port "${values.port ?? env.VIDEO_FAKE_PORT ?? env.PORT}"`)
-  }
-  if (!(delayMs >= 0)) {
-    throw new Error('--delay must be a number of milliseconds')
-  }
-  return {
-    delayMs,
-    hlsFixtureDir: values['hls-fixture'] ?? env.VIDEO_FAKE_HLS_DIR ?? undefined,
-    port,
-    provider,
-    publicUrl: values['public-url'] ?? env.VIDEO_FAKE_PUBLIC_URL ?? undefined,
-  }
+export const parseFakeArgs = (
+	argv: string[],
+	env: Record<string, string | undefined> = {},
+): FakeCliOptions => {
+	const { values } = parseArgs({
+		args: argv,
+		options: {
+			delay: { type: 'string' },
+			'hls-fixture': { type: 'string' },
+			port: { type: 'string' },
+			provider: { type: 'string' },
+			'public-url': { type: 'string' },
+		},
+		strict: true,
+	})
+	const provider = values.provider ?? env.VIDEO_PROVIDER ?? 'cloudflare'
+	if (!isFakeProviderId(provider)) {
+		throw new Error(`Unknown provider "${provider}". Available: ${FAKE_PROVIDER_IDS.join(', ')}`)
+	}
+	const port = Number(values.port ?? env.VIDEO_FAKE_PORT ?? env.PORT ?? 4870)
+	const delayMs = Number(values.delay ?? env.VIDEO_FAKE_DELAY_MS ?? 1500)
+	if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+		throw new Error(`Invalid port "${values.port ?? env.VIDEO_FAKE_PORT ?? env.PORT}"`)
+	}
+	if (!(delayMs >= 0)) {
+		throw new Error('--delay must be a number of milliseconds')
+	}
+	return {
+		delayMs,
+		hlsFixtureDir: values['hls-fixture'] ?? env.VIDEO_FAKE_HLS_DIR ?? undefined,
+		port,
+		provider,
+		publicUrl: values['public-url'] ?? env.VIDEO_FAKE_PUBLIC_URL ?? undefined,
+	}
 }
 
-export type MigrateCliOptions = {
-  config?: string
-  dryRun: boolean
-  from: string
-  provider: string
-  to?: string
+export interface MigrateCliOptions {
+	config?: string
+	dryRun: boolean
+	from: string
+	provider: string
+	to?: string
 }
 
-/** Options for `payload-video-streaming migrate-cf-stream`. */
+/** @description Options for `payload-video-streaming migrate-cf-stream`. */
 export const parseMigrateArgs = (argv: string[]): MigrateCliOptions => {
-  const { values } = parseArgs({
-    args: argv,
-    options: {
-      config: { type: 'string' },
-      'dry-run': { type: 'boolean' },
-      from: { type: 'string' },
-      provider: { type: 'string' },
-      to: { type: 'string' },
-    },
-    strict: true,
-  })
-  return {
-    config: values.config,
-    dryRun: Boolean(values['dry-run']),
-    from: values.from ?? 'cf-stream-videos',
-    provider: values.provider ?? 'cloudflare',
-    to: values.to,
-  }
+	const { values } = parseArgs({
+		args: argv,
+		options: {
+			config: { type: 'string' },
+			'dry-run': { type: 'boolean' },
+			from: { type: 'string' },
+			provider: { type: 'string' },
+			to: { type: 'string' },
+		},
+		strict: true,
+	})
+	return {
+		config: values.config,
+		dryRun: Boolean(values['dry-run']),
+		from: values.from ?? 'cf-stream-videos',
+		provider: values.provider ?? 'cloudflare',
+		to: values.to,
+	}
 }
 
-export type OrphansCliOptions = {
-  /** `null`: every creator (`--all-creators`); undefined: the plugin's default. */
-  creator?: null | string
-  config?: string
-  delete: boolean
-  json: boolean
-  olderThanDays?: number
-  provider?: string
+export interface OrphansCliOptions {
+	/** @description `null`: every creator (`--all-creators`); undefined: the plugin's default. */
+	creator?: null | string
+	config?: string
+	delete: boolean
+	json: boolean
+	olderThanDays?: number
+	provider?: string
 }
 
-/** Options for `payload-video-streaming orphans`. */
+/** @description Options for `payload-video-streaming orphans`. */
 export const parseOrphansArgs = (argv: string[]): OrphansCliOptions => {
-  const { values } = parseArgs({
-    args: argv,
-    options: {
-      'all-creators': { type: 'boolean' },
-      config: { type: 'string' },
-      creator: { type: 'string' },
-      delete: { type: 'boolean' },
-      json: { type: 'boolean' },
-      'older-than': { type: 'string' },
-      provider: { type: 'string' },
-    },
-    strict: true,
-  })
-  if (values['all-creators'] && values.creator !== undefined) {
-    throw new Error('Pass either --creator or --all-creators, not both')
-  }
-  if (values.creator !== undefined && !values.creator.trim()) {
-    throw new Error('--creator needs a value')
-  }
-  let olderThanDays: number | undefined
-  if (values['older-than'] !== undefined) {
-    olderThanDays = Number(values['older-than'])
-    if (values['older-than'].trim() === '' || !(Number.isFinite(olderThanDays) && olderThanDays >= 0)) {
-      throw new Error(`--older-than must be a number of days, 0 or more (got "${values['older-than']}")`)
-    }
-  }
-  return {
-    config: values.config,
-    creator: values['all-creators'] ? null : values.creator,
-    delete: Boolean(values.delete),
-    json: Boolean(values.json),
-    olderThanDays,
-    provider: values.provider,
-  }
+	const { values } = parseArgs({
+		args: argv,
+		options: {
+			'all-creators': { type: 'boolean' },
+			config: { type: 'string' },
+			creator: { type: 'string' },
+			delete: { type: 'boolean' },
+			json: { type: 'boolean' },
+			'older-than': { type: 'string' },
+			provider: { type: 'string' },
+		},
+		strict: true,
+	})
+	if (values['all-creators'] === true && values.creator !== undefined) {
+		throw new Error('Pass either --creator or --all-creators, not both')
+	}
+	if (values.creator !== undefined && !values.creator.trim()) {
+		throw new Error('--creator needs a value')
+	}
+	let olderThanDays: number | undefined
+	if (values['older-than'] !== undefined) {
+		olderThanDays = Number(values['older-than'])
+		if (
+			values['older-than'].trim() === '' ||
+			!(Number.isFinite(olderThanDays) && olderThanDays >= 0)
+		) {
+			throw new Error(
+				`--older-than must be a number of days, 0 or more (got "${values['older-than']}")`,
+			)
+		}
+	}
+	return {
+		config: values.config,
+		creator: values['all-creators'] === true ? null : values.creator,
+		delete: Boolean(values.delete),
+		json: Boolean(values.json),
+		olderThanDays,
+		provider: values.provider,
+	}
 }
 
-export type WebhooksCliOptions = {
-  apiRoute: string
-  check: boolean
-  collection: string
-  force: boolean
-  register?: string
-  url?: string
+export interface WebhooksCliOptions {
+	apiRoute: string
+	check: boolean
+	collection: string
+	force: boolean
+	register?: string
+	url?: string
 }
 
 /**
- * Options for `payload-video-streaming webhooks`. The site URL falls back to `VIDEO_SITE_URL`,
+ * @description Options for `payload-video-streaming webhooks`. The site URL falls back to `VIDEO_SITE_URL`,
  * `PAYLOAD_PUBLIC_SERVER_URL`, `NEXT_PUBLIC_SERVER_URL` and `SERVER_URL`.
  */
-export const parseWebhooksArgs = (argv: string[], env: Record<string, string | undefined> = {}): WebhooksCliOptions => {
-  const { values } = parseArgs({
-    args: argv,
-    options: {
-      'api-route': { type: 'string' },
-      check: { type: 'boolean' },
-      collection: { type: 'string' },
-      force: { type: 'boolean' },
-      register: { type: 'string' },
-      url: { type: 'string' },
-    },
-    strict: true,
-  })
-  const url = values.url ?? env.VIDEO_SITE_URL ?? env.PAYLOAD_PUBLIC_SERVER_URL ?? env.NEXT_PUBLIC_SERVER_URL ?? env.SERVER_URL
-  if (url !== undefined) {
-    let parsed: URL
-    try {
-      parsed = new URL(url)
-    } catch {
-      throw new Error(`--url must be your site's public URL, e.g. https://example.com (got "${url}")`)
-    }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      throw new Error('--url must be an http(s) URL')
-    }
-  }
-  if ((values.register || values.check) && !url) {
-    throw new Error(`--${values.register ? 'register' : 'check'} needs your site's public URL: --url https://example.com`)
-  }
-  const apiRoute = `/${(values['api-route'] ?? '/api').replace(/^\/+|\/+$/g, '')}`
-  return {
-    apiRoute,
-    check: Boolean(values.check),
-    collection: values.collection ?? 'videos',
-    force: Boolean(values.force),
-    register: values.register,
-    url: url?.replace(/\/+$/, ''),
-  }
+export const parseWebhooksArgs = (
+	argv: string[],
+	env: Record<string, string | undefined> = {},
+): WebhooksCliOptions => {
+	const { values } = parseArgs({
+		args: argv,
+		options: {
+			'api-route': { type: 'string' },
+			check: { type: 'boolean' },
+			collection: { type: 'string' },
+			force: { type: 'boolean' },
+			register: { type: 'string' },
+			url: { type: 'string' },
+		},
+		strict: true,
+	})
+	const url =
+		values.url ??
+		env.VIDEO_SITE_URL ??
+		env.PAYLOAD_PUBLIC_SERVER_URL ??
+		env.NEXT_PUBLIC_SERVER_URL ??
+		env.SERVER_URL
+	if (url !== undefined) {
+		let parsed: URL
+		try {
+			parsed = new URL(url)
+		} catch {
+			throw new Error(
+				`--url must be your site's public URL, e.g. https://example.com (got "${url}")`,
+			)
+		}
+		if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+			throw new Error('--url must be an http(s) URL')
+		}
+	}
+	if ((isNonEmptyString(values.register) || values.check === true) && !isNonEmptyString(url)) {
+		throw new Error(
+			`--${isNonEmptyString(values.register) ? 'register' : 'check'} needs your site's public URL: --url https://example.com`,
+		)
+	}
+	const apiRoute = `/${(values['api-route'] ?? '/api').replaceAll(/^\/+|\/+$/gu, '')}`
+	return {
+		apiRoute,
+		check: Boolean(values.check),
+		collection: values.collection ?? 'videos',
+		force: Boolean(values.force),
+		register: values.register,
+		url: url?.replace(/\/+$/u, ''),
+	}
 }
 
 export const CLI_USAGE = `Usage: payload-video-streaming <command> [options]

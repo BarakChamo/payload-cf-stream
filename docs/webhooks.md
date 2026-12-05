@@ -23,6 +23,7 @@ npx payload-video-streaming webhooks --url https://your-site.com
 ```
 
 It prints, for every provider configured in the environment:
+
 - the exact URL to register;
 - the variable the secret goes in, and whether it's set;
 - step-by-step instructions for that provider.
@@ -36,6 +37,7 @@ npx payload-video-streaming webhooks --url https://your-site.com --register clou
 Each Cloudflare account has **one** webhook URL. If another URL is registered, the command stops; pass `--force` to replace it.
 
 **Mux and Bunny** are registered in their dashboards:
+
 - **Mux:** Settings → Webhooks. Pick the environment your access token belongs to, create a webhook with the URL, and copy its signing secret into `MUX_WEBHOOK_SECRET`.
 - **Bunny:** Stream → your library → API. Set the Webhook URL, and set the library's Read-Only API key (same page) as `BUNNY_STREAM_WEBHOOK_SECRET`.
 
@@ -46,11 +48,13 @@ npx payload-video-streaming webhooks --url https://your-site.com --check
 ```
 
 The check sends an unsigned request to each URL. A correctly set up endpoint refuses it, which shows that:
+
 - the URL reaches your app;
 - the route exists;
 - the server has the secret.
 
 Other options:
+
 - `--collection` and `--api-route`, if you changed the collection slug or Payload's API route;
 - `VIDEO_SITE_URL` (or `PAYLOAD_PUBLIC_SERVER_URL`) instead of `--url`.
 
@@ -68,6 +72,7 @@ The videos list shows each provider's webhook state:
 Expand a line for the URL to register (with a copy button) and the setup steps. Only users who may update every video see it.
 
 The same information is available:
+
 - at `GET /api/videos/webhooks/status`, for monitoring;
 - from `getVideo(payload).webhookStatus(req?, 'https://your-site.com')` on the server.
 
@@ -76,6 +81,7 @@ Set `serverURL` in your Payload config to get complete URLs. Delivery history is
 ## Local development
 
 Providers can't reach `localhost`. Either:
+
 - rely on admin polling, which works with no setup; or
 - expose your dev server with a tunnel and register the tunnel's URL.
 
@@ -88,6 +94,7 @@ npx payload-video-streaming webhooks --url https://<random-words>.trycloudflare.
 ```
 
 Quick-tunnel URLs change on every run. Use a separate webhook for development:
+
 - **Cloudflare:** your account has only one webhook URL, so use a separate account for development.
 - **Mux:** use a development environment.
 - **Bunny:** use a development library.

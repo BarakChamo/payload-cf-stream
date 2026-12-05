@@ -1,0 +1,3 @@
+# Formatting-only commits, skipped by `git blame` (git config blame.ignoreRevsFile .git-blame-ignore-revs).
+# oxfmt adoption
+718ff4e60f4555933e7feca84ea77559885ed102

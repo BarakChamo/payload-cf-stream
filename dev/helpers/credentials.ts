@@ -1,10 +1,10 @@
 export const devUser = {
-  email: 'dev@payloadcms.com',
-  password: 'test',
+	email: 'dev@payloadcms.com',
+	password: 'test',
 }
 
-/** A site member (the `members` collection) for the member-upload example. */
+/** @description A site member (the `members` collection) for the member-upload example. */
 export const devMember = {
-  email: 'member@example.com',
-  password: 'member',
+	email: 'member@example.com',
+	password: 'member',
 }

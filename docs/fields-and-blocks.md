@@ -87,6 +87,7 @@ fields: [
 ```
 
 `videoBlock({ slug, defaults, fields, interfaceName, collectionSlug })` changes:
+
 - the slug (default `video`);
 - the editor's default settings;
 - the fields;
