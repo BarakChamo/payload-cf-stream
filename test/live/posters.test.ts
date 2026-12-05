@@ -163,7 +163,8 @@ describe.skipIf(!byId('bunny'))('live Bunny Stream posters', () => {
 		const file = thumbnailFile(chosen)
 		expect(file).toMatch(/^thumbnail_[0-9a-f]+\.jpg$/u)
 		const urls = await playbackUrls(bunny, stored(chosen))
-		expect(urls.thumbnail.endsWith(`/${String(file)}`)).toBe(true)
+		// Compare the path: with token authentication on, the URL also carries `?token=…`.
+		expect(new URL(urls.thumbnail).pathname.endsWith(`/${String(file)}`)).toBe(true)
 		const served = await bytes(urls.thumbnail)
 		const second = await bytes(defined(choices[1], 'second choice'))
 		expect(served.equals(second)).toBe(true)
