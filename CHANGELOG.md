@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- **Orphan cleanup.** Finds provider videos that no document references (by asset id, `replacedAssetId` or, for Mux, a pending upload id) and deletes them after a review: `npx payload-video-streaming orphans` (a dry run; `--delete` deletes), `getVideo(payload).cleanupOrphans({ dryRun, olderThanDays, creator, provider })` (dry run unless `dryRun: false`), and an opt-in jobs task (`orphans.task`, report-only unless `dryRun: false`). Videos newer than `orphans.olderThanDays` (default 7) are skipped, and `orphans.creator` (default: a constant `upload.creator`) keeps other apps' videos in a shared account out. Works for Cloudflare Stream, Mux and Bunny Stream. See [Orphan cleanup](./docs/orphans.md).
+- **Failed provider deletes are retried by the cleanup.** When deleting a document's provider video fails (or a replaced video's), the plugin records it in Payload's KV store instead of only logging it; the next cleanup deletes it whatever its age or creator, then forgets it.
+- `NeutralAsset.uploadId`: the upload a Mux asset came from.
+
+### Changed
+
+- The `migrate-cf-stream` and `orphans` commands share one Payload config loader (`--config`, `PAYLOAD_CONFIG_PATH` or Payload's usual locations).
+
 ## 0.5.0 (2026-12-05)
 
 ### Added

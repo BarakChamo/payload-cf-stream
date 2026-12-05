@@ -73,7 +73,9 @@ export { TRANSLATIONS_NAMESPACE, translations } from './translations/index.js'
 export type { VideoTranslationKey, VideoTranslations } from './translations/index.js'
 export type {
   AdoptExistingResult,
+  CleanupOrphansResult,
   CreateUploadResult,
+  OrphanVideo,
   ResolvedVideoOptions,
   SyncPendingResult,
   VideoAccess,

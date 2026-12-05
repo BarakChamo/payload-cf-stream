@@ -79,6 +79,54 @@ export const parseMigrateArgs = (argv: string[]): MigrateCliOptions => {
   }
 }
 
+export type OrphansCliOptions = {
+  /** `null`: every creator (`--all-creators`); undefined: the plugin's default. */
+  creator?: null | string
+  config?: string
+  delete: boolean
+  json: boolean
+  olderThanDays?: number
+  provider?: string
+}
+
+/** Options for `payload-video-streaming orphans`. */
+export const parseOrphansArgs = (argv: string[]): OrphansCliOptions => {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      'all-creators': { type: 'boolean' },
+      config: { type: 'string' },
+      creator: { type: 'string' },
+      delete: { type: 'boolean' },
+      json: { type: 'boolean' },
+      'older-than': { type: 'string' },
+      provider: { type: 'string' },
+    },
+    strict: true,
+  })
+  if (values['all-creators'] && values.creator !== undefined) {
+    throw new Error('Pass either --creator or --all-creators, not both')
+  }
+  if (values.creator !== undefined && !values.creator.trim()) {
+    throw new Error('--creator needs a value')
+  }
+  let olderThanDays: number | undefined
+  if (values['older-than'] !== undefined) {
+    olderThanDays = Number(values['older-than'])
+    if (values['older-than'].trim() === '' || !(Number.isFinite(olderThanDays) && olderThanDays >= 0)) {
+      throw new Error(`--older-than must be a number of days, 0 or more (got "${values['older-than']}")`)
+    }
+  }
+  return {
+    config: values.config,
+    creator: values['all-creators'] ? null : values.creator,
+    delete: Boolean(values.delete),
+    json: Boolean(values.json),
+    olderThanDays,
+    provider: values.provider,
+  }
+}
+
 export type WebhooksCliOptions = {
   apiRoute: string
   check: boolean
@@ -142,6 +190,14 @@ Commands:
       --force           With --register: replace a different URL that is already registered
       --collection <slug>  The videos collection (default: videos)
       --api-route <path>   Payload's API route (default: /api)
+  orphans             List provider videos no document references (a dry run); --delete deletes them
+      --delete          Delete the orphans listed (default: only list them)
+      --older-than <days>  Skip videos newer than this (default: orphans.olderThanDays, 7)
+      --creator <value>    Only videos with this creator (default: orphans.creator)
+      --all-creators    Consider every video in the account, whoever created it
+      --provider <id>   Only this provider (default: all)
+      --config <path>   Payload config (default: PAYLOAD_CONFIG_PATH or Payload's usual locations)
+      --json            Print the result as JSON
   migrate-cf-stream   Migrate payload-cf-stream documents to the payload-video-streaming schema
       --from <slug>     The old collection (default: cf-stream-videos)
       --to <slug>       The new collection (default: the plugin's; same as --from to migrate in place)

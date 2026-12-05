@@ -327,6 +327,41 @@ export type VideoPluginOptions = {
         /** Task slug. Default `videoSyncPending`. */
         slug?: string
       }
+  /**
+   * Orphan cleanup (`getVideo(payload).cleanupOrphans()`, `npx payload-video-streaming orphans`): finds
+   * provider videos that no document references, and deletes them when asked. See docs/orphans.md.
+   */
+  orphans?: {
+    /**
+     * Only consider provider videos with this `creator`, so videos other apps keep in a shared account
+     * are never touched. `false` considers every video. Default: the value `upload.creator` returns for
+     * a request without a user, if it returns one (a constant creator for this site); otherwise every video.
+     */
+    creator?: false | string
+    /** Videos created less than this many days ago are skipped, so uploads in progress are kept. Default 7. */
+    olderThanDays?: number
+    /**
+     * Registers a Payload jobs task (default slug `videoCleanupOrphans`) that runs the cleanup. Like
+     * `syncPendingTask`: queue it yourself, or pass `cron` (or `schedule`). It only reports (a dry
+     * run, logged and stored as the job's output) unless `dryRun: false`. Default: off.
+     */
+    task?:
+      | boolean
+      | {
+          /** With `cron`, also add a `jobs.autoRun` entry for `queue`. Default `true`. */
+          autoRun?: boolean
+          /** Cron expression, 5 fields (or 6 with seconds), e.g. `'0 3 * * 0'` (Sundays at 03:00). */
+          cron?: string
+          /** `false` deletes the orphans it finds. Default `true`: report only. */
+          dryRun?: boolean
+          /** Jobs queue the task is scheduled on. Default `videos`. */
+          queue?: string
+          /** Full Payload jobs schedule. Takes precedence over `cron`/`queue`. */
+          schedule?: TaskConfig['schedule']
+          /** Task slug. Default `videoCleanupOrphans`. */
+          slug?: string
+        }
+  }
   /** Defaults for new videos, for every provider. */
   upload?: {
     /**
@@ -388,6 +423,18 @@ export type ResolvedVideoOptions = {
     embeddedFields: string[]
     populateOnRead: boolean
   }
+  orphans: {
+    creator?: false | string
+    olderThanDays: number
+    task?: {
+      autoRun: boolean
+      cron?: string
+      dryRun: boolean
+      queue: string
+      schedule?: TaskConfig['schedule']
+      slug: string
+    }
+  }
   providers: VideoProvider[]
   syncPendingTask?: {
     autoRun: boolean
@@ -442,6 +489,51 @@ export type AdoptExistingResult = {
   created: number
   /** Assets that already had a document. */
   skipped: number
+}
+
+/** A provider video found by `cleanupOrphans()`. */
+export type OrphanVideo = {
+  assetId: string
+  /** ISO timestamp. */
+  createdAt: null | string
+  creator: null | string
+  /** Why deleting it failed (it's tried again on the next run). */
+  deleteError?: string
+  /** True once deleted (only with `dryRun: false`). */
+  deleted: boolean
+  /** Seconds. */
+  duration: null | number
+  provider: string
+  /**
+   * `unreferenced`: no document references it. `failedDelete`: its document was deleted, but deleting
+   * the video at the provider failed then. These are included whatever their age or creator.
+   */
+  reason: 'failedDelete' | 'unreferenced'
+  /** Bytes, when the provider reports it. */
+  size: null | number
+  status: null | string
+  title: null | string
+}
+
+/** Result of `cleanupOrphans()`. */
+export type CleanupOrphansResult = {
+  /** The creator filter used; null when every video was considered. */
+  creator: null | string
+  /** Orphans deleted (0 in a dry run). */
+  deleted: number
+  /** True when nothing was deleted (the default). */
+  dryRun: boolean
+  /** Orphans whose delete failed. */
+  failed: number
+  olderThanDays: number
+  /** What would be deleted (dry run), or what was. */
+  orphans: OrphanVideo[]
+  /** Providers that were checked. */
+  providers: string[]
+  /** Unreferenced videos skipped because they're newer than `olderThanDays` (or have no creation date). */
+  recent: number
+  /** Provider videos listed (that match the creator filter). */
+  scanned: number
 }
 
 /** Result of `createUpload()` / `POST /upload`. */

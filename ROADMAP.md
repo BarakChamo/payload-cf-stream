@@ -27,7 +27,6 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | Chapters and AI metadata | Content | M | Mux and Bunny |
 | [Viewing stats](#viewing-stats) | Insight | M | Needs the Account Analytics token permission |
 | [Storage and lifecycle](#storage-and-lifecycle) | Insight | S | The storage-usage API call already exists in the client |
-| [Orphan cleanup](#orphan-cleanup) | Platform | S–M | Finds and deletes provider videos no document references |
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
 | [Extra audio tracks](#extra-audio-tracks) | Editing | M | Dubs and other languages ([#4](https://github.com/BarakChamo/payload-video-streaming/issues/4)) |
 | [Watermark profiles](#watermark-profiles) | Editing | M | Today only a watermark ID can be passed at upload ([#3](https://github.com/BarakChamo/payload-video-streaming/issues/3)) |
@@ -47,16 +46,6 @@ Minutes viewed and view counts per video, over a selectable period, shown in the
 
 - A storage dashboard showing minutes stored against your plan limit (`GET /stream/storage-usage`, already wrapped by the client).
 - An editable `scheduledDeletion` date per video. Cloudflare requires it to be at least 30 days after upload, and clips don't inherit it.
-
-### Orphan cleanup
-
-Deleting a document deletes its provider video, but when that provider call fails (an outage, a revoked token), the document is gone and the video stays, referenced by nothing. Videos uploaded straight to the provider, or left from documents deleted with `deleteFromProvider: false`, end up the same way.
-
-- **Find:** page through each provider's videos (`listAssets`, already used by `adoptExisting()`) and report the ones no document references by asset id, including `replacedAssetId`. Filter by `creator`, so videos other apps put in a shared account aren't touched.
-- **Review, then delete:** a dry run by default, listing what would be deleted (id, title, created date, size or duration). Deleting needs an explicit confirmation, and skips videos newer than a grace period, so uploads in progress aren't removed.
-- **Where:** a server API call (`getVideo(payload).cleanupOrphans({ dryRun, olderThanDays, creator })`), a CLI command (`npx payload-video-streaming orphans`), and an optional jobs task. The admin could show the count with a review screen for users with unrestricted `delete` access.
-- **Failed deletes:** log the provider video so the next cleanup run picks it up, rather than retrying inside the delete request.
-- **Providers:** Cloudflare, Mux and Bunny all list and delete videos. Mux uploads that never became assets expire on their own.
 
 ## Editing
 
@@ -108,6 +97,9 @@ Several providers (including two Cloudflare accounts, with different `id`s) can 
 - **A provider SDK as a runtime dependency.** The plugin calls providers with plain `fetch`; SDKs are only used for their types at development time.
 
 ## Done
+
+- **Orphan cleanup** (unreleased): finds provider videos no document references and deletes them after a dry run, from the CLI (`npx payload-video-streaming orphans`), the server API (`cleanupOrphans()`) or an opt-in jobs task, with a grace period and a creator filter for shared accounts. Failed provider deletes are recorded and retried by the next run ([docs](./docs/orphans.md)).
+  - Still open: an admin count and review screen for users with unrestricted `delete` access.
 
 - **Admin translations** (0.4.0): every admin string goes through Payload's i18n under the `payload-video-streaming` namespace; English ships, and your config's translations override it ([docs](./docs/i18n.md)).
 - **Review hardening** (0.3.0–0.4.0): signed playback as one setting per provider, the admin UI on Payload's design tokens and components, embedded videos limited to player fields, field access in endpoint responses, provider endpoint access, and fixes from a review against each provider's docs (see the [changelog](./CHANGELOG.md)).

@@ -84,6 +84,7 @@ export const muxAssetToNeutral = (asset: MuxAsset): NeutralAsset => {
     status,
     thumbnailTime: typeof asset.thumbnail_time === 'number' ? asset.thumbnail_time : null,
     title: asset.meta?.title ?? null,
+    uploadId: asset.upload_id ?? null,
     width: positive(video?.max_width),
   }
 }

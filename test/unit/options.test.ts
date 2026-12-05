@@ -130,6 +130,52 @@ describe('videoPlugin jobs wiring', () => {
     expect(config.jobs?.tasks?.[0]?.schedule).toBeUndefined()
     expect(config.jobs?.autoRun).toBeUndefined()
   })
+
+  it('registers the orphan cleanup task only when asked, next to the sync task', () => {
+    expect(tasksOf(apply({ orphans: { olderThanDays: 3 } }))).toEqual([])
+    const config = apply({ orphans: { task: { cron: '0 3 * * 0' } }, syncPendingTask: { cron: '*/5 * * * *' } })
+    expect(tasksOf(config)).toEqual(['videoSyncPending', 'videoCleanupOrphans'])
+    expect(config.jobs!.tasks!.find((t) => t.slug === 'videoCleanupOrphans')!.schedule).toEqual([{ cron: '0 3 * * 0', queue: 'videos' }])
+    expect(config.jobs!.autoRun).toEqual([
+      { cron: '*/5 * * * *', queue: 'videos' },
+      { cron: '0 3 * * 0', queue: 'videos' },
+    ])
+    const disabled = apply({ disabled: true, orphans: { task: { cron: '0 3 * * 0' } }, providers: [] })
+    expect(tasksOf(disabled)).toEqual(['videoCleanupOrphans'])
+    expect(disabled.jobs?.autoRun).toBeUndefined()
+  })
+})
+
+describe('orphan cleanup options', () => {
+  it('defaults to a 7-day grace period, no creator and no task', () => {
+    expect(resolveOptions(base).orphans).toEqual({ olderThanDays: 7 })
+  })
+
+  it('resolves the creator, grace period and task', () => {
+    expect(resolveOptions({ ...base, orphans: { creator: 'my-site', olderThanDays: 0 } }).orphans).toEqual({ creator: 'my-site', olderThanDays: 0 })
+    expect(resolveOptions({ ...base, orphans: { creator: false } }).orphans.creator).toBe(false)
+    expect(resolveOptions({ ...base, orphans: { task: true } }).orphans.task).toEqual({
+      autoRun: false,
+      cron: undefined,
+      dryRun: true,
+      queue: 'videos',
+      schedule: undefined,
+      slug: 'videoCleanupOrphans',
+    })
+    expect(
+      resolveOptions({ ...base, orphans: { task: { autoRun: false, cron: '0 3 * * *', dryRun: false, queue: 'nightly', slug: 'orphans' } } }).orphans.task,
+    ).toEqual({ autoRun: false, cron: '0 3 * * *', dryRun: false, queue: 'nightly', schedule: [{ cron: '0 3 * * *', queue: 'nightly' }], slug: 'orphans' })
+  })
+
+  it.each([
+    [{ olderThanDays: -1 }, /olderThanDays/],
+    [{ olderThanDays: Number.NaN }, /olderThanDays/],
+    [{ creator: '' }, /orphans.creator/],
+    [{ creator: 42 }, /orphans.creator/],
+    [{ task: { cron: 'weekly' } }, /orphans.task.cron/],
+  ])('rejects invalid orphans option %#', (orphans, error) => {
+    expect(() => resolveOptions({ ...base, orphans: orphans as never })).toThrow(error)
+  })
 })
 
 describe('member upload options', () => {

@@ -67,6 +67,8 @@ export type NeutralAsset = {
   /** The provider-side name of the asset (Cloudflare `meta.name`), used as the title when adopting. */
   title?: null | string
   uploadedAt?: null | string
+  /** The upload the asset came from, for two-step providers (Mux), so documents still pending match it. */
+  uploadId?: null | string
   width?: null | number
 }
 
