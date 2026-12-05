@@ -7,13 +7,13 @@ export type { VideoJSXConvertersArgs } from '../frontend/converters.js'
 export { videoJSXConverters } from '../frontend/converters.js'
 export type { VideoPlayerOptions, VideoSource } from '../frontend/source.js'
 export {
-  blockPlayerOptions,
-  getVideoSource,
-  IFRAME_PARAMS,
-  isVideoSourceExpired,
-  videoAspectRatio,
-  videoDocId,
-  videoIframeSrc,
+	blockPlayerOptions,
+	getVideoSource,
+	IFRAME_PARAMS,
+	isVideoSourceExpired,
+	videoAspectRatio,
+	videoDocId,
+	videoIframeSrc,
 } from '../frontend/source.js'
 export type { UseVideoSourceOptions, UseVideoSourceResult } from '../frontend/useVideoSource.js'
 export { useVideoSource } from '../frontend/useVideoSource.js'
@@ -22,9 +22,9 @@ export { Video, VideoBlock } from '../frontend/Video.js'
 export type { VideoPlayerComponent, VideoPlayerProps } from '../frontend/VideoIframe.js'
 export { VideoFrame, VideoIframe, VideoPlaceholder } from '../frontend/VideoIframe.js'
 export type {
-  VideoUploaderControls,
-  VideoUploaderProps,
-  VideoUploaderState,
+	VideoUploaderControls,
+	VideoUploaderProps,
+	VideoUploaderState,
 } from '../frontend/VideoUploader.js'
 export { VideoUploader } from '../frontend/VideoUploader.js'
 export type { UseVideoStatusOptions, UseVideoStatusResult } from '../frontend/useVideoStatus.js'
@@ -33,9 +33,17 @@ export { useVideoStatus } from '../frontend/useVideoStatus.js'
 export { createPluginApi, VideoApiError } from '../components/api.js'
 export type { PluginApi } from '../components/api.js'
 export { uploadVideoFile } from '../components/uploadFile.js'
-export type { VideoUploadCallbacks, VideoUploadController, VideoUploadOptions } from '../components/uploadFile.js'
+export type {
+	VideoUploadCallbacks,
+	VideoUploadController,
+	VideoUploadOptions,
+} from '../components/uploadFile.js'
 export { useUploadQueue } from '../components/useUploadQueue.js'
-export type { QueuedUpload, QueuedUploadStatus, UploadQueueOptions } from '../components/useUploadQueue.js'
+export type {
+	QueuedUpload,
+	QueuedUploadStatus,
+	UploadQueueOptions,
+} from '../components/useUploadQueue.js'
 export { useVideoUpload } from '../components/useVideoUpload.js'
 export type { UploadState } from '../components/useVideoUpload.js'
 // Mux Data for your own player (pass in `mux-embed`).

@@ -1,5 +1,5 @@
 /**
- * Compile-time checks that our hand-written Cloudflare types agree with the official SDK's.
+ * @description Compile-time checks that our hand-written Cloudflare types agree with the official SDK's.
  * `cloudflare` is a dev dependency used for its types only: this file emits no code and its
  * declarations reference nothing (`scripts/check-dist.ts` verifies that).
  */
@@ -8,7 +8,8 @@ import type { Video } from 'cloudflare/resources/stream/stream'
 
 import type { StreamAudioTrack, StreamVideoState } from './types.js'
 
-type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+type Equals<A, B> =
+	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type Assert<T extends true> = T
 
 type SdkState = NonNullable<NonNullable<Video['status']>['state']>
@@ -17,5 +18,7 @@ type SdkState = NonNullable<NonNullable<Video['status']>['state']>
 type _States = Assert<Equals<SdkState, StreamVideoState>>
 
 // Audio track statuses and fields match the SDK's.
-type _AudioStatus = Assert<Equals<NonNullable<Audio['status']>, NonNullable<StreamAudioTrack['status']>>>
+type _AudioStatus = Assert<
+	Equals<NonNullable<Audio['status']>, NonNullable<StreamAudioTrack['status']>>
+>
 type _AudioKeys = Assert<Equals<keyof Audio, keyof StreamAudioTrack>>

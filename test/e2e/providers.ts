@@ -1,90 +1,98 @@
 /**
- * What the E2E suites expect from each provider's fake: the shape of its delivery URLs and how its
+ * @description What the E2E suites expect from each provider's fake: the shape of its delivery URLs and how its
  * uploads travel. Everything else in the suites is provider-neutral.
  */
 export type E2EDoc = { assetId: string; playbackId?: null | string }
 
 type ProviderExpectations = {
-  /** HLS URL of a video (fake or real). */
-  hls: RegExp
-  /** How the iframe player's path ends for a (public) video (fake or real). */
-  iframePath: (doc: E2EDoc) => string
-  /** Query of the iframe for the hero block in the frontend suite (autoplay, loop, start at 1 s). */
-  iframeBlockParams: Record<string, string>
-  /** An HLS master playlist request. */
-  manifest: RegExp
-  /** The id the fake player page shows. */
-  playerId: (doc: E2EDoc) => string
-  poster: (doc: E2EDoc) => RegExp
-  /** An HLS media segment (or init segment) request. */
-  segment: RegExp
-  /** A signed iframe URL. */
-  signedIframe: RegExp
-  /**
-   * True when the dev app can't sign on the server (no signing key; Cloudflare then signs through its
-   * /token API from the playback endpoint, in the browser's request). Mux signs locally with the key
-   * the dev app gets from its fake.
-   */
-  signsInBrowser: boolean
-  /** The signed token takes the place of the video id in URLs (Cloudflare). */
-  tokenReplacesId: boolean
-  /** The browser's upload requests that carry file data, to hold them in pause/resume tests. */
-  uploadRequests: { method: string; url: string }
+	/** @description HLS URL of a video (fake or real). */
+	hls: RegExp
+	/** @description How the iframe player's path ends for a (public) video (fake or real). */
+	iframePath: (doc: E2EDoc) => string
+	/**
+	 * @description Query of the iframe for the hero block in the frontend suite (autoplay, loop,
+	 * start at 1 s).
+	 */
+	iframeBlockParams: Record<string, string>
+	/** @description An HLS master playlist request. */
+	manifest: RegExp
+	/** @description The id the fake player page shows. */
+	playerId: (doc: E2EDoc) => string
+	poster: (doc: E2EDoc) => RegExp
+	/** @description An HLS media segment (or init segment) request. */
+	segment: RegExp
+	/** @description A signed iframe URL. */
+	signedIframe: RegExp
+	/**
+	 * @description True when the dev app can't sign on the server (no signing key; Cloudflare then
+	 * signs through its /token API from the playback endpoint, in the browser's request). Mux signs
+	 * locally with the key the dev app gets from its fake.
+	 */
+	signsInBrowser: boolean
+	/** @description The signed token takes the place of the video id in URLs (Cloudflare). */
+	tokenReplacesId: boolean
+	/**
+	 * @description The browser's upload requests that carry file data, to hold them in pause/resume
+	 * tests.
+	 */
+	uploadRequests: { method: string; url: string }
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export const PROVIDER_EXPECTATIONS: Record<string, ProviderExpectations> = {
-  cloudflare: {
-    iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', startTime: '1s' },
-    hls: /manifest\/video\.m3u8$/,
-    iframePath: (doc) => `/${doc.assetId}/iframe`,
-    manifest: /\/delivery\/[^/]+\/manifest\/video\.m3u8$/,
-    playerId: (doc) => doc.assetId,
-    poster: (doc) => new RegExp(`/delivery/${escape(doc.assetId)}/thumbnails/thumbnail\\.jpg`),
-    segment: /\/delivery\/.+\/manifest\/.+\.(m4s|mp4)$/,
-    signedIframe: /\/[\w-]+\.[\w-]+\.[\w-]+\/iframe/,
-    signsInBrowser: true,
-    tokenReplacesId: true,
-    uploadRequests: { method: 'PATCH', url: '**/tus/**' },
-  },
-  mux: {
-    iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', 'start-time': '1' },
-    hls: /\/[^/]+\.m3u8(\?|$)/,
-    iframePath: (doc) => `/${doc.playbackId}`,
-    manifest: /\/stream\/[^/]+\.m3u8(\?|$)/,
-    playerId: (doc) => doc.playbackId!,
-    poster: (doc) => new RegExp(`/image/${escape(doc.playbackId!)}/thumbnail\\.jpg`),
-    segment: /\/stream\/[^/]+\/[^/?]+\.(m4s|mp4)(\?|$)/,
-    signedIframe: /\/[^/?]+\?(.+&)?playback-token=[\w-]+\.[\w-]+\.[\w-]+/,
-    signsInBrowser: false,
-    tokenReplacesId: false,
-    uploadRequests: { method: 'PUT', url: '**/upload/**' },
-  },
-  bunny: {
-    // Bunny's player has its own parameter names, and autoplay is always explicit.
-    iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', t: '1s' },
-    hls: /\/playlist\.m3u8(\?|$)/,
-    iframePath: (doc) => `/${doc.assetId}`,
-    manifest: /\/cdn\/.+\/playlist\.m3u8(\?|$)/,
-    playerId: (doc) => doc.assetId,
-    poster: (doc) => new RegExp(`/cdn/${escape(doc.assetId)}/thumbnail\\.jpg`),
-    segment: /\/cdn\/.+\/[\w-]+\.(m4s|mp4)(\?|$)/,
-    signedIframe: /[?&]token=[0-9a-f]+/,
-    // Signing is a library setting on Bunny, done locally on the server (see test/int/bunny).
-    signsInBrowser: false,
-    tokenReplacesId: false,
-    uploadRequests: { method: 'PATCH', url: '**/tusupload/**' },
-  },
+	cloudflare: {
+		iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', startTime: '1s' },
+		hls: /manifest\/video\.m3u8$/,
+		iframePath: (doc) => `/${doc.assetId}/iframe`,
+		manifest: /\/delivery\/[^/]+\/manifest\/video\.m3u8$/,
+		playerId: (doc) => doc.assetId,
+		poster: (doc) => new RegExp(`/delivery/${escape(doc.assetId)}/thumbnails/thumbnail\\.jpg`),
+		segment: /\/delivery\/.+\/manifest\/.+\.(m4s|mp4)$/,
+		signedIframe: /\/[\w-]+\.[\w-]+\.[\w-]+\/iframe/,
+		signsInBrowser: true,
+		tokenReplacesId: true,
+		uploadRequests: { method: 'PATCH', url: '**/tus/**' },
+	},
+	mux: {
+		iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', 'start-time': '1' },
+		hls: /\/[^/]+\.m3u8(\?|$)/,
+		iframePath: (doc) => `/${doc.playbackId}`,
+		manifest: /\/stream\/[^/]+\.m3u8(\?|$)/,
+		playerId: (doc) => doc.playbackId!,
+		poster: (doc) => new RegExp(`/image/${escape(doc.playbackId!)}/thumbnail\\.jpg`),
+		segment: /\/stream\/[^/]+\/[^/?]+\.(m4s|mp4)(\?|$)/,
+		signedIframe: /\/[^/?]+\?(.+&)?playback-token=[\w-]+\.[\w-]+\.[\w-]+/,
+		signsInBrowser: false,
+		tokenReplacesId: false,
+		uploadRequests: { method: 'PUT', url: '**/upload/**' },
+	},
+	bunny: {
+		// Bunny's player has its own parameter names, and autoplay is always explicit.
+		iframeBlockParams: { autoplay: 'true', loop: 'true', muted: 'true', t: '1s' },
+		hls: /\/playlist\.m3u8(\?|$)/,
+		iframePath: (doc) => `/${doc.assetId}`,
+		manifest: /\/cdn\/.+\/playlist\.m3u8(\?|$)/,
+		playerId: (doc) => doc.assetId,
+		poster: (doc) => new RegExp(`/cdn/${escape(doc.assetId)}/thumbnail\\.jpg`),
+		segment: /\/cdn\/.+\/[\w-]+\.(m4s|mp4)(\?|$)/,
+		signedIframe: /[?&]token=[0-9a-f]+/,
+		// Signing is a library setting on Bunny, done locally on the server (see test/int/bunny).
+		signsInBrowser: false,
+		tokenReplacesId: false,
+		uploadRequests: { method: 'PATCH', url: '**/tusupload/**' },
+	},
 }
 
 export const E2E_PROVIDER = process.env.VIDEO_PROVIDER || 'cloudflare'
 
-/** The expectations for the provider under test. */
+/** @description The expectations for the provider under test. */
 export const expected = (): ProviderExpectations => {
-  const found = PROVIDER_EXPECTATIONS[E2E_PROVIDER]
-  if (!found) {
-    throw new Error(`No E2E expectations for VIDEO_PROVIDER=${E2E_PROVIDER} (add them to test/e2e/providers.ts)`)
-  }
-  return found
+	const found = PROVIDER_EXPECTATIONS[E2E_PROVIDER]
+	if (!found) {
+		throw new Error(
+			`No E2E expectations for VIDEO_PROVIDER=${E2E_PROVIDER} (add them to test/e2e/providers.ts)`,
+		)
+	}
+	return found
 }

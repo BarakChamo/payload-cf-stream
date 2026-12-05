@@ -1,5 +1,5 @@
 /**
- * Serverless alternative to `jobs.autoRun`: a Next.js route handler called by your host's scheduler
+ * @description Serverless alternative to `jobs.autoRun`: a Next.js route handler called by your host's scheduler
  * (e.g. Vercel Cron, Cloudflare Cron Triggers, GitHub Actions).
  *
  * Place it at `app/api/cron/sync-videos/route.ts` and protect it with a shared secret.
@@ -10,11 +10,11 @@ import { getPayload } from 'payload'
 import { getVideo } from 'payload-video-streaming'
 
 export const GET = async (request: Request): Promise<Response> => {
-  if (request.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
-    return new Response('Unauthorized', { status: 401 })
-  }
-  const payload = await getPayload({ config })
-  const result = await getVideo(payload).syncPending({ limit: 100 })
-  // → { checked, missing, failed }
-  return Response.json(result)
+	if (request.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+		return new Response('Unauthorized', { status: 401 })
+	}
+	const payload = await getPayload({ config })
+	const result = await getVideo(payload).syncPending({ limit: 100 })
+	// → { checked, missing, failed }
+	return Response.json(result)
 }

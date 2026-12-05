@@ -1,6 +1,6 @@
 /**
- * Deletes every Bunny Stream video created by the live test suite (titled "payload-video-streaming live: …").
- * Usage: npm run cleanup:live:bunny
+ * @description Deletes every Bunny Stream video created by the live test suite (titled
+ * "payload-video-streaming live: …"). Usage: npm run cleanup:live:bunny.
  */
 import { BunnyStreamClient } from '../src/providers/bunny/client.js'
 import '../test/helpers/env.js'
@@ -9,17 +9,17 @@ import '../test/helpers/dns-over-https.js' // when VIDEO_LIVE_DNS_OVER_HTTPS=tru
 const libraryId = process.env.BUNNY_STREAM_LIBRARY_ID
 const apiKey = process.env.BUNNY_STREAM_API_KEY
 if (!libraryId || !apiKey) {
-  console.error('BUNNY_STREAM_LIBRARY_ID and BUNNY_STREAM_API_KEY are required')
-  process.exit(1)
+	console.error('BUNNY_STREAM_LIBRARY_ID and BUNNY_STREAM_API_KEY are required')
+	process.exit(1)
 }
 const client = new BunnyStreamClient({ apiKey, libraryId })
 let removed = 0
 for (const search of ['payload-video-streaming live', 'pvs-import-']) {
-  const { items = [] } = await client.listVideos({ itemsPerPage: 1000, search })
-  for (const video of items ?? []) {
-    await client.deleteVideo(video.guid)
-    removed++
-    console.log(`deleted ${video.guid} (${video.title})`)
-  }
+	const { items = [] } = await client.listVideos({ itemsPerPage: 1000, search })
+	for (const video of items ?? []) {
+		await client.deleteVideo(video.guid)
+		removed++
+		console.log(`deleted ${video.guid} (${video.title})`)
+	}
 }
 console.log(`done – ${removed} test video(s) removed`)

@@ -1,75 +1,86 @@
 /**
- * Changelog helpers for the release workflows.
+ * @description Changelog helpers for the release workflows.
  *
- *   tsx scripts/release.ts changelog <version> [date]   move "## Unreleased" entries under "## <version> (<date>)"
- *   tsx scripts/release.ts notes <version>              print that version's changelog section
+ * Tsx scripts/release.ts changelog <version> [date] move "## Unreleased" entries under "##
+ * <version> (<date>)" tsx scripts/release.ts notes <version> print that version's changelog
+ * section.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const UNRELEASED = '## Unreleased'
 
-const sectionBounds = (changelog: string, heading: RegExp): null | { bodyStart: number; end: number; start: number } => {
-  const lines = changelog.split('\n')
-  let offset = 0
-  let start = -1
-  let bodyStart = -1
-  for (const line of lines) {
-    if (start === -1 && heading.test(line)) {
-      start = offset
-      bodyStart = offset + line.length + 1
-    } else if (start !== -1 && line.startsWith('## ')) {
-      return { bodyStart, end: offset, start }
-    }
-    offset += line.length + 1
-  }
-  return start === -1 ? null : { bodyStart, end: changelog.length, start }
+const sectionBounds = (
+	changelog: string,
+	heading: RegExp,
+): null | { bodyStart: number; end: number; start: number } => {
+	const lines = changelog.split('\n')
+	let offset = 0
+	let start = -1
+	let bodyStart = -1
+	for (const line of lines) {
+		if (start === -1 && heading.test(line)) {
+			start = offset
+			bodyStart = offset + line.length + 1
+		} else if (start !== -1 && line.startsWith('## ')) {
+			return { bodyStart, end: offset, start }
+		}
+		offset += line.length + 1
+	}
+	return start === -1 ? null : { bodyStart, end: changelog.length, start }
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Moves the "Unreleased" entries under a new version heading and leaves an empty "Unreleased" section on top. */
+/**
+ * @description Moves the "Unreleased" entries under a new version heading and leaves an empty
+ * "Unreleased" section on top.
+ */
 export const releaseChangelog = (changelog: string, version: string, date: string): string => {
-  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`Not a semver version: ${version}`)
-  if (sectionBounds(changelog, new RegExp(`^## ${escape(version)}( |$)`))) {
-    throw new Error(`CHANGELOG.md already has a section for ${version}`)
-  }
-  const unreleased = sectionBounds(changelog, /^## Unreleased\s*$/)
-  if (!unreleased) throw new Error(`CHANGELOG.md has no "${UNRELEASED}" section`)
-  const body = changelog.slice(unreleased.bodyStart, unreleased.end).trim()
-  if (!body) throw new Error(`The "${UNRELEASED}" section of CHANGELOG.md is empty. Add the changes in this release first.`)
-  return (
-    changelog.slice(0, unreleased.start) +
-    `${UNRELEASED}\n\n## ${version} (${date})\n\n${body}\n\n` +
-    changelog.slice(unreleased.end)
-  )
+	if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version))
+		throw new Error(`Not a semver version: ${version}`)
+	if (sectionBounds(changelog, new RegExp(`^## ${escape(version)}( |$)`))) {
+		throw new Error(`CHANGELOG.md already has a section for ${version}`)
+	}
+	const unreleased = sectionBounds(changelog, /^## Unreleased\s*$/)
+	if (!unreleased) throw new Error(`CHANGELOG.md has no "${UNRELEASED}" section`)
+	const body = changelog.slice(unreleased.bodyStart, unreleased.end).trim()
+	if (!body)
+		throw new Error(
+			`The "${UNRELEASED}" section of CHANGELOG.md is empty. Add the changes in this release first.`,
+		)
+	return (
+		changelog.slice(0, unreleased.start) +
+		`${UNRELEASED}\n\n## ${version} (${date})\n\n${body}\n\n` +
+		changelog.slice(unreleased.end)
+	)
 }
 
-/** The body of a version's changelog section, used as GitHub release notes. */
+/** @description The body of a version's changelog section, used as GitHub release notes. */
 export const releaseNotes = (changelog: string, version: string): string => {
-  const bounds = sectionBounds(changelog, new RegExp(`^## ${escape(version)}( |$)`))
-  if (!bounds) throw new Error(`CHANGELOG.md has no section for ${version}`)
-  const body = changelog.slice(bounds.bodyStart, bounds.end).trim()
-  if (!body) throw new Error(`The CHANGELOG.md section for ${version} is empty`)
-  return body + '\n'
+	const bounds = sectionBounds(changelog, new RegExp(`^## ${escape(version)}( |$)`))
+	if (!bounds) throw new Error(`CHANGELOG.md has no section for ${version}`)
+	const body = changelog.slice(bounds.bodyStart, bounds.end).trim()
+	if (!body) throw new Error(`The CHANGELOG.md section for ${version} is empty`)
+	return body + '\n'
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [command, version, date = new Date().toISOString().slice(0, 10)] = process.argv.slice(2)
-  const file = new URL('../CHANGELOG.md', import.meta.url)
-  try {
-    if (!version) throw new Error('Usage: release.ts <changelog|notes> <version> [date]')
-    const changelog = readFileSync(file, 'utf8')
-    if (command === 'changelog') {
-      writeFileSync(file, releaseChangelog(changelog, version, date))
-      console.log(`CHANGELOG.md: moved Unreleased entries under ${version} (${date})`)
-    } else if (command === 'notes') {
-      process.stdout.write(releaseNotes(changelog, version))
-    } else {
-      throw new Error(`Unknown command: ${command}`)
-    }
-  } catch (error) {
-    console.error((error as Error).message)
-    process.exit(1)
-  }
+	const [command, version, date = new Date().toISOString().slice(0, 10)] = process.argv.slice(2)
+	const file = new URL('../CHANGELOG.md', import.meta.url)
+	try {
+		if (!version) throw new Error('Usage: release.ts <changelog|notes> <version> [date]')
+		const changelog = readFileSync(file, 'utf8')
+		if (command === 'changelog') {
+			writeFileSync(file, releaseChangelog(changelog, version, date))
+			console.log(`CHANGELOG.md: moved Unreleased entries under ${version} (${date})`)
+		} else if (command === 'notes') {
+			process.stdout.write(releaseNotes(changelog, version))
+		} else {
+			throw new Error(`Unknown command: ${command}`)
+		}
+	} catch (error) {
+		console.error((error as Error).message)
+		process.exit(1)
+	}
 }

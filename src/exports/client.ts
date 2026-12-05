@@ -15,9 +15,17 @@ export type { PosterPickerClientProps } from '../components/PosterPicker.js'
 export { ThumbnailCell } from '../components/ThumbnailCell.js'
 export { Uploader } from '../components/Uploader.js'
 export { uploadVideoFile } from '../components/uploadFile.js'
-export type { VideoUploadCallbacks, VideoUploadController, VideoUploadOptions } from '../components/uploadFile.js'
+export type {
+	VideoUploadCallbacks,
+	VideoUploadController,
+	VideoUploadOptions,
+} from '../components/uploadFile.js'
 export { useUploadQueue } from '../components/useUploadQueue.js'
-export type { QueuedUpload, QueuedUploadStatus, UploadQueueOptions } from '../components/useUploadQueue.js'
+export type {
+	QueuedUpload,
+	QueuedUploadStatus,
+	UploadQueueOptions,
+} from '../components/useUploadQueue.js'
 export { useVideoUpload } from '../components/useVideoUpload.js'
 export type { UploadState } from '../components/useVideoUpload.js'
 export { createPluginApi, VideoApiError } from '../components/api.js'
