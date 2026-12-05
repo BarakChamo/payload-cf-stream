@@ -12,7 +12,7 @@ Cloudflare Stream, Mux and Bunny Stream are supported (see the README's feature 
 - **Live video:** Cloudflare Stream Live, Mux live streams, Bunny live — to be planned for all three together.
 - **Chapters and AI metadata:** Mux chapters text tracks plus Robots jobs (`generate-chapters`, `summarize`); Bunny `chapters` on the video plus `POST /videos/{id}/smart` (title, description, chapters). Cloudflare has neither. Editors review generated text before it's published, like generated captions.
 - **Single-provider options:** Bunny `enabledResolutions` at upload. (Cloudflare's upload `expiry` and `scheduledDeletion` are options already: `upload.expiryMinutes`, `upload.scheduledDeletionDays`.)
-- **Provider verification:** the behaviours still listed as unverified in each guide, e.g. Bunny's token authentication (`token_ignore_params`), which needs a library with token authentication turned on.
+- **Provider verification:** the behaviours still listed as unverified in each guide, e.g. Bunny's AI caption language tags and player `t` format. (Bunny's embed and CDN token authentication, including `token_ignore_params`, were verified on 2026-12-05.)
 
 The Cloudflare details below were checked against the [Stream docs](https://developers.cloudflare.com/stream/) and [API reference](https://developers.cloudflare.com/api/resources/stream/) in December 2026. Re-check them when work starts, because the API changes.
 
