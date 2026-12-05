@@ -1,5 +1,7 @@
 import type { PayloadRequest } from 'payload'
 
+import { absoluteUrl } from './request.js'
+
 /**
  * The absolute URL of a document in an upload collection (an id, or the document when populated), so
  * providers can fetch it. An editor may only use images they can read; internal writes (no user) aren't
@@ -29,9 +31,5 @@ export const resolveImageUrl = async (
   if (!url) {
     return null
   }
-  if (/^https?:\/\//.test(url)) {
-    return url
-  }
-  const base = req.payload.config.serverURL || (req.url ? new URL(req.url).origin : '')
-  return `${base.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}`
+  return absoluteUrl(url, req) ?? url
 }

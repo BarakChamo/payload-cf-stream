@@ -97,6 +97,7 @@ Nothing Bunny-specific is installed in your app. The provider calls Bunny's REST
 | Signed playback | optional, per library | Bunny's embed and CDN token authentication, off unless you turn it on; `signedPlayback` (`BUNNY_STREAM_SIGNED_PLAYBACK`) matches it, on by default when a token key is set. See below. The admin shows it read-only |
 | Allowed origins | per library | Use the library's allowed referrers in Bunny. The per-video field is hidden |
 | Captions upload | yes | WebVTT (or SRT), sent base64-encoded |
+| Extra audio tracks | no | Bunny has no per-video audio track API. With the library's **Multi-audio track support** on, Bunny plays the audio streams of the uploaded file. See [Audio tracks](../audio-tracks.md) |
 | AI captions | yes | Bunny transcription, ISO 639-1 target languages. The track is named `<lang>-auto` |
 | Downloads | per library | MP4 fallback (`play_720p.mp4`…). Playback includes `downloadMp4` when the video has one. The admin shows "managed in your library settings" |
 | Watermarks | per library | Bunny's watermark is a library setting (your library → Encoding) for every video encoded afterwards. The plugin has no per-video watermark for Bunny and never changes library settings; the uploader shows no watermark choice. See [Watermarks](../watermarks.md) |

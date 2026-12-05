@@ -6,6 +6,7 @@ import type {
   ListVideosQuery,
   StreamApiEnvelope,
   StreamApiMessage,
+  StreamAudioTrack,
   StreamCaption,
   StreamDownloads,
   StreamDownloadType,
@@ -524,6 +525,29 @@ export class StreamClient {
     await this.request(`/${encodeURIComponent(uid)}/captions/${encodeURIComponent(language)}`, {
       method: 'DELETE',
     })
+  }
+
+  // ---------------------------------------------------------------------------
+  // Additional audio tracks
+  // ---------------------------------------------------------------------------
+
+  async listAudioTracks(uid: string): Promise<StreamAudioTrack[]> {
+    return (await this.request<{ audio?: StreamAudioTrack[] }>(`/${encodeURIComponent(uid)}/audio`))?.audio ?? []
+  }
+
+  /** Adds a track Cloudflare downloads from `url` (the origin must answer HEAD and range requests). */
+  copyAudioTrack(uid: string, body: { label: string; url: string }): Promise<StreamAudioTrack> {
+    return this.request<StreamAudioTrack>(`/${encodeURIComponent(uid)}/audio/copy`, { json: body, method: 'POST' })
+  }
+
+  /** Renames a track or makes it the default (which unsets the others). */
+  updateAudioTrack(uid: string, audioUid: string, body: { default?: boolean; label?: string }): Promise<StreamAudioTrack> {
+    return this.request<StreamAudioTrack>(`/${encodeURIComponent(uid)}/audio/${encodeURIComponent(audioUid)}`, { json: body, method: 'PATCH' })
+  }
+
+  /** Cloudflare refuses to delete the default track. */
+  async deleteAudioTrack(uid: string, audioUid: string): Promise<void> {
+    await this.request(`/${encodeURIComponent(uid)}/audio/${encodeURIComponent(audioUid)}`, { method: 'DELETE' })
   }
 
   // ---------------------------------------------------------------------------

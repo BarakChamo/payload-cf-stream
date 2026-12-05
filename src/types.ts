@@ -12,6 +12,16 @@ export type VideoDoc = {
   assetKey?: null | string
   /** The provider's asset id (Cloudflare uid, Mux asset id, Bunny guid). */
   assetId?: null | string
+  /** Extra audio tracks, mirrored from the provider (the video's own audio isn't listed). */
+  audioTracks?: null | {
+    id?: null | string
+    isDefault?: boolean | null
+    label?: null | string
+    language?: null | string
+    status?: null | string
+    /** The provider's track id. */
+    trackId: string
+  }[]
   captions?: null | {
     generated?: boolean | null
     id?: null | string
@@ -165,7 +175,7 @@ export type VideoPluginOptions = {
    * these let you restrict plugin-specific actions further.
    */
   access?: {
-    /** Manage captions / downloads / sync. Default: collection `update` access. */
+    /** Manage captions / audio tracks / downloads / sync. Default: collection `update` access. */
     manage?: VideoAccess
     /**
      * Who may receive playback URLs (including signed tokens) via the playback endpoint.
@@ -180,6 +190,15 @@ export type VideoPluginOptions = {
     /** Create uploads / imports. Default: collection `create` access (or `update` when replacing). */
     upload?: VideoAccess
   }
+  /** Extra audio tracks (dubs, other languages): a panel and `/:id/audio-tracks` endpoints. On by default; `false` turns them off. */
+  audioTracks?:
+    | false
+    | {
+        /** An upload collection (e.g. `media`) for audio files. The provider downloads them from their URL, so it must reach them. */
+        sourceCollection?: string
+        /** The URL the provider downloads a `sourceCollection` file from, e.g. a signed URL. Default: the file's absolute `url`. */
+        sourceUrl?: (args: { doc: Record<string, unknown>; req: PayloadRequest }) => Promise<string | undefined> | string | undefined
+      }
   /** Collection customisation. */
   collection?: {
     /**
@@ -452,6 +471,11 @@ export type ResolvedWatermarks = { slug: string } & Omit<Extract<VideoPluginOpti
 
 export type ResolvedVideoOptions = {
   access: NonNullable<VideoPluginOptions['access']>
+  audioTracks: {
+    enabled: boolean
+    sourceCollection?: string
+    sourceUrl?: Exclude<VideoPluginOptions['audioTracks'], false | undefined>['sourceUrl']
+  }
   collection: VideoPluginOptions['collection']
   collectionSlug: string
   defaultProvider?: string

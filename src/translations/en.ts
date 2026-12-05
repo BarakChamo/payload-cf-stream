@@ -185,6 +185,21 @@ export const en = {
   captionsGenerate: 'Generate with AI',
   captionsUpload: 'Upload .vtt',
 
+  // Audio tracks
+  audioAdd: 'Add track',
+  audioDefault: 'Default',
+  audioDefaultNote: '{{provider}} keeps the default track until another track becomes the default.',
+  audioEmpty: 'No extra audio tracks yet. The video plays its own audio.',
+  audioHint: 'Players offer these tracks in their audio menu. {{provider}} downloads each file from its URL, so it must be publicly reachable.',
+  audioLabel: 'Track name',
+  audioLanguage: 'Language (BCP 47)',
+  audioMakeDefault: 'Make default',
+  audioRename: 'Rename',
+  audioSave: 'Save',
+  audioTracks: 'Audio tracks',
+  audioUpload: 'Upload audio file',
+  audioUrl: 'Audio file URL',
+
   // Downloads
   downloadAudio: 'Audio (M4A)',
   downloadEnable: 'Enable',

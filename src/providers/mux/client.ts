@@ -16,6 +16,7 @@ import type {
   MuxStaticRenditionResolution,
   MuxTrack,
   MuxUpdateAssetRequest,
+  MuxUpdateTrackRequest,
   MuxUpload,
 } from './types.js'
 
@@ -310,11 +311,16 @@ export class MuxClient {
   }
 
   // ---------------------------------------------------------------------------
-  // Tracks (captions)
+  // Tracks (captions and alternate audio)
   // ---------------------------------------------------------------------------
 
   createTrack(assetId: string, body: MuxCreateTrackRequest): Promise<MuxTrack> {
     return this.request<MuxTrack>(`/video/v1/assets/${enc(assetId)}/tracks`, { json: body, method: 'POST' })
+  }
+
+  /** Renames a track (`name` must stay unique among the asset's tracks of its type). */
+  updateTrack(assetId: string, trackId: string, body: MuxUpdateTrackRequest): Promise<MuxTrack> {
+    return this.request<MuxTrack>(`/video/v1/assets/${enc(assetId)}/tracks/${enc(trackId)}`, { json: body, method: 'PATCH' })
   }
 
   async deleteTrack(assetId: string, trackId: string): Promise<void> {

@@ -500,6 +500,47 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     path: '/:id/captions/:language',
   }
 
+  /** Audio track endpoints: `read` lists, changes need update access and `access.manage`, like captions. */
+  const audioEndpoint = (method: Endpoint['method'], path: string, fn: (doc: VideoDoc, req: PayloadRequest) => Promise<Response>): Endpoint => ({
+    handler: handle(async (req) => {
+      const doc = await authorize(service, req, method === 'get' ? 'read' : 'update', method === 'get' ? undefined : 'manage')
+      requireUploaded(doc)
+      requireFeature(doc, 'audio tracks', (p) => service.audioTracksEnabled(p))
+      return fn(doc, req)
+    }),
+    method,
+    path: `/:id/audio-tracks${path}`,
+  })
+  const trackId = (req: PayloadRequest): string => {
+    const value = routeParam(req, 'trackId')
+    if (!value || !/^[\w-]{1,128}$/.test(value)) {
+      throw new HttpError(400, 'Invalid audio track id')
+    }
+    return value
+  }
+  const audioEndpoints = [
+    audioEndpoint('get', '', async (doc, req) => jsonResponse({ audioTracks: await service.syncAudioTracks(doc, req) })),
+    audioEndpoint('post', '', async (doc, req) => {
+      const { label, language, source, url } = await readJsonBody<Record<string, unknown>>(req)
+      if (typeof label !== 'string') {
+        throw new HttpError(400, '`label` is required')
+      }
+      if (language !== undefined && (typeof language !== 'string' || !LANGUAGE_RE.test(language))) {
+        throw new HttpError(400, 'Invalid language tag')
+      }
+      const file = typeof source === 'number' || typeof source === 'string' ? source : undefined
+      return jsonResponse(await service.addAudioTrack(doc, { label, language, source: file, url: optionalString(url) }, req), { status: 201 })
+    }),
+    audioEndpoint('patch', '/:trackId', async (doc, req) => {
+      const body = await readJsonBody<{ default: unknown; label: unknown }>(req)
+      if ((body.label !== undefined && typeof body.label !== 'string') || (body.default !== undefined && typeof body.default !== 'boolean')) {
+        throw new HttpError(400, '`label` must be a string and `default` true')
+      }
+      return jsonResponse(await service.updateAudioTrack(doc, trackId(req), body as { default?: true; label?: string }, req))
+    }),
+    audioEndpoint('delete', '/:trackId', async (doc, req) => jsonResponse({ audioTracks: await service.deleteAudioTrack(doc, trackId(req), req) })),
+  ]
+
   const downloadType = (value: unknown): DownloadType => {
     if (value === undefined || value === null || value === '' || value === 'default' || value === 'mp4') {
       return 'default'
@@ -586,6 +627,7 @@ export const buildEndpoints = (service: VideoService): Endpoint[] => {
     uploadCaption,
     generateCaption,
     deleteCaption,
+    ...(service.options.audioTracks.enabled ? audioEndpoints : []),
     getDownloads,
     createDownload,
     deleteDownload,

@@ -8,7 +8,6 @@ Sizes are rough: **S** is about a day, **M** a few days, **L** a week or more. E
 
 Cloudflare Stream, Mux and Bunny Stream are supported (see the README's feature table and [docs/providers](./docs/providers)). Items below were first written for Cloudflare; each one notes where Mux and Bunny differ, and work on any of them covers every provider that supports the feature:
 
-- **Extra audio tracks:** Cloudflare audio tracks API, Mux audio `tracks`, Bunny library-level multi-audio.
 - **Clipping:** Cloudflare `/stream/clip`, Mux clips from `mux://assets/{id}` with start/end times; Bunny has none.
 - **Live video:** Cloudflare Stream Live, Mux live streams, Bunny live — to be planned for all three together.
 - **Chapters and AI metadata:** Mux chapters text tracks plus Robots jobs (`generate-chapters`, `summarize`); Bunny `chapters` on the video plus `POST /videos/{id}/smart` (title, description, chapters). Cloudflare has neither. Editors review generated text before it's published, like generated captions.
@@ -25,7 +24,6 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 | Chapters and AI metadata | Content | M | Mux and Bunny |
 | [Storage and lifecycle](#storage-and-lifecycle) | Insight | S | The storage-usage API call already exists in the client |
 | [Clipping](#clipping) | Editing | M | Creates a new video from a time range |
-| [Extra audio tracks](#extra-audio-tracks) | Editing | M | Dubs and other languages ([#4](https://github.com/BarakChamo/payload-video-streaming/issues/4)) |
 | [Localized captions](#localized-captions) | Content | M | Map Payload locales to caption languages |
 | [Live video](#stream-live) | Live video | L | Live inputs, recordings, restreaming, across all three providers |
 | [Multi-tenant provider selection](#multi-tenant-provider-selection) | Platform | M | Several accounts can be configured already; this picks one per tenant |
@@ -44,12 +42,6 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 Choose a start and end time in the admin to create a new video document from part of an existing one.
 - **Cloudflare:** `POST /stream/clip` with `clippedFromVideoUID`, `startTimeSeconds` and `endTimeSeconds`, plus an optional `watermark.uid`.
 - **Plugin:** a "Create clip" action. The new document is linked to its source and settles to ready through the existing webhook and sync paths.
-
-### Extra audio tracks
-
-Upload dubbed or alternative-language audio for a video and choose the default track.
-- **Cloudflare:** `GET /stream/{id}/audio`, `POST /stream/{id}/audio/copy` (add a track from a URL), and `PATCH`/`DELETE /stream/{id}/audio/{audioId}`. Tracks have `label`, `default` and `status`.
-- **Plugin:** an "Audio tracks" panel like the existing captions panel. The request body for `audio/copy` still needs checking against the docs.
 
 ## Content and frontend
 
@@ -82,10 +74,11 @@ Several providers (including two Cloudflare accounts, with different `id`s) can 
 
 ## Done
 
-- **Watermark profiles** ([#3](https://github.com/BarakChamo/payload-video-streaming/issues/3)): a `video-watermarks` collection, a watermark choice per upload and a default (`watermarks`), as Cloudflare watermark profiles and Mux overlays; Bunny's watermark stays a library setting ([docs](./docs/watermarks.md)).
-- **Viewing stats** (0.5.0, Mux Data in your own player unreleased): views, watch time, unique viewers, countries and retention per video and library-wide from all three providers, with a cached server API and REST endpoint, and a per-video panel of tables in the admin ([docs](./docs/stats.md)). `monitorMuxData` reports plays in your own player to Mux Data.
+- **Extra audio tracks** ([#4](https://github.com/BarakChamo/payload-video-streaming/issues/4), 0.6.0): dubs and other languages on Cloudflare (rename, default) and Mux (rename), from a URL or an upload collection, with an "Audio tracks" panel ([docs](./docs/audio-tracks.md)). Bunny has no per-video audio API. Possible later: Cloudflare's direct file upload (`POST /stream/{id}/audio`, up to 200 MB) for files that aren't online yet.
+- **Watermark profiles** ([#3](https://github.com/BarakChamo/payload-video-streaming/issues/3), 0.6.0): a `video-watermarks` collection, a watermark choice per upload and a default (`watermarks`), as Cloudflare watermark profiles and Mux overlays; Bunny's watermark stays a library setting ([docs](./docs/watermarks.md)).
+- **Viewing stats** (0.5.0; Mux Data in your own player 0.6.0): views, watch time, unique viewers, countries and retention per video and library-wide from all three providers, with a cached server API and REST endpoint, and a per-video panel of tables in the admin ([docs](./docs/stats.md)). `monitorMuxData` reports plays in your own player to Mux Data.
   - Possible next steps, each opt-in: a views column in the list view, a library stats page, more metrics (devices, quality of experience), CSV export and custom date ranges.
-- **Orphan cleanup** (unreleased): finds provider videos no document references and deletes them after a dry run, from the CLI (`npx payload-video-streaming orphans`), the server API (`cleanupOrphans()`) or an opt-in jobs task, with a grace period and a creator filter for shared accounts. Failed provider deletes are recorded and retried by the next run ([docs](./docs/orphans.md)).
+- **Orphan cleanup** (0.6.0): finds provider videos no document references and deletes them after a dry run, from the CLI (`npx payload-video-streaming orphans`), the server API (`cleanupOrphans()`) or an opt-in jobs task, with a grace period and a creator filter for shared accounts. Failed provider deletes are recorded and retried by the next run ([docs](./docs/orphans.md)).
   - Still open: an admin count and review screen for users with unrestricted `delete` access.
 - **Admin translations** (0.4.0): every admin string goes through Payload's i18n under the `payload-video-streaming` namespace; English ships, and your config's translations override it ([docs](./docs/i18n.md)).
 - **Review hardening** (0.3.0–0.4.0): signed playback as one setting per provider, the admin UI on Payload's design tokens and components, embedded videos limited to player fields, field access in endpoint responses, provider endpoint access, and fixes from a review against each provider's docs (see the [changelog](./CHANGELOG.md)).

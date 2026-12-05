@@ -30,6 +30,9 @@ const PUBLIC_SAMPLE =
   process.env.VIDEO_LIVE_IMPORT_URL ||
   'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
 
+/** A public audio file (an MP3 on GitHub, which answers HEAD and range requests) for the audio track tests. */
+const PUBLIC_AUDIO = process.env.VIDEO_LIVE_AUDIO_URL || 'https://raw.githubusercontent.com/mdn/webaudio-examples/main/audio-basics/outfoxing.mp3'
+
 /** Edge caches may serve the previous state for a few seconds after a settings change. */
 const pollStatus = async (url: string, expected: number[], timeoutMs = 90_000): Promise<number> => {
   const start = Date.now()
@@ -250,6 +253,49 @@ describe.skipIf(!enabled)('live Cloudflare Stream', () => {
     console.log(`[live] AI caption generation finished with status: ${status}`)
     expect(['ready', 'error']).toContain(status)
     await client.deleteCaption(readyUID, 'en').catch(() => undefined)
+  })
+
+  it('audio tracks: add from a URL, HLS manifest, rename, default, delete', async () => {
+    const stream = cloudflareStream({ accountId: accountId!, apiToken: apiToken! })
+    const ref = { assetId: readyUID }
+    const first = await stream.audioTracks.add(ref, { label: 'Live ES', url: PUBLIC_AUDIO })
+    expect(first).toMatchObject({ default: false, label: 'Live ES', status: 'processing' })
+    const second = await stream.audioTracks.add(ref, { label: 'Live FR', url: PUBLIC_AUDIO })
+    let tracks = await stream.audioTracks.list(ref)
+    for (let i = 0; i < 60 && tracks.some((t) => t.status !== 'ready'); i++) {
+      await new Promise((r) => setTimeout(r, 5000))
+      tracks = await stream.audioTracks.list(ref)
+    }
+    expect(tracks.map((t) => [t.label, t.status]).sort()).toEqual([
+      ['Live ES', 'ready'],
+      ['Live FR', 'ready'],
+    ])
+
+    const hls = buildPlaybackUrls(customerCode, readyUID).hls
+    const audioLines = async () => (await (await fetch(hls, { cache: 'no-store' })).text()).split('\n').filter((l) => l.includes('TYPE=AUDIO'))
+    let lines: string[] = []
+    for (let i = 0; i < 20 && !lines.some((l) => l.includes('NAME="Live ES"')); i++) {
+      lines = await audioLines()
+      if (!lines.some((l) => l.includes('NAME="Live ES"'))) await new Promise((r) => setTimeout(r, 5000))
+    }
+    // The video's own audio is the default rendition, named "original".
+    expect(lines.some((l) => l.includes('NAME="original"') && l.includes('DEFAULT=YES'))).toBe(true)
+    expect(lines.some((l) => l.includes('NAME="Live ES"') && l.includes('DEFAULT=NO'))).toBe(true)
+
+    expect(await stream.audioTracks.update!(ref, first.id, { label: 'Live Español' })).toMatchObject({ label: 'Live Español' })
+    expect(await stream.audioTracks.update!(ref, first.id, { default: true })).toMatchObject({ default: true })
+    // `default: false` is ignored: a default can only move to another track.
+    expect(await stream.audioTracks.update!(ref, first.id, { default: false as never })).toMatchObject({ default: true })
+    let defaultInManifest = false
+    for (let i = 0; i < 20 && !defaultInManifest; i++) {
+      defaultInManifest = (await audioLines()).some((l) => l.includes('NAME="Live Español"') && l.includes('DEFAULT=YES'))
+      if (!defaultInManifest) await new Promise((r) => setTimeout(r, 6000))
+    }
+    console.log(`[live] Cloudflare manifest marks the new default audio track within 2 minutes: ${defaultInManifest}`)
+    await expect(stream.audioTracks.remove(ref, first.id)).rejects.toThrow(/default/)
+    await stream.audioTracks.remove(ref, second.id)
+    expect((await stream.audioTracks.list(ref)).map((t) => t.label)).toEqual(['Live Español'])
+    // The default track goes with the video (deleted in teardown).
   })
 
   it('downloads: create MP4, read status, delete', async () => {

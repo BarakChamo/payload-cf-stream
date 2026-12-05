@@ -26,6 +26,9 @@ const fixtures = path.resolve(import.meta.dirname, '../fixtures')
 const LARGE = readFileSync(path.join(fixtures, 'sample-4s-large.mp4'))
 const PUBLIC_SAMPLE =
   process.env.VIDEO_LIVE_IMPORT_URL || 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4'
+/** A public audio file (an MP3 on GitHub, which answers HEAD and range requests) for the audio track tests. */
+const PUBLIC_AUDIO = process.env.VIDEO_LIVE_AUDIO_URL || 'https://raw.githubusercontent.com/mdn/webaudio-examples/main/audio-basics/outfoxing.mp3'
+const SMALL = readFileSync(path.join(fixtures, 'sample-2s.mp4'))
 /** A public WebVTT file Mux can fetch (the plugin's own caption URLs need a public server). */
 const PUBLIC_VTT = process.env.VIDEO_LIVE_VTT_URL
 
@@ -158,6 +161,43 @@ describe.skipIf(!enabled)('live Mux', () => {
     }
     expect(captions).toMatchObject([{ language: 'en', status: 'ready' }])
     await mux.captions.remove({ assetId: readyAssetId }, 'en')
+  })
+
+  it('adds an alternate audio track from a URL: it reaches the HLS manifest, can be renamed and deleted', async () => {
+    // A video with its own audio (the chunked-upload fixture has none).
+    const uploaded = await mux.uploadFile({ creator: CREATOR, file: SMALL, signedPlayback: false, title: 'live audio tracks' })
+    assets.add(uploaded.assetId)
+    const ref = { assetId: uploaded.assetId }
+    await waitReady(uploaded.assetId)
+    const added = await mux.audioTracks.add(ref, { label: 'Live Español', language: 'es', url: PUBLIC_AUDIO })
+    expect(added).toMatchObject({ default: false, label: 'Live Español', language: 'es', status: 'processing' })
+    let tracks = await mux.audioTracks.list(ref)
+    for (let i = 0; i < 60 && tracks[0]?.status !== 'ready'; i++) {
+      await sleep(5000)
+      tracks = await mux.audioTracks.list(ref)
+    }
+    // The primary (uploaded) audio isn't listed.
+    expect(tracks).toEqual([{ default: false, id: added.id, label: 'Live Español', language: 'es', status: 'ready' }])
+    await expect(mux.audioTracks.add(ref, { label: 'Live Español', language: 'es', url: PUBLIC_AUDIO })).rejects.toThrow(/not unique/)
+
+    const neutral = (await mux.getAsset(ref))!
+    const { urls } = await mux.playback({ assetId: ref.assetId, playbackId: neutral.playbackId, signedPlayback: false }, { allowNetwork: false, expiresIn: 600, sign: true })
+    expect(await pollStatus(urls!.hls, [200])).toBe(200)
+    const audioLines = async () => (await (await fetch(urls!.hls, { cache: 'no-store' })).text()).split('\n').filter((l) => l.includes('TYPE=AUDIO'))
+    const before = await audioLines()
+    expect(before.some((l) => l.includes('NAME="Live Español"') && l.includes('LANGUAGE="es"') && !l.includes('DEFAULT=YES'))).toBe(true)
+    expect(before.some((l) => l.includes('DEFAULT=YES'))).toBe(true)
+
+    expect(await mux.audioTracks.update!(ref, added.id, { label: 'Live ES' })).toMatchObject({ label: 'Live ES' })
+    let renamed = false
+    for (let i = 0; i < 20 && !renamed; i++) {
+      renamed = (await audioLines()).some((l) => l.includes('NAME="Live ES"'))
+      if (!renamed) await sleep(6000)
+    }
+    console.log(`[live] Mux manifest shows the renamed audio track within 2 minutes: ${renamed}`)
+
+    await mux.audioTracks.remove(ref, added.id)
+    expect(await mux.audioTracks.list(ref)).toEqual([])
   })
 
   it('lists assets page by page and finds the test asset', async () => {

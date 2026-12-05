@@ -1,5 +1,7 @@
 'use client'
 
+export { AudioTracksField, AudioTracksPanel } from '../components/AudioTracksPanel.js'
+export type { AudioTracksFieldClientProps } from '../components/AudioTracksPanel.js'
 export { BulkUploader } from '../components/BulkUploader.js'
 export type { BulkUploaderProps } from '../components/BulkUploader.js'
 export { CaptionsManager } from '../components/CaptionsManager.js'

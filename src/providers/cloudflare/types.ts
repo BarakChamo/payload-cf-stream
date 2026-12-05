@@ -195,6 +195,14 @@ export type StreamCaption = {
   status?: 'error' | 'inprogress' | 'ready'
 }
 
+/** An additional audio track (`/stream/{id}/audio`). The video's own audio is not listed. */
+export type StreamAudioTrack = {
+  default?: boolean
+  label: string
+  status?: 'error' | 'queued' | 'ready'
+  uid: string
+}
+
 export type StreamDownloadStatus = {
   percentComplete?: number
   status: 'error' | 'inprogress' | 'ready'

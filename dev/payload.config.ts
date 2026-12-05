@@ -73,6 +73,8 @@ const memberUploads = {
   },
   // Editors can use images from the media collection as posters.
   poster: { imageCollection: 'media' },
+  // Editors can upload dubs to the media collection (public, so the provider can download them).
+  audioTracks: { sourceCollection: 'media' },
   // Watermark profiles (images from `media` too, or a public URL), chosen when uploading.
   watermarks: true,
 } satisfies Partial<VideoPluginOptions>
@@ -130,7 +132,7 @@ export default buildConfig({
   collections: [
     { slug: 'users', auth: true, fields: [] },
     {
-      // Images, e.g. video posters (`poster.imageCollection`).
+      // Images and audio files: video posters (`poster.imageCollection`) and dubs (`audioTracks.sourceCollection`).
       slug: 'media',
       access: { read: () => true },
       fields: [{ name: 'alt', type: 'text' }],

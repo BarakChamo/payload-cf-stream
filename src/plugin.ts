@@ -124,6 +124,19 @@ export const videoPlugin =
       }
     }
 
+    const sourceCollection = options.audioTracks.sourceCollection
+    if (enabled && sourceCollection) {
+      // Checked when Payload starts, once every plugin has added its collections.
+      const onInit = config.onInit
+      config.onInit = async (payload) => {
+        const collection = (payload.collections as Record<string, { config: { upload?: unknown } } | undefined>)[sourceCollection]
+        if (!collection?.config.upload) {
+          throw new Error(`[payload-video-streaming] \`audioTracks.sourceCollection\` must be an upload collection, but "${sourceCollection}" isn't one`)
+        }
+        await onInit?.(payload)
+      }
+    }
+
     return config
   }
 

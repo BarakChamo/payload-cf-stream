@@ -33,6 +33,7 @@ import {
   MUX_DOWNLOAD_RESOLUTIONS,
   muxAssetToNeutral,
   muxDownloadsToNeutral,
+  muxTracksToAudio,
   muxOverlayInput,
   muxTracksToCaptions,
   muxUploadError,
@@ -48,6 +49,8 @@ import { MUX_SIGNATURE_HEADER, muxEventRef, verifyMuxWebhookSignature } from './
 export const MUX_CAPABILITIES: ProviderCapabilities = {
   adoptExisting: true,
   allowedOrigins: false,
+  // Mux names tracks and needs a language; the primary (uploaded) audio always stays the default.
+  audioTracks: { language: true, rename: true, setDefault: false },
   captions: { generate: true, upload: true },
   dash: false,
   downloads: { managed: 'video', types: ['default', 'audio'] },
@@ -123,6 +126,7 @@ export const metaToPassthrough = (meta: Record<string, unknown> | undefined): st
 
 /** The Mux Video provider. Create it with `muxVideo({ … })`. */
 export class MuxVideoProvider implements VideoProvider {
+  readonly audioTracks: NonNullable<VideoProvider['audioTracks']>
   readonly capabilities = MUX_CAPABILITIES
   readonly captions: NonNullable<VideoProvider['captions']>
   readonly client: MuxClient
@@ -165,6 +169,20 @@ export class MuxVideoProvider implements VideoProvider {
         }
       },
       upload: (ref, language, vtt, context) => this.uploadCaption(ref, language, vtt, context),
+    }
+
+    this.audioTracks = {
+      add: async (ref, { label, language, url }) => {
+        if (!language) {
+          throw httpError(400, 'Mux needs a language tag for audio tracks')
+        }
+        const track = await this.client.createTrack(requireAssetId(ref), { language_code: language, name: label, type: 'audio', url })
+        return muxTracksToAudio([{ language_code: language, name: label, ...track, type: 'audio' }])[0]!
+      },
+      list: async (ref) => muxTracksToAudio((await this.client.getAsset(requireAssetId(ref))).tracks),
+      remove: (ref, id) => this.client.deleteTrack(requireAssetId(ref), id),
+      update: async (ref, id, { label }) =>
+        muxTracksToAudio([{ ...(await this.client.updateTrack(requireAssetId(ref), id, { name: label })), type: 'audio' }])[0]!,
     }
 
     this.downloads = {

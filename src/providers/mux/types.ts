@@ -167,14 +167,13 @@ export type MuxUpdateAssetRequest = {
 }
 
 export type MuxCreateTrackRequest = {
-  closed_captions?: boolean
   language_code: string
   name?: string
   passthrough?: string
-  text_type: 'subtitles'
-  type: 'text'
   url: string
-}
+} & ({ closed_captions?: boolean; text_type: 'subtitles'; type: 'text' } | { type: 'audio' })
+
+export type MuxUpdateTrackRequest = { language_code?: string; name?: string }
 
 export type MuxSigningKey = {
   /** Unix seconds, as a string. */

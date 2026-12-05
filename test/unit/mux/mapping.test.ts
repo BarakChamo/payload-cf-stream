@@ -11,6 +11,7 @@ import {
   muxAssetStatus,
   muxAssetToNeutral,
   muxDownloadsToNeutral,
+  muxTracksToAudio,
   muxTracksToCaptions,
   muxUploadError,
   usesLegacyMp4Support,
@@ -127,6 +128,25 @@ describe('captions and downloads', () => {
       { generated: false, label: null, language: 'fr', status: 'error' },
     ])
     expect(muxTracksToCaptions(undefined)).toEqual([])
+  })
+
+  it('lists alternate audio tracks, without the primary one', () => {
+    expect(
+      muxTracksToAudio([
+        { id: 'v', type: 'video' },
+        { id: 'p', language_code: 'en', name: 'English', primary: true, status: 'ready', type: 'audio' },
+        { id: 'a1', language_code: 'es', name: 'Español', status: 'ready', type: 'audio' },
+        { id: 'a2', language_code: 'fr', status: 'preparing', type: 'audio' },
+        { id: 'a3', language_code: 'de', status: 'errored', type: 'audio' },
+        { id: 'a4', language_code: 'it', status: 'deleted', type: 'audio' },
+        { id: 't', language_code: 'en', status: 'ready', text_type: 'subtitles', type: 'text' },
+      ]),
+    ).toEqual([
+      { default: false, id: 'a1', label: 'Español', language: 'es', status: 'ready' },
+      { default: false, id: 'a2', label: 'fr', language: 'fr', status: 'processing' },
+      { default: false, id: 'a3', label: 'de', language: 'de', status: 'error' },
+    ])
+    expect(muxTracksToAudio(undefined)).toEqual([])
   })
 
   it('maps static renditions to downloads', () => {

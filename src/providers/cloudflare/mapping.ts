@@ -1,6 +1,7 @@
-import type { CaptionTrack, Downloads, DownloadState, NeutralAsset, WatermarkPosition, WatermarkSpec } from '../../core/provider.js'
+import type { AudioTrack, CaptionTrack, Downloads, DownloadState, NeutralAsset, WatermarkPosition, WatermarkSpec } from '../../core/provider.js'
 import type { VideoStatus } from '../../core/status.js'
 import type {
+  StreamAudioTrack,
   StreamCaption,
   StreamDownloads,
   StreamDownloadStatus,
@@ -105,6 +106,13 @@ export const downloadsToNeutral = (downloads: StreamDownloads): Downloads => {
   }
   return out
 }
+
+export const audioTrackToNeutral = (track: StreamAudioTrack): AudioTrack => ({
+  default: Boolean(track.default),
+  id: track.uid,
+  label: track.label,
+  status: track.status === 'ready' ? 'ready' : track.status === 'error' ? 'error' : 'processing',
+})
 
 export const captionToNeutral = (caption: StreamCaption): CaptionTrack => ({
   generated: Boolean(caption.generated),

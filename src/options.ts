@@ -223,8 +223,22 @@ export const resolveOptions = (
     }
   }
 
+  const audioOptions = options.audioTracks || undefined
+  const sourceCollection = audioOptions?.sourceCollection
+  if (sourceCollection !== undefined && (typeof sourceCollection !== 'string' || !/^[a-z0-9-_]+$/i.test(sourceCollection))) {
+    fail('`audioTracks.sourceCollection` must be the slug of an upload collection, e.g. `media`')
+  }
+  if (audioOptions?.sourceUrl !== undefined && typeof audioOptions.sourceUrl !== 'function') {
+    fail('`audioTracks.sourceUrl` must be a function')
+  }
+
   return {
     access: options.access ?? {},
+    audioTracks: {
+      enabled: options.audioTracks !== false,
+      ...(sourceCollection ? { sourceCollection } : {}),
+      ...(audioOptions?.sourceUrl ? { sourceUrl: audioOptions.sourceUrl } : {}),
+    },
     collection: options.collection,
     collectionSlug: slug,
     defaultProvider: options.defaultProvider,

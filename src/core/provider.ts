@@ -40,6 +40,21 @@ export type CaptionTrack = {
   status?: 'error' | 'processing' | 'ready'
 }
 
+/** An extra audio track (a dub, another language). The video's own audio isn't listed. */
+export type AudioTrack = {
+  /** Plays by default instead of the video's own audio. */
+  default?: boolean
+  id: string
+  /** The name players show in their audio menu. */
+  label: string
+  /** BCP 47 tag, where the provider stores one (Mux). */
+  language?: null | string
+  status: 'error' | 'processing' | 'ready'
+}
+
+/** A new audio track, downloaded by the provider from a public http(s) `url`. */
+export type AudioTrackInput = { label: string; language?: string; url: string }
+
 /** A provider asset in neutral form, as returned by every read. */
 export type NeutralAsset = {
   allowedOrigins?: null | string[]
@@ -312,6 +327,8 @@ export type ProviderCapabilities = {
   adoptExisting: boolean
   /** Per-video embed allow-list (`allowedOrigins`). */
   allowedOrigins: boolean
+  /** Extra audio tracks from a URL (requires `audioTracks`): whether a language is required, renaming, a default track. Default: none. */
+  audioTracks?: false | { language: boolean; rename: boolean; setDefault: boolean }
   /** Caption tracks: WebVTT upload and/or automatic generation. Requires `captions`. */
   captions: false | { generate: boolean; upload: boolean }
   /** Playback URLs include a DASH manifest. */
@@ -380,6 +397,14 @@ export type UploadResolution = {
 } & ProviderRef
 
 export interface VideoProvider {
+  /** Extra audio tracks. Present exactly when `capabilities.audioTracks` is set. */
+  audioTracks?: {
+    add(ref: ProviderRef, input: AudioTrackInput): Promise<AudioTrack>
+    list(ref: ProviderRef): Promise<AudioTrack[]>
+    remove(ref: ProviderRef, id: string): Promise<void>
+    /** Renames a track or makes it the default (unsetting the others; a default can't be unset). */
+    update?(ref: ProviderRef, id: string, patch: { default?: true; label?: string }): Promise<AudioTrack>
+  }
   /** Caption tracks. Present exactly when `capabilities.captions` is set. */
   captions?: {
     generate?(ref: ProviderRef, language: string): Promise<CaptionTrack>

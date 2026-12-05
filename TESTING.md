@@ -115,6 +115,7 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 - Public and signed playback (self-signed tokens and the `/token` fallback, which is never called on plain reads).
 - The virtual `playback` field, including through relationships and with `select`.
 - Captions and downloads CRUD and validation.
+- Audio tracks (`test/int/audio-tracks.test.ts`, every provider): adding from a URL or an upload collection file (its absolute URL reaches the provider), status to ready, rename, Cloudflare's default rules, delete, unique names, validation and access; `501` on Bunny.
 - Server API with and without `req`.
 - Options: custom slug, override, disabled mode and slug collisions.
 - Owner-scoped access (access functions returning where constraints): owners and admins can use every endpoint, others get 404, replacements of other users' videos are refused, and `POST /sync-pending` only touches documents the caller may update.
@@ -135,6 +136,7 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 - Replacing a video (the original is kept until the replacement is ready, then deleted).
 - VTT caption upload and deletion, AI caption generation (on real Cloudflare the audio-less sample must show Cloudflare's "Missing Audio" error), and enabling and removing audio downloads.
 - Errors from caption and download actions stay visible through background refreshes.
+- The Audio tracks panel: adding tracks from a URL and from an uploaded file, polling to ready, rename, making a track the default (Cloudflare: no Delete on the default track), delete; no panel on Bunny.
 - Private videos: after `signedPlayback` is turned on, the player switches from the video id to a signed token.
 - Processing errors from the provider are shown, with no player.
 - Pausing and resuming a resumable upload, and cancelling an upload (uploads are held at the network level).
@@ -147,6 +149,7 @@ After the earlier live and real-Cloudflare E2E runs (before the rename), the Clo
 - Signed URLs: unsigned access returns 401/403, self-signed tokens work, a `block` access rule is denied, and API-minted tokens work.
 - Captions: VTT upload, list, read, delete, and **real AI caption generation** (request accepted, processing completes).
 - Downloads.
+- Audio tracks: added from a public URL until ready, listed by label in the HLS manifest, renamed, made the default (marked `DEFAULT=YES` in the manifest), the default refusing deletion, deleted. Mux's suite does the same with a language, and checks the renamed track in the manifest.
 - Webhook read.
 - **Real webhook delivery** (`test/live/webhook-delivery.test.ts`, opt-in): Payload is served on a local port, exposed by a `cloudflared` quick tunnel (or an existing public URL: `VIDEO_LIVE_WEBHOOK_PUBLIC_URL` + `VIDEO_LIVE_WEBHOOK_PORT`), and the account webhook is registered to it. A video is then uploaded, and the test asserts that Cloudflare's signed webhook alone moves the document to `ready` (no sync or API polling). The previous webhook is restored afterwards.
 - **Mux and Bunny webhook delivery** (`test/live/webhook-delivery-mux.test.ts`, `webhook-delivery-bunny.test.ts`): the same, for webhooks registered by hand in the dashboards. Set `VIDEO_LIVE_WEBHOOK_PUBLIC_URL` and `VIDEO_LIVE_WEBHOOK_PORT`, register `<url>/api/videos/webhook/mux` and `…/bunny`, and set `MUX_WEBHOOK_SECRET` (Bunny uses `BUNNY_STREAM_WEBHOOK_SECRET`, the Read-Only API key). `npx payload-video-streaming webhooks --url <url>` prints the steps.

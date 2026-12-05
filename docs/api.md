@@ -46,6 +46,10 @@ All paths are under `/api/<collectionSlug>` (default `/api/videos`). Collection 
 | `PUT` | `/:id/captions/:language` | Upload a WebVTT file (multipart `file`, or a raw `text/vtt` body) |
 | `POST` | `/:id/captions/:language/generate` | Generate captions with AI |
 | `DELETE` | `/:id/captions/:language` | Delete a caption track |
+| `GET` | `/:id/audio-tracks` | List extra audio tracks (read access) |
+| `POST` | `/:id/audio-tracks` | `{ label, language?, url? \| source? }` → `{ audioTrack, audioTracks }`: the provider downloads the file from `url`, or from a `source` file (id) of `audioTracks.sourceCollection`. See [Audio tracks](./audio-tracks.md) |
+| `PATCH` | `/:id/audio-tracks/:trackId` | `{ label?, default?: true }`: rename, or make it the default, where the provider allows |
+| `DELETE` | `/:id/audio-tracks/:trackId` | Delete an audio track |
 | `GET`/`POST` | `/:id/downloads` | Read or create downloads (`{ type: 'default' \| 'audio' }`) |
 | `DELETE` | `/:id/downloads/:type` | Remove a download |
 | any | `/providers/:provider/…` | Extra endpoints a provider contributes, if any. They need `update` access to the videos collection unless the provider sets `access: 'read'` or `'public'` |
@@ -89,7 +93,7 @@ await start(file, { title: 'My video' })
 
 The admin components are exported from `payload-video-streaming/client`:
 - **Uploading:** `Uploader`, `BulkUploader`, `ListUploader` and `VideoRelationshipField` (the `videoField()` input).
-- **The video panel:** `VideoField`, `CaptionsManager`, `DownloadsPanel` and `PosterPicker`.
+- **The video panel:** `VideoField`, `CaptionsManager`, `DownloadsPanel`, `PosterPicker`, and `AudioTracksField` (the "Audio tracks" field, wrapping `AudioTracksPanel`).
 - **List cells and labels:** `ThumbnailCell`, `DurationCell` and `VideoBlockLabel`.
 - **Webhooks:** `WebhookStatusPanel`.
 - **Lower level:** `ChunkedUpload` and the `VideoApiError` class.
@@ -137,6 +141,7 @@ await videos.webhookStatus(req, 'https://example.com') // per provider: URL to r
 await videos.stats(id, { range: '30d' })       // viewing stats from the provider (cached), see Viewing stats
 await videos.libraryStats({ provider: 'mux', range: '7d' })
 await videos.getPlayback(doc, { expiresIn: 600 })
+await videos.addAudioTrack(doc, { label: 'Español', language: 'es', url }, req) // see Audio tracks
 await videos.getPlayback(doc, { providerOptions: { accessRules: [{ type: 'ip.geoip.country', action: 'allow', country: ['US'] }] } })
 videos.provider()                               // the default provider; videos.provider('cloudflare') by id
 videos.providers.all                            // every configured provider
@@ -163,7 +168,7 @@ Each provider's iframe takes player options in its own format. The mapping is a 
 
 Providers implement the `VideoProvider` interface exported from the package root. It covers:
 - uploads, asset reads and updates, and playback URLs;
-- optional captions, downloads and webhooks. `webhookSetup` explains webhook setup to the CLI, the admin and error messages.
+- optional captions, audio tracks (`capabilities.audioTracks` with `audioTracks.add/list/remove`, and `update` when tracks can be renamed or made the default), downloads and webhooks. `webhookSetup` explains webhook setup to the CLI, the admin and error messages.
 - posters and seek previews:
   - `capabilities.posterFrame`: `time`, or `choices` with `posterChoices()`;
   - `capabilities.animatedPoster`: `clip` or `preview`;

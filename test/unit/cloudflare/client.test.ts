@@ -399,6 +399,26 @@ describe('StreamClient', () => {
     ])
   })
 
+  it('manages audio tracks', async () => {
+    const track = { default: false, label: 'Dub', status: 'queued', uid: 'a1' }
+    const { calls, client } = setup(ok({ audio: [track] }), ok(track), ok({ ...track, default: true }), ok('ok'), ok({}))
+    expect(await client.listAudioTracks('v')).toEqual([track])
+    await client.copyAudioTrack('v', { label: 'Dub', url: 'https://x/a.m4a' })
+    await client.updateAudioTrack('v', 'a1', { default: true })
+    await client.deleteAudioTrack('v', 'a1')
+    // A video without tracks may answer without the `audio` key.
+    expect(await client.listAudioTracks('v')).toEqual([])
+    expect(calls.map((c) => `${c.method} ${c.url.replace(BASE, '')}`)).toEqual([
+      'GET /v/audio',
+      'POST /v/audio/copy',
+      'PATCH /v/audio/a1',
+      'DELETE /v/audio/a1',
+      'GET /v/audio',
+    ])
+    expect(JSON.parse(calls[1]!.body as string)).toEqual({ label: 'Dub', url: 'https://x/a.m4a' })
+    expect(JSON.parse(calls[2]!.body as string)).toEqual({ default: true })
+  })
+
   it('manages downloads', async () => {
     const { calls, client } = setup(ok({ default: { status: 'inprogress' } }), ok({}), ok({}), ok(null))
     await client.createDownload('v')
