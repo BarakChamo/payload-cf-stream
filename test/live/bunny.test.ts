@@ -106,6 +106,17 @@ describe.skipIf(!enabled)('live Bunny Stream', () => {
     expect([200, 403]).toContain((await fetch(result.urls!.hls)).status)
   })
 
+  it.skipIf(!env?.embedTokenKey)('enforces the embed view token: unsigned, expired and tampered player URLs are refused', async () => {
+    const signed = await provider.playback({ assetId: readyId, signedPlayback: true }, { allowNetwork: true, expiresIn: 600, sign: true })
+    const iframe = signed.urls!.iframe
+    expect((await fetch(iframe)).status).toBe(200)
+    expect((await fetch(`https://player.mediadelivery.net/embed/${env!.libraryId}/${readyId}`)).status).toBe(403)
+    const tampered = iframe.replace(/token=([0-9a-f])/, (_, c: string) => `token=${c === 'a' ? 'b' : 'a'}`)
+    expect((await fetch(tampered)).status).toBe(403)
+    const expired = await provider.playback({ assetId: readyId, signedPlayback: true }, { allowNetwork: true, expiresIn: -60, sign: true })
+    expect((await fetch(expired.urls!.iframe)).status).toBe(403)
+  })
+
   it('uploads and deletes a caption track', async () => {
     // Bunny takes the caption file itself, so the public-URL context is never used.
     const context = { publicUrl: () => Promise.reject(new Error('not used by Bunny')) }
