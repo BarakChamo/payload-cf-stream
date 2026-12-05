@@ -100,6 +100,7 @@ export const UploadForm = () => (
 - **Status updates:** while processing, it polls the video document. Make sure something updates it: [webhooks](../README.md#status-updates-and-webhooks), or `syncPendingTask`. Without either, pass `sync`, which asks the provider on every poll; the user needs update access to their video.
 
 **Building your own upload UI:**
+
 - `useVideoStatus(id)` follows a video until it's ready.
 - `useVideoUpload(api)` handles one upload.
 - `useUploadQueue(api)` handles several files at once.
@@ -109,6 +110,7 @@ export const UploadForm = () => (
 ## 3. React to status changes
 
 `hooks.afterStatusChange`, `hooks.onReady` and `hooks.onError` run after a video's status changes, whatever changed it: a webhook, a sync, the sync-pending task or a new upload.
+
 - **When they run:** after the change is saved, inside the same request, so keep them quick or queue a Payload job.
 - **Arguments:** `{ doc, previousDoc, previousStatus, status, req }`.
 - **Errors:** they're logged, and they never undo the change.

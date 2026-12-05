@@ -28,6 +28,7 @@ npm run dev:direct   # the same without portless: http://localhost:3000/admin
 - **Examples:** the routes under `/examples/…` render the pages in [`examples/frontend`](./examples/frontend).
 
 About portless:
+
 - **Named URLs:** `npm run dev` goes through [portless](https://github.com/vercel-labs/portless), which gives the app a stable named URL instead of a port, and gives the fake its own (`fake.payload-video-streaming.localhost`).
 - **Certificates:** portless serves HTTPS and asks for `sudo` once to trust its certificate authority. For plain HTTP without `sudo`, run `npx portless proxy start --unprivileged` first.
 - **Without portless:** `PORTLESS=0 npm run dev` skips it.
@@ -47,14 +48,26 @@ MongoDB and Postgres run as local processes, so no Docker is needed. [TESTING.md
 ## Before you open a pull request
 
 ```bash
-npm run typecheck
-npm run lint
-npm run test:unit
-npm run test:int                     # TEST_DB=mongodb or TEST_DB=postgres to try other databases
-npm run build && npm run check:dist  # if you changed dependencies or imports
-npm run test:e2e                     # if you changed anything in src/components
+npm run fix                          # format (oxfmt), apply safe lint fixes (oxlint), fix Markdown (rumdl)
+npm run check                        # format, lint, Markdown, knip, typecheck, unit and integration tests
+npm run check:all                    # check, plus E2E, build and the package check
 npm run test:payload3                # if you touched anything version-sensitive
 ```
+
+`npm run check` runs, in order:
+
+| Step | Command | What it enforces |
+| --- | --- | --- |
+| Format | `npm run format:check` | [oxfmt](https://oxc.rs/docs/guide/usage/formatter): tabs, 100 columns, single quotes, no semicolons, sorted imports and `package.json` (`.oxfmtrc.json`) |
+| Lint | `npm run lint` | [oxlint](https://oxc.rs/docs/guide/usage/linter) with every category as an error and type-aware rules (`.oxlintrc.json`). Disable a rule on one line only when it's wrong there, with a reason: `// oxlint-disable-next-line <rule> -- <why>` |
+| Markdown | `npm run lint:md` | [rumdl](https://github.com/rvben/rumdl) (`.rumdl.toml`); prose lines aren't wrapped |
+| Dead code | `npm run knip` | [knip](https://knip.dev): unused files, exports and dependencies (`knip.jsonc`) |
+| Types | `npm run typecheck` | `tsc` in strict mode, including tests, the dev app and `examples/` |
+| Tests | `npm run test:unit`, `npm run test:int` | `TEST_DB=mongodb` or `TEST_DB=postgres` and `TEST_PROVIDER=mux` or `bunny` try other databases and providers |
+
+`npm run setup:hooks` turns on a pre-commit hook that formats-checks and lints the staged files.
+
+Formatting-only commits are listed in `.git-blame-ignore-revs`; run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame` skips them.
 
 CI runs all of these on Payload 3 and Payload 4 across SQLite, MongoDB and Postgres for every provider, and every check must pass before a pull request can merge. [TESTING.md](./TESTING.md) explains what each suite covers.
 
@@ -72,8 +85,8 @@ The live provider suite (`npm run test:live`) uploads real videos and needs cred
 - **Keep the core provider-neutral.** The core (`src/core`, `src/service.ts`, `src/collection.ts`, `src/endpoints`) never imports a provider. Provider code lives in `src/providers/<provider>` and is reached only through the `VideoProvider` interface and its `capabilities`.
 - **Dependency policy: REST at runtime, SDKs for types only.**
   - Providers are called through their REST APIs with `fetch`. No provider SDK is a dependency or a peer dependency; `tus-js-client` stays the only runtime dependency, and the browser uploader imports it lazily.
-  - Provider SDKs (`cloudflare`, later `@mux/ts`) may be `devDependencies`, used only with `import type` (see `src/providers/cloudflare/sdk-compat.ts`). An ESLint `no-restricted-imports` rule rejects runtime imports in `src/`, and public types stay the plugin's own.
-  - `npm run check:dist` (after `npm run build`, also in CI) fails if any file in `dist/` references a dev-only provider package, or if the unpacked size from `npm pack --dry-run` grows past the budget in `scripts/check-dist.ts`. Raise the budget only on purpose. New provider SDKs go in `DEV_ONLY_PROVIDER_PACKAGES` there and in `eslint.config.js`.
+  - Provider SDKs (`cloudflare`, later `@mux/ts`) may be `devDependencies`, used only with `import type` (see `src/providers/cloudflare/sdk-compat.ts`). An oxlint `no-restricted-imports` rule rejects runtime imports, and public types stay the plugin's own.
+  - `npm run check:dist` (after `npm run build`, also in CI) fails if any file in `dist/` references a dev-only provider package, or if the unpacked size from `npm pack --dry-run` grows past the budget in `scripts/check-dist.ts`. Raise the budget only on purpose. New provider SDKs go in `DEV_ONLY_PROVIDER_PACKAGES` there and in `.oxlintrc.json`.
 
 ## Releasing (maintainers)
 

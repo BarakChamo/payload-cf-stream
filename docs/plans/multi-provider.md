@@ -9,6 +9,7 @@ The provider facts come from the official docs of Cloudflare, Mux and Bunny, rea
 Turn `payload-cf-stream` into one plugin that manages video on **Cloudflare Stream, Mux and Bunny Stream** through a single collection, admin UI, block, frontend API and test setup. Developers pick a provider in config; editors and frontend code don't change. Nothing in the Cloudflare feature set gets worse.
 
 No existing plugin covers more than one provider for Payload 4:
+
 - `@oversightstudio/mux-video`, `@pro-laico/payload-mux` and `@simmalugnt-se/payload-mux` are Mux-only and support Payload 3 only.
 - `payload-video-stream` (npm, webowodev) is Cloudflare-only and works through Payload upload collections. Mux is on its "planned" list.
 
@@ -32,7 +33,7 @@ Exports get neutral names (see [§9](#9-public-api)).
 
 ## 4. Architecture
 
-```
+```text
 payload-video-streaming                 core plugin: collection, endpoints, hooks, jobs, block, migration helper
 payload-video-streaming/cloudflare      cloudflareStream() provider + standalone REST client, signing, webhook helpers
 payload-video-streaming/mux             muxVideo() provider + standalone REST client, signing, webhook helpers
@@ -64,7 +65,7 @@ The goal is the smallest possible install and runtime: nothing provider-specific
   - **Cloudflare:** `cloudflare`, the official TypeScript SDK, for its Stream types.
   - **Bunny:** no package exists. Types are generated at development time from its public OpenAPI spec (`video.bunnycdn.com/openapi/…`) with `openapi-typescript` (also a dev dependency) and committed. The same can be done for Mux's `api-spec.json` if `@mux/ts` types prove awkward.
 - **Enforced in CI, so the policy can't erode:**
-  - **No runtime imports:** an ESLint `no-restricted-imports` rule forbids non-type imports of `@mux/ts` and `cloudflare` in `src/`. Only `import type` is allowed.
+  - **No runtime imports:** a lint `no-restricted-imports` rule (ESLint then, oxlint now) forbids non-type imports of `@mux/ts` and `cloudflare` in `src/`. Only `import type` is allowed.
   - **No leaks into the package:** after `npm run build`, a check fails if any file in `dist/` (`.js` or `.d.ts`) references a dev-only package. The public types are always the plugin's own neutral types (`VideoSource`, `NeutralAsset`, …), never re-exported SDK types, so users never need those packages installed.
   - **Install size:** the `npm pack` step reports the unpacked size and fails if it grows past a budget.
 
@@ -140,6 +141,7 @@ Documents are linked to provider assets by ID (`passthrough` on Mux, `meta`/`met
 ## 7. How each provider maps
 
 ### Uploads
+
 | | Cloudflare | Mux | Bunny |
 |---|---|---|---|
 | Browser upload | `post` ≤200 MB, else `tus` (via the existing proxy endpoint) | `put-chunked` to a one-time URL (`POST /video/v1/uploads`, `cors_origin` = request origin, `passthrough` = doc ID) | `tus` straight to `video.bunnycdn.com/tusupload`, after the server creates the video and signs the headers (`SHA256(libraryId + apiKey + expires + videoId)`) |
@@ -148,6 +150,7 @@ Documents are linked to provider assets by ID (`passthrough` on Mux, `meta`/`met
 | Storage reserved while pending | yes (`maxDurationSeconds`) | no | no |
 
 ### Playback and signing
+
 | | Cloudflare | Mux | Bunny |
 |---|---|---|---|
 | HLS | `customer-…/{id|token}/manifest/video.m3u8` | `stream.mux.com/{playbackId}.m3u8?token=` | `{cdnHost}/{guid}/playlist.m3u8` (directory token in the path when CDN tokens are on) |
@@ -161,6 +164,7 @@ Documents are linked to provider assets by ID (`passthrough` on Mux, `meta`/`met
 The existing token-lifetime rule (`coverDuration`) applies to all three. The Mux provider signs up to four tokens per view, one per audience. Each provider's `playback()` returns URLs that are already signed, so the frontend never sees signing details.
 
 ### Webhooks (optional for every provider, as today)
+
 | | Cloudflare | Mux | Bunny |
 |---|---|---|---|
 | Endpoint | `/api/videos/webhook/cloudflare` | `/api/videos/webhook/mux` | `/api/videos/webhook/bunny` |
@@ -170,6 +174,7 @@ The existing token-lifetime rule (`coverDuration`) applies to all three. The Mux
 The `syncPending` job and `POST /sync-pending` work for every provider, so webhooks stay optional. For Mux, pending uploads are resolved first with `GET /uploads/{id}` to find their asset.
 
 ### Features by provider
+
 | Feature | Cloudflare | Mux | Bunny | When a provider lacks it |
 |---|---|---|---|---|
 | Captions upload | VTT | VTT/SRT (by URL, so the plugin serves a short-lived signed URL to the file) | base64 VTT | — |
@@ -184,6 +189,7 @@ The `syncPending` job and `POST /sync-pending` work for every provider, so webho
 ## 8. Admin UI
 
 The UI stays as it is, with each panel gated by `capabilities`:
+
 - **Uploader:** uses `tus-js-client` for `tus` (Cloudflare through the proxy, Bunny directly with signed headers), XHR for `post`, and the new chunked uploader for `put-chunked`. Pause, resume and cancel work for `tus` and `put-chunked`.
 - **Player preview:** the provider's iframe, with a token when signed.
 - **Captions panel:** shows the language list and actions the provider supports.
@@ -232,6 +238,7 @@ videoPlugin({
 ## 10. Testing
 
 The same standard as today, for every provider:
+
 - **Fakes:** add `FakeMux` and `FakeBunny` next to the Cloudflare fake, in `payload-video-streaming/testing`, in-process with no network. Each covers:
   - its upload protocol
   - its status lifecycle and signed webhooks (with the real header formats)
@@ -249,7 +256,9 @@ The same standard as today, for every provider:
 Each phase ends with a beta release through the existing release flow. Phases 1–3 ship as `0.x` betas of `payload-video-streaming`, and Phase 4 ships `1.0`.
 
 ### Phase 0: spikes (1.5 days)
+
 With real accounts, confirm the *unverified* items before building on them:
+
 - **Bunny:**
   - Is the webhook secret the Read-Only key, or a separate value after `resetWebhookSigningSecret`?
   - Does a second `PUT` replace a video's file?
@@ -265,6 +274,7 @@ With real accounts, confirm the *unverified* items before building on them:
 Results go into `docs/providers/*.md`.
 
 ### Phase 1: rename and extract the core (3–4 days, Cloudflare only)
+
 - Rename the repo and package, and switch to neutral names and schema ([§6](#6-collection-schema), [§9](#9-public-api)).
 - Define the provider interface and move the Cloudflare code into `payload-video-streaming/cloudflare` with no behavior change.
 - Put the dependency policy in place: the type-only dev dependencies, the lint rule, and the `dist/` and install-size checks in CI.
@@ -274,22 +284,26 @@ Results go into `docs/providers/*.md`.
 - Release `payload-video-streaming@0.1.0-beta.0`.
 
 ### Phase 2: Mux (4–5 days)
+
 - Provider, REST client (typed with `@mux/ts` types at dev time), signing per audience, webhook verification, the chunked uploader, and the playback ID swap for turning signing on and off.
 - Fake, unit, integration (×3 databases ×2 versions), E2E and live suites.
 - Docs, an example config, and the player snippets: Mux Player and Video.js with `@videojs/mux-video`.
 - Release `0.2.0-beta.0`.
 
 **Why Mux before Bunny:**
+
 - Its model is closest to Cloudflare's: per-video signing, RS256 JWTs and timestamped webhooks.
 - It has the most existing demand: three Payload 3-only Mux plugins and no Payload 4 support.
 
 ### Phase 3: Bunny (4–5 days)
+
 - Provider, REST client (typed from the OpenAPI spec), embed and CDN token signing, webhook verification with `EventId` deduplication, and the two status tables.
 - tus with signed headers, library-wide settings shown read-only, and setup docs (library, token keys, webhook URL).
 - Fake and the full test set as for Mux.
 - Release `0.3.0-beta.0`.
 
 ### Phase 4: multi-provider polish and 1.0 (2–3 days)
+
 - Several providers at once: the upload select, and `defaultProvider`.
 - `videoOptionsFromEnv()` for all providers.
 - Docs: a README per provider, and a feature matrix ([§7](#7-how-each-provider-maps)).
@@ -300,6 +314,7 @@ Results go into `docs/providers/*.md`.
 **Total: about 15–19 working days.**
 
 ## 12. Risks and mitigations
+
 | Risk | Mitigation |
 |---|---|
 | Unverified provider details (listed in Phase 0) | Spike them before the code that depends on them; record the answers in `docs/providers` |
@@ -312,6 +327,7 @@ Results go into `docs/providers/*.md`.
 | Provider API drift | Fakes are built from the docs; live suites catch drift before releases |
 
 ## 13. Out of scope
+
 - Moving existing videos between providers. You can run two providers side by side instead.
 - Live streaming, which stays on the roadmap and will be planned for all three providers together.
 - DRM (Mux DRM, Bunny MediaCage Enterprise, Cloudflare doesn't offer it), beyond passing provider options through.
@@ -319,6 +335,7 @@ Results go into `docs/providers/*.md`.
 - AWS, Azure and other providers. The provider interface is public, so others can add them.
 
 ## What you need to provide
+
 1. **Accounts for live testing, before Phase 0.** Test accounts, not production ones, as with Cloudflare:
    - **Mux:** an environment with an access token (Video read/write, plus System write to create signing keys).
    - **Bunny:** a Stream library ID and its API key, and the account API key (to read library settings and the Read-Only key).

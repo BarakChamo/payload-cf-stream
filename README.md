@@ -1,3 +1,4 @@
+<!-- rumdl-disable MD033 MD041 -->
 <div align="center">
   <h1>payload-video-streaming</h1>
   <p><strong>Video for Payload CMS, from upload to playback.</strong></p>
@@ -17,6 +18,7 @@
     <a href="./CHANGELOG.md">Changelog</a>
   </p>
 </div>
+<!-- rumdl-enable MD033 MD041 -->
 
 ## Why payload-video-streaming
 
@@ -34,13 +36,15 @@
 
 You need Payload `^3.94.0` or `^4.0.0-beta.12` and an account with one of the providers.
 
-**1. Install**
+### 1. Install
 
 ```bash
 npm install payload-video-streaming
 ```
 
-**2. Add the plugin and a provider.** This uses Cloudflare Stream; [Mux and Bunny](#providers) work the same way.
+### 2. Add the plugin and a provider
+
+This uses Cloudflare Stream; [Mux and Bunny](#providers) work the same way.
 
 ```ts
 // payload.config.ts
@@ -67,7 +71,9 @@ export default buildConfig({
 
 Prefer environment variables? `videoPlugin(videoOptionsFromEnv())` configures every provider it finds ([variables](./docs/configuration.md#environment-variables)).
 
-**3. Regenerate the admin import map**, so Payload finds the plugin's components:
+### 3. Regenerate the admin import map
+
+So Payload finds the plugin's components:
 
 ```bash
 npx payload generate:importmap
@@ -75,7 +81,7 @@ npx payload generate:importmap
 
 Upload a video under **Videos** in the admin. It updates on its own while the provider processes it.
 
-**4. Render it on your site:**
+### 4. Render it on your site
 
 ```tsx
 import { Video } from 'payload-video-streaming/react'
@@ -130,7 +136,7 @@ The admin shows only what a video's provider can do, and endpoints for anything 
 All three are tested against real accounts, on Payload `4.0.0-beta.12` and `3.94.2`, with SQLite, Postgres and MongoDB ([TESTING.md](./TESTING.md)).
 
 > [!IMPORTANT]
-> **Bunny's standard encoding queue can be slow.** On a new library, videos waited at 0% for over 15 minutes; with Premium encoding they were ready in under a minute. [More](./docs/providers/bunny.md#limits-and-behaviour-to-know).
+> **Bunny's standard encoding queue can be slow.** On a new library, videos waited at 0% for over 15 minutes; with Premium encoding they were ready in under a minute. [More on encoding and limits](./docs/providers/bunny.md#limits-and-behaviour-to-know).
 
 ## Features
 
@@ -201,6 +207,7 @@ videoJSXConverters()                                     // video blocks in rich
 ### Member uploads
 
 Let your site's users upload their own videos:
+
 - **`ownership`** records each video's uploader.
 - **`moderation`** holds new uploads for review.
 - **Upload rules** limit size and file type, and run your own checks (quotas, for example).

@@ -31,12 +31,14 @@ const page = await payload.findByID({ collection: 'pages', id, depth: 1, overrid
 ## Who can watch
 
 **Embedded videos play for anyone who can read the page.** With the default `playback.embedded: true`, a visitor who can read a page (or post, or any document) can watch the videos it embeds, even when the videos collection itself isn't readable by them. This covers:
+
 - video fields;
 - video blocks;
 - your own blocks containing a `videoField()`;
 - rich text.
 
 **Some videos stay hidden even when embedded:**
+
 - videos with signed playback (`signedPlayback`);
 - with `moderation` on, videos not approved yet;
 - videos `access.playback` denies: these come back without playback URLs.
@@ -57,6 +59,7 @@ videoPlugin({
 ## Signed (private) videos
 
 Signed playback is optional, off by default, and **one setting per provider**: every video a provider stores is signed, or none is.
+
 - **Turning it on:** set it with the provider's `signedPlayback` option, or for every provider with the plugin's `upload.signedPlayback`.
 - **In the admin:** editors see the setting but can't change it for a single video.
 
@@ -75,11 +78,13 @@ bunnyStream({ libraryId, apiKey, cdnHostname, signedPlayback: true, embedTokenKe
 **Public and signed videos side by side:** configure the provider twice, with different `id`s and one of them signed. Editors then choose the provider when they upload.
 
 **Changing the setting:**
+
 - New videos follow the new setting.
 - Existing videos update when they next sync. To update them all at once, run `getVideo(payload).applySigning()`.
 - On Mux, switching replaces a video's playback ID, so old URLs stop working.
 
 When a provider signs its videos:
+
 - **With a signing key**, every read includes freshly signed URLs, for readers that pass `access.playback`. That means `signingKey` on Cloudflare and Mux, and the token keys on Bunny.
 - **Without one**, reads return `urls: null`. `Video` then calls the playback endpoint, which can only sign through Cloudflare's rate-limited `/token` API. Mux and Bunny have no such API, so configure their keys.
 
@@ -89,10 +94,12 @@ const { urls, expiresAt } = await res.json()
 ```
 
 **Token lifetime:**
+
 - Tokens are signed to outlast the video, so they never expire mid-playback.
 - By default a token lasts `max(playback.expiresIn, duration × 2 + 10 minutes)`, capped at the provider's maximum.
 
 **How it differs by provider:**
+
 - **Mux:** switching a video between public and signed replaces its playback ID, so old public URLs stop working.
 - **Downloads of signed videos:** the token must allow them. That happens automatically once an MP4 download is ready, or pass `?downloadable=true`.
 
@@ -101,6 +108,7 @@ const { urls, expiresAt } = await res.json()
 By default `Video`, `VideoBlock` and the rich-text converter render the provider's iframe player, which adds no JavaScript to your page.
 
 A player is any component that receives `{ source, options, title }`:
+
 - `source` holds plain URLs: `hls`, `iframe`, `poster`, plus `dash` and `watch` where the provider has them.
 - `options` are the player settings, such as `autoplay`, `muted`, `loop`, `controls`, `startTime` and `aspectRatio`. Video blocks store them per block, and you can pass your own.
 
@@ -127,11 +135,13 @@ Editors choose each video's poster in the admin, in the **Poster** section of th
 Image posters need an upload collection to pick from: `videoPlugin({ poster: { imageCollection: 'media' } })`.
 
 The chosen poster is in every playback result:
+
 - `playback.urls.poster` is the poster as chosen: a still frame, an animated clip or the image.
 - `playback.urls.thumbnail` is always a still frame, for lists and social cards.
 - `playback.urls.animated` is the clip, when there is one.
 
 In React, `source.poster` and `source.thumbnail` mirror them. The default players use the chosen poster too:
+
 - Cloudflare's player and Mux Player receive it as their `poster`.
 - On Bunny, the choice is saved at Bunny, so its player shows it.
 - Your own player uses `source.poster`, as `<video poster>` or your player's poster option:
@@ -164,6 +174,7 @@ player.vttThumbnails({ src: source.storyboard })
 ```
 
 Players without built-in support can use the helpers in `payload-video-streaming/react`:
+
 - `useStoryboard(source.storyboard)` loads the track and returns `frameAt(seconds)`: the image URL, plus the tile for sprites.
 - `parseStoryboardVtt` and `storyboardCueAt` do the same without React.
 

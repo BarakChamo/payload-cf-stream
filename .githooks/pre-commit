@@ -1,0 +1,13 @@
+#!/bin/sh
+# Format and lint the staged files (opt in: npm run setup:hooks). CI runs the full `npm run check`.
+files=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$files" ] && exit 0
+code=$(printf '%s\n' "$files" | grep -E '\.(ts|tsx|js|mjs|json|jsonc|ya?ml|css)$')
+md=$(printf '%s\n' "$files" | grep -E '\.md$')
+if [ -n "$code" ]; then
+	printf '%s\n' "$code" | xargs npx oxfmt --check --no-error-on-unmatched-pattern || { echo 'Run: npm run fix'; exit 1; }
+	ts=$(printf '%s\n' "$code" | grep -E '\.(ts|tsx|js|mjs)$')
+	[ -n "$ts" ] && { printf '%s\n' "$ts" | xargs npx oxlint || exit 1; }
+fi
+[ -n "$md" ] && { printf '%s\n' "$md" | xargs npx rumdl check || exit 1; }
+exit 0

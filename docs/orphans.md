@@ -62,7 +62,7 @@ It loads your Payload config like Payload's own CLI: `--config <path>`, else `PA
 | `--config <path>` | | Your Payload config |
 | `--json` | | Print the result as JSON |
 
-```
+```text
 Checked 214 video(s) on cloudflare (creator "my-site", older than 7 day(s)).
 Skipped 2 unreferenced video(s) newer than 7 day(s).
 2 orphaned video(s) would be deleted:

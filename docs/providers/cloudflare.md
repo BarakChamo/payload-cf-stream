@@ -31,15 +31,19 @@ Or let `videoOptionsFromEnv()` read the [environment variables](../configuration
    - Account resources: **Include → your account**.
 4. *Optional:* the **customer code**, the `XXXX` in `customer-XXXX.cloudflarestream.com`. The provider discovers it automatically; setting it saves one API call.
 5. *Optional, for signed URLs at scale:* a **signing key**. Cloudflare shows its PEM only once:
+
    ```bash
    curl -X POST -H "Authorization: Bearer $TOKEN" \
      https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream/keys
    ```
+
    Store `result.id` and `result.pem` (usable as returned) as `CLOUDFLARE_STREAM_SIGNING_KEY_ID` and `CLOUDFLARE_STREAM_SIGNING_KEY_PEM`. [`examples/server-scripts/setup-cloudflare.ts`](../../examples/server-scripts/setup-cloudflare.ts) does this for you.
 6. *Optional:* a **webhook**. Register the URL and print its secret:
+
    ```bash
    npx payload-video-streaming webhooks --url https://your-site.com --register cloudflare
    ```
+
    - Set the printed secret as `CLOUDFLARE_STREAM_WEBHOOK_SECRET`.
    - Each account has **one** webhook URL; the command won't replace another one without `--force`.
    - Cloudflare can't call localhost, so in development the admin polls for status instead. See [Webhooks](../webhooks.md#local-development).

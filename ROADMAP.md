@@ -40,6 +40,7 @@ The Cloudflare details below were checked against the [Stream docs](https://deve
 ### Clipping
 
 Choose a start and end time in the admin to create a new video document from part of an existing one.
+
 - **Cloudflare:** `POST /stream/clip` with `clippedFromVideoUID`, `startTimeSeconds` and `endTimeSeconds`, plus an optional `watermark.uid`.
 - **Plugin:** a "Create clip" action. The new document is linked to its source and settles to ready through the existing webhook and sync paths.
 
@@ -54,6 +55,7 @@ When Payload localization is on, map each locale to a caption language. That wou
 ### Stream Live
 
 The largest gap today. It would become "Live video" across all providers. For Cloudflare it would add a `live-inputs` collection:
+
 - **Ingest details:** RTMPS, SRT and WebRTC (WHIP) addresses and keys, each with a copy button, shown only to users allowed to manage the stream.
 - **Live status:** connected, reconnecting or disconnected. Cloudflare delivers connection events (`live_input.connected`, `live_input.disconnected`, `live_input.errored`) through **Cloudflare Notifications**, not the Stream video webhook, so this needs a second verified webhook route, with polling as a fallback.
 - **Live preview:** the iframe player, or WHEP playback for WebRTC inputs. The live input's `preferLowLatency` setting turns on low-latency HLS.
